@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ code | default(500) }} · DuIvyTools{% endblock %}
+{% block main %}
+<div class="error-box">
+  <p class="error-code">{{ code | default(500) }}</p>
+  <h1>{{ message | default(detail | default("请求无法完成")) }}</h1>
+  <p>可以返回首页重新挂载工作区，或检查地址后重试。</p>
+  <a class="btn btn-primary" href="/">返回首页</a>
+</div>
+{% endblock %}

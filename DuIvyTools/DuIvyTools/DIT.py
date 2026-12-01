@@ -4,6 +4,7 @@ DIT module is part of DuIvyTools. This module provides log parent class.
 Written by DuIvy and provided to you by GPLv3 license.
 """
 
+import importlib.util
 import os
 import sys
 import inspect
@@ -16,6 +17,27 @@ from Commands.otherCommands import *
 from Commands.xpmCommands import *
 from Commands.xvgCommands import *
 from utils import Parameters, log
+
+WEB_DEPENDENCIES = ("fastapi", "uvicorn", "jinja2")
+WEB_INSTALL_HINT = "please install: pip install DuIvyTools[viz]"
+
+
+def _run_web(args):
+    """Serve the local web interface (`dit web`) without building Parameters.
+
+    The web dependencies are optional (`[viz]` extra), so they are checked before
+    the transport layer is imported: a missing package must read as an install
+    hint, never as an ImportError traceback.
+    """
+    missing = [
+        name for name in WEB_DEPENDENCIES if importlib.util.find_spec(name) is None
+    ]
+    if missing:
+        print(WEB_INSTALL_HINT)
+        sys.exit(1)
+    from web.app import serve
+
+    serve(args)
 
 
 class DIT(log):
@@ -77,6 +99,8 @@ Others:
     ndx_add               : new a index group to ndx file
     ndx_split             : split one index group into several groups
     ndx_show              : show the groupnames of index file
+Web:
+    web                   : start the local web interface (dit web --help)
 """
         self.welcome_info = (
             """
@@ -108,6 +132,11 @@ Have a good day !
 
     def run(self) -> None:
         """show help infos and invoke commands"""
+        ## web interface: deliberately not part of self.cmds, which lists the
+        ## 24 command classes that Parameters can dispatch
+        if len(sys.argv) > 1 and sys.argv[1] == "web":
+            _run_web(sys.argv[2:])
+            sys.exit()
         ## help infos
         if len(sys.argv) == 1:
             print(self.welcome_info)

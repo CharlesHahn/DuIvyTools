@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}DIT Web{% endblock %}</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/"><span class="brand-mark">DIT</span><span>DuIvyTools</span></a>
+  {% if root %}<span class="topbar-path" title="{{ root }}">{{ root }}</span>{% endif %}
+  <span class="topbar-spacer"></span>
+</header>
+{% set groups = index.groups if index else {} %}
+{% set active_kind = selection.kind if (state == "form" and selection) else "" %}
+{% set active_name = selection.name if (state == "form" and selection) else "" %}
+{% set active_command = spec.name if (state == "form" and spec) else "" %}
+{% set current_job_id = job.id if (state == "result" and job) else "" %}
+{% set file_total = (groups.get("xvg", ()) | length) + (groups.get("xpm", ()) | length)
+                    + (groups.get("ndx", ()) | length) + (groups.get("gro", ()) | length) %}
+<div class="layout">
+  {% if root or recent_jobs %}
+  <aside class="sidebar">
+    {% if root %}
+    <section class="side-section">
+      <p class="side-head">工作区</p>
+      <p class="side-path" title="{{ root }}">{{ root }}</p>
+      <a class="btn btn-sm side-switch" href="/">切换</a>
+    </section>
+    {% endif %}
+
+    {% if file_total %}
+    <section class="side-section">
+      <p class="side-head">文件</p>
+      {% for kind in ["xvg", "xpm", "ndx", "gro"] %}
+      {% set entries = groups.get(kind, ()) %}
+      {% if entries %}
+      <details class="side-group"{% if kind == active_kind %} open{% endif %}>
+        <summary><span class="arrow">▸</span><span class="side-group-name">{{ kind }}</span><span class="side-count">{{ entries | length }}</span></summary>
+        {% for entry in entries %}
+        <a class="side-item{% if kind == active_kind and entry.path == active_name %} active{% endif %}"
+           href="/f/{{ kind }}/{{ entry.path | urlencode }}"
+           title="{{ entry.path }}"><span class="side-label">{{ entry.name }}</span></a>
+        {% endfor %}
+      </details>
+      {% endif %}
+      {% endfor %}
+    </section>
+    {% endif %}
+
+    {% if root %}
+    <section class="side-section">
+      <p class="side-head">工具</p>
+      {% for item in toolbox | default([], true) %}
+      <a class="side-item{% if item.name == active_command %} active{% endif %}"
+         href="/c/{{ item.name }}"><span class="side-label">{{ item.label }}</span></a>
+      {% endfor %}
+    </section>
+    {% endif %}
+
+    {% if recent_jobs %}
+    <section class="side-section">
+      <p class="side-head">最近运行</p>
+      {% for item in recent_jobs[:8] %}
+      <a class="side-item{% if item.id == current_job_id %} active{% endif %}"
+         href="/j/{{ item.id }}" title="{{ item.command }} · {{ item.started }}">
+        <span class="dot dot-{{ item.status }}"></span>
+        <span class="side-label">{{ item.command }}</span>
+        <span class="side-time">{{ item.started }}</span>
+      </a>
+      {% endfor %}
+    </section>
+    {% endif %}
+  </aside>
+  {% endif %}
+  <main class="content">{% block main %}{% endblock %}</main>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

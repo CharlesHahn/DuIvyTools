@@ -7,6 +7,10 @@ from setuptools import setup
 
 INSTALL_REQUIRES = ["matplotlib", "plotly", "numpy", "pandas", "scipy", "argparse", "colorama", "plotext"]
 
+#: Optional dependencies of `dit web`. They stay out of INSTALL_REQUIRES so that
+#: the CLI keeps installing with no web stack at all.
+VIZ_REQUIRES = ["fastapi>=0.100", "uvicorn>=0.20", "jinja2>=3.0", "httpx>=0.24"]
+
 TEST_REQUIRES = [
     # testing and coverage
     # "pytest",
@@ -40,8 +44,9 @@ setup(
     install_requires=INSTALL_REQUIRES,
     extras_require={
         "test": TEST_REQUIRES + INSTALL_REQUIRES,
+        "viz": VIZ_REQUIRES,
     },
-    package_data={"DuIvyTools":["DuIvyTools/*", "DuIvyTools/data/*/*", "DuIvyTools/Commands/*", "DuIvyTools/Visualizer/*", "DuIvyTools/FileParser/*", "DuIvyTools_old/*", "DuIvyTools_old/data/*"]},
+    package_data={"DuIvyTools":["DuIvyTools/*", "DuIvyTools/data/*/*", "DuIvyTools/Commands/*", "DuIvyTools/Visualizer/*", "DuIvyTools/FileParser/*", "DuIvyTools/web/templates/*.html", "DuIvyTools/web/static/*", "DuIvyTools_old/*", "DuIvyTools_old/data/*"]},
     # package_data={"DuIvyTools":["DuIvyTools/*", "DuIvyTools_old/*"]},
     exclude_package_data={"DuIvyTools":["test/*"]},
     entry_points={"console_scripts": ["dit = DuIvyTools.DuIvyTools.DIT:main", "dito = DuIvyTools.DuIvyTools_old.DIT:main"]},

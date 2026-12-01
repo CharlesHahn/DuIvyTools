@@ -1,0 +1,235 @@
+{% extends "base.html" %}
+{% block title %}{% if state == "form" %}{{ spec.name }}{% elif state == "result" %}{{ job.command }}{% else %}工作区{% endif %} · DuIvyTools{% endblock %}
+{% block main %}
+{% set status_text = {"pending": "排队中", "running": "运行中", "done": "已完成", "failed": "失败", "cancelled": "已取消"} %}
+{% macro detail_value(value) -%}
+{%- if value is none -%}—
+{%- elif value is string -%}{{ value }}
+{%- elif value is iterable -%}{{ value | join("、") }}
+{%- else -%}{{ value }}
+{%- endif -%}
+{%- endmacro %}
+{% macro size_text(n) -%}
+{%- if n >= 1048576 -%}{{ (n / 1048576) | round(1) }} MB
+{%- elif n >= 1024 -%}{{ (n / 1024) | round(1) }} KB
+{%- else -%}{{ n }} B
+{%- endif -%}
+{%- endmacro %}
+{% macro file_options(param) -%}
+{%- if picker_files is defined and picker_files -%}
+{#- picker_files: [{path: 绝对路径, name, kind}]，含工具箱可读的 .dat/.txt -#}
+{%- for item in picker_files -%}
+{%- if param.accepts and item.path.lower().endswith(param.accepts) -%}
+<option value="{{ item.path }}" label="{{ item.name }}"></option>
+{%- endif -%}
+{%- endfor -%}
+{%- elif index -%}
+{#- 兜底：工作区索引里只有 xvg/xpm/ndx/gro，path 是相对路径，需拼 root -#}
+{%- for group_kind, entries in index.groups.items() -%}
+{%- for entry in entries -%}
+{%- if param.accepts and entry.name.lower().endswith(param.accepts) -%}
+<option value="{{ root }}/{{ entry.path }}" label="{{ entry.name }}"></option>
+{%- endif -%}
+{%- endfor -%}
+{%- endfor -%}
+{%- endif -%}
+{%- endmacro %}
+{% if error %}<div class="banner">{{ error }}</div>{% endif %}
+{% if state == "form" %}
+
+{#- ---------------- S1 表单态 ---------------- -#}
+<section class="state-form" data-state="form">
+  {% if selection and selection.name and selection.kind != "tool" and selection.name != spec.name %}
+  <p class="crumbs">
+    <span class="mono">{{ selection.name }}</span><span class="sep">›</span>
+    <span>{{ spec.name }}</span>
+  </p>
+  {% endif %}
+
+  <div class="section-head">
+    <div>
+      <h1>{{ spec.name }}</h1>
+      <p class="muted">{{ spec.summary }}</p>
+    </div>
+    {% if spec.group != "tool" and command_options and command_options | length > 1 %}
+    <select id="actionSelect"
+            data-kind="{{ selection.kind if selection else "" }}"
+            data-name="{{ selection.name if selection else "" }}">
+      {% for option in command_options %}
+      <option value="{{ option.name }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
+      {% endfor %}
+    </select>
+    {% endif %}
+  </div>
+
+  {% if metadata %}
+  <div class="panel">
+    <div class="section-head compact">
+      <h2>{{ metadata.name if metadata.name else "文件" }}</h2>
+      {% if metadata.ok and metadata.summary %}<span class="tag">{{ metadata.summary }}</span>{% endif %}
+    </div>
+    {% if metadata.ok %}
+    {% if metadata.details %}
+    <div class="meta-grid">
+      {% for key, val in metadata.details %}
+      <div><span class="k">{{ key }}</span><span class="v" title="{{ detail_value(val) }}">{{ detail_value(val) }}</span></div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="banner">{{ metadata.error if metadata.error else "无法解析该文件头" }}</div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% set errors = field_errors | default([]) %}
+  <form class="panel" method="post" action="/run" id="runForm" data-command="{{ spec.name }}">
+    <input type="hidden" name="command" value="{{ spec.name }}">
+    <div class="form-grid">
+      {% for param in spec.params %}
+      {% set value = form_values.get(param.name) if form_values else none %}
+      {% set multi = param.kind in ("multi_text", "file_multi") %}
+      {% set fixed = param.slots if param.slots else ([""] * param.nargs if param.nargs is number else ()) %}
+      <div class="field{% if multi %} wide{% endif %}">
+        <span class="field-label"><span class="field-flag">{{ param.flag }}</span><span>{{ param.name }}</span>{% if param.required %}<span class="req">*</span>{% endif %}</span>
+
+        {%- if param.kind == "flag" %}
+        <label class="switch"><input type="checkbox" id="f_{{ param.name }}" name="{{ param.name }}" value="1"{% if value %} checked{% endif %}><span>启用</span></label>
+
+        {%- elif param.kind == "choice" %}
+        <select id="f_{{ param.name }}" name="{{ param.name }}"{% if param.required %} required{% endif %}>
+          {% if not param.required %}<option value="">（默认）</option>{% endif %}
+          {% for choice in param.choices %}<option value="{{ choice }}"{% if value == choice %} selected{% endif %}>{{ choice }}</option>{% endfor %}
+        </select>
+
+        {%- elif param.kind == "int" or param.kind == "float" %}
+        <input type="number" id="f_{{ param.name }}" name="{{ param.name }}" value="{{ value if value is not none else '' }}" step="{{ 'any' if param.kind == 'float' else '1' }}"{% if param.required %} required{% endif %}>
+
+        {%- elif param.kind == "file" %}
+        <input type="text" class="mono" id="f_{{ param.name }}" name="{{ param.name }}" value="{{ value if value is not none else '' }}" list="dl_{{ param.name }}" placeholder="工作区内的绝对路径" autocomplete="off" spellcheck="false"{% if param.required %} required{% endif %}>
+        <datalist id="dl_{{ param.name }}">{{ file_options(param) }}</datalist>
+
+        {%- elif multi %}
+        {% set items = (value | list) if (value is sequence and value is not string and value is not mapping) else ([] if value is none else [value]) %}
+        {% if param.kind == "file_multi" %}<datalist id="dl_{{ param.name }}">{{ file_options(param) }}</datalist>{% endif %}
+        {% if fixed %}
+        <div class="rows" id="rows_{{ param.name }}">
+          {% for slot in fixed %}
+          <div class="row">
+            {% if slot %}<span class="row-label">{{ slot }}</span>{% endif %}
+            <input type="text"{% if param.kind == "file_multi" %} class="mono" list="dl_{{ param.name }}"{% endif %} name="{{ param.name }}" data-multi="1" value="{{ items[loop.index0] if loop.index0 < (items | length) else '' }}" placeholder="{{ param.accepts | join(' ') if param.accepts else '' }}" autocomplete="off" spellcheck="false">
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="rows" id="rows_{{ param.name }}">
+          {% for item in items or [""] %}
+          <div class="row">
+            <input type="text"{% if param.kind == "file_multi" %} class="mono" list="dl_{{ param.name }}"{% endif %} name="{{ param.name }}" data-multi="1" value="{{ item }}" placeholder="{{ param.accepts | join(' ') if param.accepts else '' }}" autocomplete="off" spellcheck="false">
+            <button type="button" class="btn btn-ghost btn-sm row-del" aria-label="删除该行">✕</button>
+          </div>
+          {% endfor %}
+        </div>
+        <button type="button" class="btn btn-sm row-add" data-rows="rows_{{ param.name }}">+ 添加一行</button>
+        {% endif %}
+
+        {%- else %}
+        <input type="text" id="f_{{ param.name }}" name="{{ param.name }}" value="{{ value if value is not none else '' }}"{% if param.required %} required{% endif %} spellcheck="false">
+        {%- endif %}
+
+        {% if param.help %}<p class="help">{{ param.help }}</p>{% endif %}
+        {% for error in errors %}{% if error.field == param.name %}<p class="field-error">{{ error.message }}</p>{% endif %}{% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="run-bar">
+      <pre class="run-log" id="cmdPreview">{{ preview if preview else "" }}</pre>
+      <button class="btn btn-primary btn-lg" type="submit" id="runBtn">运行</button>
+    </div>
+  </form>
+</section>
+
+{% elif state == "result" %}
+
+{#- ---------------- S2 结果态 ---------------- -#}
+{% set active = job.status in ("pending", "running") %}
+{% set images = artifacts | default([]) | selectattr("kind", "equalto", "image") | list %}
+{% set files = artifacts | default([]) | rejectattr("kind", "equalto", "image") | list %}
+<section class="state-result" data-state="result" id="jobView"
+         data-job="{{ job.id }}" data-status="{{ job.status }}"
+         data-cursor="{{ job.cursor if job.cursor is defined and job.cursor is not none else (log_tail | default([]) | length) }}">
+  <div class="section-head">
+    <div>
+      <h1>{{ job.command }}</h1>
+      <div class="job-status-row">
+        <span class="job-state job-state-{{ job.status }}" id="jobState">{{ status_text.get(job.status, job.status) }}</span>
+        <span class="job-elapsed" id="jobElapsed">{% if job.elapsed is number %}{{ "%.1f" | format(job.elapsed) }} s{% endif %}</span>
+        {% if job.returncode is not none %}<span class="tag">exit {{ job.returncode }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn btn-sm" id="backBtn">‹ 返回</button>
+      <button type="button" class="btn btn-sm" id="cancelBtn"{% if not active %} disabled{% endif %}>取消</button>
+    </div>
+  </div>
+
+  {% if job.error %}<div class="banner">{{ job.error }}</div>{% endif %}
+
+  <div class="panel">
+    <h2>日志</h2>
+    <pre class="run-log" id="job-log">{% for line in log_tail | default([]) %}{{ line }}
+{% endfor %}</pre>
+  </div>
+
+  {% if images or files %}
+  <div class="panel">
+    <h2>产物</h2>
+    {% for artifact in images %}
+    <figure class="figure">
+      <a href="/download/{{ job.id }}/{{ artifact.rel_path | urlencode }}" target="_blank" rel="noopener">
+        <img src="/download/{{ job.id }}/{{ artifact.rel_path | urlencode }}" alt="{{ artifact.name }}">
+      </a>
+      <figcaption>{{ artifact.name }} · {{ size_text(artifact.size) }}</figcaption>
+    </figure>
+    {% endfor %}
+    {% if files %}
+    <ul class="links">
+      {% for artifact in files %}
+      <li>
+        <a href="/download/{{ job.id }}/{{ artifact.rel_path | urlencode }}">{{ artifact.name }}</a>
+        <span class="size">{{ size_text(artifact.size) }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+
+{% else %}
+
+{#- ---------------- S0 空态 ---------------- -#}
+<section class="empty state-empty" data-state="empty">
+  <div class="empty-brand">
+    <span class="empty-brand-mark">DIT</span>
+    <h1>DuIvyTools</h1>
+    <p class="empty-brand-tagline">GROMACS 模拟结果分析与可视化</p>
+  </div>
+  <form class="source-form" method="post" action="/workspace">
+    <input type="text" name="root" placeholder="工作区绝对路径，例如 D:\MD\analysis" autocomplete="off" spellcheck="false" required>
+    <button class="btn btn-primary" type="submit">挂载</button>
+  </form>
+  {% if recent_workspaces %}
+  <div class="recent">
+    <p class="hint">最近工作区</p>
+    <form class="chips" method="post" action="/workspace">
+      {% for item in recent_workspaces %}
+      <button class="chip" type="submit" name="root" value="{{ item }}" title="{{ item }}">{{ item }}</button>
+      {% endfor %}
+    </form>
+  </div>
+  {% endif %}
+</section>
+
+{% endif %}
+{% endblock %}
