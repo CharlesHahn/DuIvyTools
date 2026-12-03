@@ -469,8 +469,51 @@ def test_the_dropzone_starts_empty_with_one_big_hint(mounted):
     assert 'id="pathRows"' in html
     assert 'id="dropzoneEmpty"' in html
     assert "Drop .xvg files here" in html
-    assert "or click Browse" in html
+    assert "click the card" in html
     assert 'id="fileList"' not in html
+
+
+def test_the_card_is_the_only_way_to_open_the_picker(mounted):
+    """The card itself is the button: no separate browse button is left."""
+    html = mounted.page().text
+
+    assert "path-browse" not in html
+    assert 'id="browseAll"' not in html
+    assert 'id="addFile"' in html
+    assert "Add file" in html
+
+
+def test_the_draw_button_rides_a_sticky_topbar(mounted):
+    """Draw stays at the top of the parameter column while it scrolls."""
+    html = mounted.page().text
+    topbar = html.split('class="params-topbar"', 1)[1].split("</div>", 1)[0]
+
+    assert 'id="renderBtn"' in topbar
+    assert "Draw" in topbar
+    assert "params-foot" not in html
+    css = (app_module.STATIC_DIR / "app.css").read_text(encoding="utf-8")
+    assert ".params-topbar" in css
+    assert "position: sticky" in css.split(".params-topbar", 1)[1][:400]
+
+
+def test_the_legend_field_offers_a_hide_switch(mounted):
+    """Hide legend is a switch, because an empty box means "use the file's"."""
+    html = mounted.page("?command=xvg_compare").text
+
+    assert 'id="hideLegend"' in html
+    assert "Hide legend" in html
+    assert 'data-param="legends"' in html
+
+
+def test_every_parameter_explains_itself_on_hover(mounted):
+    """Each field carries the flag, the help text and the default source."""
+    html = mounted.page("?command=xvg_compare").text
+
+    assert 'class="param-tip"' in html
+    assert "--windowsize" in html
+    assert "Default: 50" in html
+    assert '<span class="field-note">Auto</span>' in html
+    assert '<span class="field-note">From file</span>' in html
 
 
 # --------------------------------------------------------------------------- #

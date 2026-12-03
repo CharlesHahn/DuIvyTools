@@ -979,13 +979,12 @@ class TestBuildArgv:
         assert os.path.basename(csv_values[0]) == "escape.csv"
 
     @pytest.mark.parametrize("name", sorted(CSV_COMMANDS))
-    def test_csv_is_always_injected(self, name, tmp_path):
+    def test_csv_stays_out_unless_the_form_asks_for_it(self, name, tmp_path):
+        """A blank csv field writes no table at all; the option is opt-in."""
         form = {key: value for key, value in FORM_SAMPLES[name].items() if key != "csv"}
         argv = core.build_argv(core.COMMANDS[name], form, tmp_path)
-        values = [value for flag, value in _output_tokens(argv) if flag == "-csv"]
-        assert len(values) == 1, (name, argv)
-        assert _inside(values[0], tmp_path)
-        assert os.path.basename(values[0]) == f"{name}.csv"
+
+        assert "-csv" not in argv
 
     @pytest.mark.parametrize(
         "name",
@@ -1015,6 +1014,32 @@ class TestBuildArgv:
             assert argv[0] == name
             assert sys.executable not in argv
             assert all("DuIvyTools.DuIvyTools" not in token for token in argv)
+
+    def test_a_space_survives_as_a_real_legend(self, tmp_path):
+        """A blank legend is how DIT hides a legend, so a space is a value."""
+        form = dict(FORM_SAMPLES["xvg_show"])
+        form["legends"] = [" "]
+        argv = core.build_argv(core.COMMANDS["xvg_show"], form, tmp_path)
+
+        assert "-l" in argv
+        assert argv[argv.index("-l") + 1] == " "
+
+    def test_a_blank_legend_list_is_passed_as_empty_labels(self, tmp_path):
+        """Hide legend submits empty strings: DIT drops them in matplotlib."""
+        form = dict(FORM_SAMPLES["xvg_show"])
+        form["legends"] = ["", "", ""]
+        argv = core.build_argv(core.COMMANDS["xvg_show"], form, tmp_path)
+
+        assert "-l" in argv
+        assert argv[argv.index("-l") + 1: argv.index("-l") + 4] == ["", "", ""]
+
+    def test_no_legend_rows_means_the_flag_is_absent(self, tmp_path):
+        """No rows at all is "not set": DIT then uses the legends of the file."""
+        form = dict(FORM_SAMPLES["xvg_show"])
+        form["legends"] = []
+        argv = core.build_argv(core.COMMANDS["xvg_show"], form, tmp_path)
+
+        assert "-l" not in argv
 
     def test_run_dir_may_be_given_as_text(self, tmp_path):
         argv = core.build_argv(

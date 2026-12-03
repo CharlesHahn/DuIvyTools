@@ -62,12 +62,41 @@
 
   /* ---------- Submitted payload ---------- */
 
+  /* "Hide legend" must reach DIT as one empty label per drawn series: an empty
+     list would omit -l and DIT would fall back to the file legends, while a
+     space is a label matplotlib still draws. The count only has to be large
+     enough; extra empty labels are never read. */
+  function hideLegendChecked() {
+    var box = node('hideLegend');
+    return !!(box && box.checked);
+  }
+
+  function legendCount() {
+    var count = pathRows().length;
+    (state.columnsFiles || []).forEach(function (file) {
+      var columns = (file && file.columns) || [];
+      if (columns.length > count) { count = columns.length; }
+    });
+    return Math.max(count, 1);
+  }
+
+  function syncLegendInputs() {
+    var field = qs('#params .field[data-param="legends"]');
+    if (!field) { return; }
+    var hidden = hideLegendChecked();
+    qsa('input[type="text"]', field).forEach(function (input) {
+      input.disabled = hidden;
+    });
+    var add = field.querySelector('.row-add');
+    if (add) { add.disabled = hidden; }
+  }
+
   function valuesPayload() {
     var values = {};
     qsa('#params .field [name]').forEach(function (input) {
       if (input.getAttribute('data-multi')) {
         if (!values[input.name]) { values[input.name] = []; }
-        var item = String(input.value).trim();
+        var item = String(input.value);
         if (item !== '') { values[input.name].push(item); }
         return;
       }
@@ -83,6 +112,10 @@
     });
     var columns = columnsPayload();
     if (columns && columns.length) { values.columns = columns; }
+    if (hideLegendChecked()) {
+      values.legends = [];
+      for (var i = 0; i < legendCount(); i += 1) { values.legends.push(''); }
+    }
     return values;
   }
 
@@ -117,18 +150,22 @@
       }
       if (first.getAttribute('data-multi')) {
         var filled = inputs.some(function (input) {
-          return String(input.value).trim() !== '';
+          return String(input.value) !== '';
         });
         if (!filled && required(field)) {
           errors.push({ field: name, message: 'Required' });
         }
         return;
       }
-      var text = String(first.value).trim();
-      if (text === '') {
+      /* A space is a value here: DIT reads a blank legend as "no legend", so
+         only a truly empty box means "not set". Numeric fields still trim
+         before the format check, where a space is simply not a number. */
+      var raw = String(first.value);
+      if (raw === '') {
         if (required(field)) { errors.push({ field: name, message: 'Required' }); }
         return;
       }
+      var text = raw.trim();
       var kind = first.getAttribute('data-kind');
       if (kind === 'int' && !INT_RE.test(text)) {
         errors.push({ field: name, message: 'Must be an integer' });
@@ -466,6 +503,13 @@
       if (String(inputs[i].value).trim() === '') { return i; }
     }
     return inputs.length;
+  }
+
+  /* Append entry: the add tile and a drop always land after the last row, so a
+     file that is already listed is never replaced. An empty card has one
+     placeholder row, so its first file fills that row instead. */
+  function appendIndex() {
+    return pathRows().length ? pathInputs().length : emptyRowIndex();
   }
 
   function fillPaths(paths, startIndex) {
@@ -865,6 +909,7 @@
     if (!defaults) { return; }
     Object.keys(defaults).forEach(function (name) {
       if (name === 'columns') { return; }
+      if (name === 'legends' && hideLegendChecked()) { return; }
       var field = qs('#params .field[data-param="' + name + '"]');
       if (!field || fieldHasUserEdit(field)) { return; }
       var value = defaults[name];
@@ -967,6 +1012,10 @@
 
   function browseAll() {
     browse(emptyRowIndex());
+  }
+
+  function addFiles() {
+    browse(appendIndex());
   }
 
   function pickNative(rowIndex) {
@@ -1258,6 +1307,10 @@
       zone.classList.remove('active');
       handleDrop(event);
     });
+    zone.addEventListener('click', function (event) {
+      if (closest(event.target, 'input, button, label, a')) { return; }
+      browseAll();
+    });
     window.addEventListener('dragend', function () {
       depth = 0;
       zone.classList.remove('active');
@@ -1272,12 +1325,12 @@
     );
     if (paths.length) {
       clearPathError();
-      fillPaths(paths, emptyRowIndex());
+      fillPaths(paths, appendIndex());
       return;
     }
     var dropped = transfer.files;
     if (!dropped || !dropped.length) {
-      showPathError('No files were read. Try Browse…');
+      showPathError('No files were read. Try clicking the file card');
       return;
     }
     uploadDroppedFiles(dropped);
@@ -1323,10 +1376,10 @@
       if (!result.ok) { throw new Error('upload failed'); }
       var paths = (result.data && result.data.paths) || [];
       if (!paths.length) { throw new Error('no path'); }
-      fillPaths(paths.map(String), emptyRowIndex());
+      fillPaths(paths.map(String), appendIndex());
     }).catch(function () {
       if (zone) { zone.classList.remove('active'); }
-      showPathError('Upload failed. Try Browse…');
+      showPathError('Upload failed. Try clicking the file card');
     });
   }
 
@@ -1393,6 +1446,50 @@
     if (tip) { tip.hidden = true; }
   }
 
+  /* ---------- Parameter name tooltip: flags, help and default source ---------- */
+
+  var activeParamTip = null;
+
+  function initParamTips() {
+    qsa('#params .field-label .param-tip').forEach(function (tip) {
+      var label = closest(tip, '.field-label');
+      if (!label) { return; }
+      label.addEventListener('mouseenter', function () { showParamTip(label); });
+      label.addEventListener('mouseleave', hideParamTip);
+    });
+    window.addEventListener('scroll', hideParamTip, true);
+    window.addEventListener('resize', hideParamTip);
+  }
+
+  function showParamTip(label) {
+    var tip = label.querySelector('.param-tip');
+    if (!tip) { return; }
+    hideParamTip();
+    tip.hidden = false;
+    positionParamTip(label, tip);
+    activeParamTip = tip;
+  }
+
+  function positionParamTip(label, tip) {
+    var rect = label.getBoundingClientRect();
+    var tipRect = tip.getBoundingClientRect();
+    var gap = 6;
+    var top = rect.bottom + gap;
+    if (top + tipRect.height > window.innerHeight - 8) {
+      top = Math.max(8, rect.top - gap - tipRect.height);
+    }
+    var left = Math.min(rect.left, window.innerWidth - tipRect.width - 8);
+    left = Math.max(8, left);
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  }
+
+  function hideParamTip() {
+    if (!activeParamTip) { return; }
+    activeParamTip.hidden = true;
+    activeParamTip = null;
+  }
+
   /* ---------- Event wiring ---------- */
 
   function addRow(rows) {
@@ -1413,12 +1510,6 @@
     var removePath = closest(event.target, '.path-del');
     if (removePath) {
       removePathRow(closest(removePath, '.path-row'));
-      return;
-    }
-    var browseButton = closest(event.target, '.path-browse');
-    if (browseButton) {
-      var pathRow = closest(browseButton, '.path-row');
-      browse(qsa('#pathRows .path-row').indexOf(pathRow));
       return;
     }
     var add = closest(event.target, '.row-add');
@@ -1445,6 +1536,24 @@
     }
   }
 
+  /* The prefilled legends were counted for the default column choice. Once the
+     user ticks another column the count no longer matches what DIT draws, and
+     DIT answers a short legend list with an IndexError. Clearing the field
+     instead lets DIT fall back to the legends the file itself carries, which is
+     the same text at the right count. A legends field the user typed into is
+     left alone: a space there means "hide the legend" and must survive. */
+  function resetLegends() {
+    var field = qs('#params .field[data-param="legends"]');
+    if (!field || fieldHasUserEdit(field)) { return; }
+    var host = field.querySelector('.rows');
+    var sample = host ? host.querySelector('.row') : null;
+    if (!sample) { return; }
+    var rows = qsa('.row', host);
+    while (rows.length > 1) { host.removeChild(rows.pop()); }
+    var input = rows[0] ? rows[0].querySelector('input') : null;
+    if (input) { input.value = ''; }
+  }
+
   function handleInputEvent(event) {
     var target = event.target;
     if (!target || !target.tagName) { return; }
@@ -1456,6 +1565,11 @@
     }
     if (closest(target, '#columnsBody')) {
       clearColumnsError();
+      resetLegends();
+    }
+    if (target.id === 'hideLegend') {
+      syncLegendInputs();
+      return;
     }
     markUserEdit(target);
   }
@@ -1468,8 +1582,8 @@
     document.addEventListener('input', handleInputEvent);
     document.addEventListener('change', handleInputEvent);
 
-    var browseAllButton = node('browseAll');
-    if (browseAllButton) { browseAllButton.addEventListener('click', browseAll); }
+    var addFileButton = node('addFile');
+    if (addFileButton) { addFileButton.addEventListener('click', addFiles); }
     var emptyButton = node('dropzoneEmpty');
     if (emptyButton) { emptyButton.addEventListener('click', browseAll); }
 
@@ -1482,6 +1596,7 @@
     }
 
     initCommandTips();
+    initParamTips();
     initFilepick();
     initDropzone();
   }

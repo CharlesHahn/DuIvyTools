@@ -142,7 +142,7 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 }
 
 .column-params {
-  padding: 14px 16px 28px;
+  padding: 0;
   background: var(--surface-2);
   border-left: 1px solid var(--border);
 }
@@ -247,6 +247,7 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
   border: 1px solid var(--border);
   border-radius: 14px;
   box-shadow: var(--shadow-sm);
+  cursor: pointer;
   transition: background .14s ease, border-color .14s ease, box-shadow .14s ease;
 }
 .dropzone.active {
@@ -319,14 +320,13 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
   background: transparent;
   font: 12px var(--mono);
   color: var(--text);
+  cursor: text;
 }
 .path-row .path-input:focus {
   outline: none;
   border: 0;
   box-shadow: none;
 }
-
-.path-browse { flex: none; }
 
 .path-del {
   flex: none;
@@ -379,6 +379,44 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 .dropzone-empty-hint { font-size: 12px; }
 
 .dropzone:not(.is-empty) .dropzone-empty { display: none; }
+
+/* Append entry: a tile below the path rows. It stays out of the empty state,
+   where the dashed card area is already the one entry point. */
+
+.add-file {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px 12px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease, color .14s ease;
+}
+.add-file:hover,
+.add-file:focus-visible {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.add-file:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.add-file-plus {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.dropzone.is-empty .add-file { display: none; }
 
 /* ---------- Centre: chart ---------- */
 
@@ -507,17 +545,32 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 
 /* ---------- Right column: parameters ---------- */
 
-.params-head {
+/* Draw lives in a sticky top bar, so it stays reachable however far the
+   parameter list scrolls. The bar is flush with the scrollport edges because
+   .column-params carries no padding of its own. */
+
+.params-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 12px;
-  padding-bottom: 8px;
+  padding: 10px 14px;
+  background: var(--surface-2);
   border-bottom: 1px solid var(--border);
 }
 
-.params-body { min-width: 0; }
+.params-command {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.params-body { min-width: 0; padding: 14px 16px 28px; }
 
 /* Column picker: checkboxes for series, three selects for xy */
 
@@ -639,6 +692,7 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 .field { margin-bottom: 12px; min-width: 0; }
 
 .field-label {
+  position: relative;
   display: flex;
   align-items: baseline;
   gap: 6px;
@@ -663,6 +717,60 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 .field-name { min-width: 0; overflow-wrap: anywhere; }
 
 .req { color: var(--danger); font-style: normal; }
+
+/* Default source badge: "Auto" / "From file" from ParamSpec.note. */
+
+.field-note {
+  flex: none;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #eef1f6;
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+/* Parameter name tooltip. Fixed keeps it clear of the scrolling parameter
+   column, whose overflow would clip an absolutely positioned bubble; the
+   script only computes the coordinates. */
+
+.param-tip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 40;
+  max-width: 280px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  box-shadow: var(--shadow-lg);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.param-tip > span { display: block; }
+.param-tip-flags {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.param-tip-help { margin-top: 3px; }
+.param-tip-default {
+  margin-top: 4px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
 
 .help {
   margin: 4px 0 0;
@@ -765,14 +873,7 @@ input.mono { font-family: var(--mono); font-size: 12px; }
 .row .row-del { flex: none; padding: 2px 7px; font-size: 11px; line-height: 1.3; }
 .row-add { margin-top: 6px; }
 
-/* Draw button: the only action entry of the right column */
-
-.params-foot {
-  margin-top: 18px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
-.params-foot .btn { width: 100%; }
+/* Draw button: it lives in the sticky .params-topbar */
 
 /* Advanced parameters */
 
@@ -1077,7 +1178,9 @@ input.mono { font-family: var(--mono); font-size: 12px; }
   }
   .cmd-item.active { border-color: #c7d2fe; }
   .column-workspace { padding: 16px; }
-  .column-params { padding: 16px; }
+  .column-params { padding: 0; }
+  .params-topbar { position: static; }
+  .params-body { padding: 16px; }
   .path-row { flex-wrap: wrap; }
   .path-row .path-input { flex: 1 1 200px; }
   .chart-card { height: min(60vh, 420px); }
@@ -1089,4 +1192,11 @@ input.mono { font-family: var(--mono); font-size: 12px; }
   .filepick-panel { max-height: 88vh; }
   .dropzone-head { align-items: flex-start; }
   .dropzone-hint { flex-basis: 100%; order: 3; }
+}
+
+/* Hide legend: the switch sits under the label rows it disables. */
+.legend-hide {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-2);
 }

@@ -3,11 +3,20 @@
 {% block main_class %}workbench{% endblock %}
 
 {% macro widget(param, value, placeholder) -%}
+{% set ph = "auto" if param.note == "Auto" else ("from file" if param.note == "From file" else placeholder) %}
 <div class="field" data-param="{{ param.name }}">
   <div class="field-label">
     <span class="field-flag">{{ param.flag }}</span>
     <span class="field-name">{{ param.name }}</span>
     {% if param.required %}<span class="req">*</span>{% endif %}
+    {% if param.note %}<span class="field-note">{{ param.note }}</span>{% endif %}
+    <span class="param-tip" role="tooltip" hidden>
+      <span class="param-tip-flags">{{ param.flag }}{% if param.long_flag and param.long_flag != param.flag %}, {{ param.long_flag }}{% endif %}</span>
+      {%- if param.help %}<span class="param-tip-help">{{ param.help }}</span>{% endif %}
+      {%- if param.note == "Auto" %}<span class="param-tip-default">Default: Auto</span>
+      {%- elif param.note == "From file" %}<span class="param-tip-default">Source: file header</span>
+      {%- elif param.default is not none and param.default != "" %}<span class="param-tip-default">Default: {{ param.default }}</span>{% endif %}
+    </span>
   </div>
   {% if param.kind == "choice" and param.choices and param.choices|length <= 4 -%}
   <div class="choice-group" role="radiogroup" aria-label="{{ param.name }}">
@@ -32,7 +41,7 @@
     {% endfor %}
   </select>
   {% elif param.kind == "int" or param.kind == "float" -%}
-  <input type="number" id="f_{{ param.name }}" name="{{ param.name }}" value="{{ value if value is not none else '' }}" step="{{ 'any' if param.kind == 'float' else '1' }}" data-kind="{{ param.kind }}"{% if param.required %} required{% endif %}>
+  <input type="number" id="f_{{ param.name }}" name="{{ param.name }}" value="{{ value if value is not none else '' }}" step="{{ 'any' if param.kind == 'float' else '1' }}" data-kind="{{ param.kind }}"{% if ph %} placeholder="{{ ph }}"{% endif %}{% if param.required %} required{% endif %}>
   {% elif param.kind == "flag" -%}
   <label class="switch"><input type="checkbox" id="f_{{ param.name }}" name="{{ param.name }}" value="1" data-kind="flag"{% if value %} checked{% endif %}><span>On</span></label>
   {% elif param.kind == "multi_text" -%}
@@ -41,14 +50,19 @@
   <div class="rows" id="rows_{{ param.name }}">
     {% for item in rows %}
     <div class="row">
-      <input type="text" id="f_{{ param.name }}_{{ loop.index0 }}" name="{{ param.name }}" value="{{ item }}" data-multi="1" data-kind="multi_text"{% if placeholder %} placeholder="{{ placeholder }}"{% endif %} autocomplete="off" spellcheck="false">
+      <input type="text" id="f_{{ param.name }}_{{ loop.index0 }}" name="{{ param.name }}" value="{{ item }}" data-multi="1" data-kind="multi_text"{% if ph %} placeholder="{{ ph }}"{% endif %} autocomplete="off" spellcheck="false">
       <button type="button" class="btn btn-ghost btn-sm row-del" aria-label="Remove row">✕</button>
     </div>
     {% endfor %}
   </div>
   <button type="button" class="btn btn-sm row-add" data-rows="rows_{{ param.name }}">Add row</button>
+  {% if param.name == "legends" %}
+  <label class="switch legend-hide">
+    <input type="checkbox" id="hideLegend"><span>Hide legend</span>
+  </label>
+  {% endif %}
   {% else -%}
-  <input type="text" id="f_{{ param.name }}" name="{{ param.name }}" value="{{ value if value is not none else '' }}" data-kind="text"{% if placeholder %} placeholder="{{ placeholder }}"{% endif %} autocomplete="off" spellcheck="false"{% if param.required %} required{% endif %}>
+  <input type="text" id="f_{{ param.name }}" name="{{ param.name }}" value="{{ value if value is not none else '' }}" data-kind="text"{% if ph %} placeholder="{{ ph }}"{% endif %} autocomplete="off" spellcheck="false"{% if param.required %} required{% endif %}>
   {% endif %}
   <p class="help" title="{{ param.help }}">{{ param.help }}</p>
   <p class="field-error" data-error-for="{{ param.name }}" hidden></p>
@@ -83,20 +97,21 @@
   <div class="dropzone is-empty" id="dropzone" data-kind="{{ input_kind }}">
     <div class="dropzone-head">
       <span class="dropzone-title">Files</span>
-      <span class="dropzone-hint">Drop .{{ input_kind }} files here, or</span>
-      <button type="button" class="btn btn-sm" id="browseAll">Browse…</button>
-      <button type="button" class="btn btn-sm btn-ghost path-add" id="pathAdd">Add row</button>
+      <span class="dropzone-hint">Drop .{{ input_kind }} files here, or click the card to choose</span>
     </div>
     <div class="path-rows" id="pathRows">
       <div class="path-row">
-        <input type="text" class="path-input" name="file" placeholder="Absolute path, or use Browse…" autocomplete="off" spellcheck="false">
-        <button type="button" class="btn btn-sm path-browse">Browse…</button>
+        <input type="text" class="path-input" name="file" placeholder="Absolute path, or click to choose" autocomplete="off" spellcheck="false">
         <button type="button" class="btn btn-ghost btn-sm path-del" aria-label="Remove row">✕</button>
       </div>
     </div>
+    <button class="add-file" id="addFile" type="button">
+      <span class="add-file-plus" aria-hidden="true">+</span>
+      <span>Add file</span>
+    </button>
     <button type="button" class="dropzone-empty" id="dropzoneEmpty">
       <span class="dropzone-empty-title">Drop .{{ input_kind }} files here</span>
-      <span class="dropzone-empty-hint">or click Browse… to choose files</span>
+      <span class="dropzone-empty-hint">or click the card to choose files</span>
     </button>
     <p class="field-error" id="pathError" hidden></p>
   </div>
@@ -117,9 +132,9 @@
 </section>
 
 <aside class="column column-params" id="params" data-command="{{ spec.name }}">
-  <div class="params-head">
-    <h2>Parameters</h2>
-    <span class="tag mono">{{ spec.name }}</span>
+  <div class="params-topbar">
+    <span class="params-command mono">{{ spec.name }}</span>
+    <button class="btn btn-primary" type="submit" id="renderBtn" data-label="Draw">Draw</button>
   </div>
   <div class="params-body">
     <section class="columns-panel" id="columnsPanel" data-supported="{{ '1' if colns.has_columns else '0' }}" data-shared="{{ '1' if columns_shared else '0' }}"{% if not colns.has_columns %} hidden{% endif %}>
@@ -152,9 +167,6 @@
     {% if not visible_params and not advanced_params %}
     <p class="muted">No options for this command.</p>
     {% endif %}
-  </div>
-  <div class="params-foot">
-    <button class="btn btn-primary" type="submit" id="renderBtn" data-label="Draw">Draw</button>
   </div>
 </aside>
 

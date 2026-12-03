@@ -63,6 +63,15 @@ DEFAULT_COLUMNS_MODE = NONE_MODE
 #: Commands whose single ``-c`` value applies to the whole file selection.
 SHARED_COLUMN_COMMANDS: frozenset[str] = frozenset({"xvg_ave_bar"})
 
+#: Defaults a command applies in its own body instead of declaring them on the
+#: argparse option. They are only a fallback: a value already present in the
+#: declared defaults keeps precedence. ``xvg_show_distribution`` hard codes
+#: ``bin = 100`` and reads the bin from the first ``-al`` value, so 100 is what
+#: the form must show when the field is left blank.
+COMMAND_DEFAULTS: dict[str, dict[str, str]] = {
+    "xvg_show_distribution": {"additional_list": "100"},
+}
+
 #: Commands that tick every y column by default (a stack shows all layers).
 STACK_COLUMN_COMMANDS: frozenset[str] = frozenset({"xvg_show_stack"})
 
@@ -462,7 +471,7 @@ def inspection_payload(
     headers, selections, files, failures = _inspect_all(paths, command, mode, errors)
     metadata = _metadata(command, mode, headers, selections, param_defaults)
     defaults = _defaults_payload(
-        param_defaults, metadata, _column_defaults(command, mode, selections)
+        command, param_defaults, metadata, _column_defaults(command, mode, selections)
     )
     return _body(command, mode, files, defaults, failures)
 
@@ -676,13 +685,15 @@ def _metadata(
 
 
 def _defaults_payload(
+    command: str,
     declared: Mapping[str, str],
     metadata: Mapping[str, Any],
     columns: list[list[str]] | None,
 ) -> dict[str, Any]:
-    """Overlay the file metadata on the argparse defaults, dropping empty values.
+    """Overlay the file metadata on the declared and command defaults.
 
     Args:
+        command (str): the DIT command name.
         declared (Mapping[str, str]): parameter name -> stringified default.
         metadata (Mapping[str, Any]): the file derived values.
         columns (list[list[str]] | None): the default ``-c`` rows, ``None`` when
@@ -691,9 +702,8 @@ def _defaults_payload(
     Returns:
         dict[str, Any]: the ``defaults`` member of the response.
     """
-    defaults: dict[str, Any] = {
-        name: value for name, value in declared.items() if value
-    }
+    defaults: dict[str, Any] = dict(COMMAND_DEFAULTS.get(command, {}))
+    defaults.update({name: value for name, value in declared.items() if value})
     defaults.update(metadata)
     if columns is not None:
         defaults["columns"] = columns

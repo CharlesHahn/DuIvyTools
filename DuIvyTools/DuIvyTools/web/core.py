@@ -147,15 +147,24 @@ class ParamSpec:
     web command needs one any more (the plotting commands take a variable list),
     so the field is always empty; ``validate`` still enforces it when set.
 
-    ``default`` mirrors the ``default=`` of the matching argparse option in
-    ``utils.Parameters`` and only pre-fills the form; ``None`` means the CLI
-    declares no default. ``build_argv`` still skips empty values, so a default is
-    never passed to the CLI unless the form really carries it.
+    ``default`` is the value the field starts on: the ``default=`` of the
+    matching argparse option, or the value the command substitutes itself when
+    the flag is omitted. ``None`` means there is no value to show up front:
+    either DIT or matplotlib decides at run time (``note="Auto"``) or
+    ``/api/inspect`` fills the field from the file header (``note="From file"``).
+    ``build_argv`` still skips empty values, so a default is never passed to the
+    CLI unless the form really carries it.
 
     ``tier`` says which layer of the form the option belongs to. ``"data"``
     options define what the figure *is* (the selected columns, the mode, the
     colormap) and are always shown; ``"label"`` options only annotate the figure;
     ``"advanced"`` is micro tuning that the form keeps collapsed.
+
+    ``note`` explains a field that cannot show a value up front. ``"Auto"``
+    means omitting the flag lets DIT or matplotlib choose (the form stays empty
+    and shows the Auto badge); ``"From file"`` means ``/api/inspect`` fills the
+    value from the input header; ``""`` means ``default`` already states the
+    effective value.
 
     ``-f`` is a ``"data"`` option like the others, but the parameter panel never
     renders it: the input path rows of the file area own it.
@@ -173,6 +182,7 @@ class ParamSpec:
     nargs: object = None
     slots: tuple[str, ...] = ()
     tier: str = "advanced"
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -305,39 +315,42 @@ _FLAG_SPECS: tuple[ParamSpec, ...] = (
           " or input numerical list", nargs="+", tier="data"),
     _flag("legends", "-l", "--legends", "multi_text",
           "specify the legends of figure or data", nargs="+",
-          tier="label"),
+          tier="label", note="From file"),
     _flag("begin", "-b", "--begin", "int",
-          "specify the index for beginning (include)"),
+          "specify the index for beginning (include)", note="Auto"),
     _flag("end", "-e", "--end", "int",
-          "specify the index for ending (not include)"),
+          "specify the index for ending (not include)", note="Auto"),
     _flag("dt", "-dt", "--dt", "int", "specify the index step, default to 1",
           default=1),
     _flag("xlabel", "-x", "--xlabel", "text",
-          "specify the xlabel of figure or data", tier="label"),
+          "specify the xlabel of figure or data", tier="label",
+          note="From file"),
     _flag("ylabel", "-y", "--ylabel", "text",
-          "specify the ylabel of figure or data", tier="label"),
+          "specify the ylabel of figure or data", tier="label",
+          note="From file"),
     _flag("zlabel", "-z", "--zlabel", "text",
-          "specify the zlabel of figure or data"),
+          "specify the zlabel of figure or data", note="From file"),
     _flag("title", "-t", "--title", "text",
-          "specify the title of figure or data", tier="label"),
+          "specify the title of figure or data", tier="label",
+          note="From file"),
     _flag("xmin", "-xmin", "--xmin", "float",
-          "specify the X value limitation, x_min"),
+          "specify the X value limitation, x_min", note="Auto"),
     _flag("xmax", "-xmax", "--xmax", "float",
-          "specify the X value limitation, x_max"),
+          "specify the X value limitation, x_max", note="Auto"),
     _flag("ymin", "-ymin", "--ymin", "float",
-          "specify the Y value limitation, y_min"),
+          "specify the Y value limitation, y_min", note="Auto"),
     _flag("ymax", "-ymax", "--ymax", "float",
-          "specify the Y value limitation, y_max"),
+          "specify the Y value limitation, y_max", note="Auto"),
     _flag("zmin", "-zmin", "--zmin", "float",
-          "specify the Z value limitation, z_min"),
+          "specify the Z value limitation, z_min", note="Auto"),
     _flag("zmax", "-zmax", "--zmax", "float",
-          "specify the Z value limitation, z_max"),
+          "specify the Z value limitation, z_max", note="Auto"),
     _flag("x_precision", "--x_precision", "--x_precision", "int",
-          "specify the precision of X values for visualization"),
+          "specify the precision of X values for visualization", note="Auto"),
     _flag("y_precision", "--y_precision", "--y_precision", "int",
-          "specify the precision of Y values for visualization"),
+          "specify the precision of Y values for visualization", note="Auto"),
     _flag("z_precision", "--z_precision", "--z_precision", "int",
-          "specify the precision of Z values for visualization"),
+          "specify the precision of Z values for visualization", note="Auto"),
     _flag("xshrink", "-xs", "--xshrink", "float",
           "modify X values by multipling xshrink, default to 1.0", default=1.0),
     _flag("yshrink", "-ys", "--yshrink", "float",
@@ -351,11 +364,11 @@ _FLAG_SPECS: tuple[ParamSpec, ...] = (
     _flag("zplus", "-zp", "--zplus", "float",
           "modify Z values by plusing zplus, default to 0.0", default=0.0),
     _flag("x_numticks", "--x_numticks", "--x_numticks", "int",
-          "specify the xtick number for visualization"),
+          "specify the xtick number for visualization", note="Auto"),
     _flag("y_numticks", "--y_numticks", "--y_numticks", "int",
-          "specify the ytick number for visualization"),
+          "specify the ytick number for visualization", note="Auto"),
     _flag("z_numticks", "--z_numticks", "--z_numticks", "int",
-          "specify the ztick number for visualization"),
+          "specify the ztick number for visualization", note="Auto"),
     _flag("showMV", "-smv", "--showMV", "choice",
           "whether to show moving averages of data, default is no; if -smv is"
           " set, the original data will be shown as background; 'CI' for showing"
@@ -381,7 +394,7 @@ _FLAG_SPECS: tuple[ParamSpec, ...] = (
           "the location of colorbar, also determining the orientation of"
           " colorbar, ['left', 'top', 'bottom', 'right'], available for"
           " 'matplotlib'",
-          choices=("left", "top", "bottom", "right")),
+          choices=("left", "top", "bottom", "right"), note="Auto"),
     _flag("legend_location", "--legend_location", "--legend_location", "choice",
           "the location of legend box, ['inside', 'outside'], available for"
           " 'matplotlib' and 'gnuplot'",
@@ -395,12 +408,12 @@ _FLAG_SPECS: tuple[ParamSpec, ...] = (
           " for 'xpm_show' command; 'AllAtoms' were used for 'find_center'"
           " command; 'cdf' and 'pdf' are for 'xvg_show_distribution' command;",
           choices=("withoutScatter", "pcolormesh", "3d", "contour", "AllAtoms",
-                   "pdf", "cdf"), tier="data"),
+                   "pdf", "cdf"), tier="data", note="Auto"),
     _flag("additional_list", "-al", "--additional_list", "multi_text",
           "additional parameters. Used to set xtitles for 'xvg_ave_bar'",
           nargs="+", tier="data"),
     _flag("interpolation", "-ip", "--interpolation", "text",
-          "specify the interpolation method, default to None"),
+          "specify the interpolation method, default to None", note="Auto"),
     _flag("interpolation_fold", "-ipf", "--interpolation_fold", "int",
           "specify the interpolation fold, default to 10", default=10),
 )
@@ -454,7 +467,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("yplus"),
             _P("x_numticks"),
             _P("y_numticks"),
-            _P("legend_location"),
+            _P("legend_location", default="inside"),
             _P("legend_ncol"),
         ),
         example="dit xvg_show -f RMSD.xvg",
@@ -493,9 +506,9 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("showMV"),
             _P("windowsize"),
             _P("confidence"),
-            _P("alpha"),
+            _P("alpha", default=0.4),
             _P("csv"),
-            _P("legend_location"),
+            _P("legend_location", default="inside"),
             _P("legend_ncol"),
         ),
         example="dit xvg_compare -f RMSD.xvg Gyrate.xvg -c 1 1 -l RMSD(nm) Gyrate(nm)",
@@ -528,12 +541,12 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("y_precision"),
             _P("x_numticks"),
             _P("y_numticks"),
-            _P("alpha"),
+            _P("alpha", default=0.4),
             _P("csv"),
-            _P("legend_location"),
+            _P("legend_location", default="inside"),
             _P("legend_ncol"),
             _P("mode", choices=("pdf", "cdf")),
-            _P("additional_list"),
+            _P("additional_list", default="100"),
         ),
         example="dit xvg_show_distribution -f RMSD.xvg Gyrate.xvg -c 1 1",
     ),
@@ -576,10 +589,10 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("x_numticks"),
             _P("y_numticks"),
             _P("z_numticks"),
-            _P("alpha"),
-            _P("colormap"),
+            _P("alpha", default=1.0),
+            _P("colormap", default="coolwarm"),
             _P("colorbar_location"),
-            _P("legend_location"),
+            _P("legend_location", default="inside"),
             _P("legend_ncol"),
         ),
         example="dit xvg_show_scatter -f Gyrate.xvg -c 1,2",
@@ -605,7 +618,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("title"),
             _P("xmin"),
             _P("xmax"),
-            _P("ymin"),
+            _P("ymin", default=0.0, note=""),
             _P("ymax"),
             _P("x_precision"),
             _P("y_precision"),
@@ -615,8 +628,8 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("yplus"),
             _P("x_numticks"),
             _P("y_numticks"),
-            _P("alpha"),
-            _P("legend_location"),
+            _P("alpha", default=1.0),
+            _P("legend_location", default="outside"),
             _P("legend_ncol"),
         ),
         example="dit xvg_show_stack -f dssp_sc.xvg -c 2-7",
@@ -657,8 +670,8 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("zplus"),
             _P("y_numticks"),
             _P("z_numticks"),
-            _P("alpha"),
-            _P("colormap"),
+            _P("alpha", default=0.4),
+            _P("colormap", default="coolwarm"),
             _P("colorbar_location"),
             _P("mode", choices=("withoutScatter",)),
         ),
@@ -693,9 +706,9 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("x_numticks"),
             _P("y_numticks"),
             _P("csv"),
-            _P("legend_location"),
+            _P("legend_location", default="inside"),
             _P("legend_ncol"),
-            _P("additional_list"),
+            _P("additional_list", note="Auto"),
         ),
         example="dit xvg_ave_bar -f 0_0.xvg,0_1.xvg,0_2.xvg 1_0.xvg,1_1.xvg,1_2.xvg"
                 " -c 1,2 -l MD_0 MD_1 -al data_1 data_2 -csv ave_bar.csv",
@@ -736,9 +749,9 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("ylabel"),
             _P("zlabel"),
             _P("title"),
-            _P("xmin"),
+            _P("xmin", default=0.0, note=""),
             _P("xmax"),
-            _P("ymin"),
+            _P("ymin", default=0.0, note=""),
             _P("ymax"),
             _P("zmin"),
             _P("zmax"),
@@ -754,10 +767,10 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("x_numticks"),
             _P("y_numticks"),
             _P("z_numticks"),
-            _P("alpha"),
-            _P("colormap"),
+            _P("alpha", note="Auto"),
+            _P("colormap", default="coolwarm"),
             _P("colorbar_location"),
-            _P("legend_location"),
+            _P("legend_location", default="outside"),
             _P("legend_ncol"),
             _P("mode", choices=("pcolormesh", "3d", "contour")),
             _P("interpolation"),
@@ -916,16 +929,32 @@ def _form_value(form: Mapping[str, object], param: ParamSpec) -> object:
     return None
 
 
+def _is_blank_legend(value: object) -> bool:
+    """Tell whether the form asked for "a legend with no text at all".
+
+    A list of empty strings is deliberate (the Hide legend switch submits it);
+    a list holding only spaces is not, because a space is a label matplotlib
+    still draws. An empty list keeps its old meaning: leave ``-l`` out so DIT
+    falls back to the labels of the file.
+    """
+    if not isinstance(value, (list, tuple)) or not value:
+        return False
+    return all(str(item) == "" for item in value)
+
+
 def _is_empty(value: object) -> bool:
     """Tell whether a submitted value means "option not used".
 
-    ``0``, ``0.0`` and ``False`` for a *numeric* field are real values (``-b 0``
-    is meaningful), so only ``False`` itself and blank text count as empty.
+    Only a truly empty string is empty. A space is a real value: DIT reads
+    ``-l ""`` as "draw no legend", and a form that strips whitespace would turn
+    the user's blank legend into "use the file's legends" instead. ``0``,
+    ``0.0`` and ``False`` for a *numeric* field are real values too (``-b 0`` is
+    meaningful), so only ``False`` itself and an empty string count as empty.
     """
     if value is None or value is False:
         return True
     if isinstance(value, str):
-        return value.strip() == ""
+        return value == ""
     if isinstance(value, (list, tuple, set, frozenset)):
         return all(_is_empty(item) for item in value)
     return False
@@ -1157,6 +1186,13 @@ def build_argv(
     argv: list[str] = [spec.name]
     for param in spec.params:
         value = _form_value(form, param)
+        if param.name == "legends" and _is_blank_legend(value):
+            # An explicitly blank legend list is not "unset": DIT hides the
+            # legend only when it receives one empty label per drawn series,
+            # and matplotlib drops every empty label when it builds the legend.
+            argv.append(param.flag)
+            argv.extend([""] * len(value))
+            continue
         if _is_empty(value):
             value = _implicit_output(spec, param)
             if value is None:
@@ -1181,9 +1217,12 @@ def build_argv(
 
 
 def _implicit_output(spec: CommandSpec, param: ParamSpec) -> str | None:
-    """Return the output name a command must be given even when the form is blank."""
-    if param.name == "csv":
-        return f"{spec.name}.csv"
+    """Return the output name a command must be given even when the form is blank.
+
+    ``-csv`` is not among them: a blank csv field means "no table", so the run
+    writes exactly the figure the user asked for. Leaving the extra file out is
+    the default because a table nobody asked for is noise in the run directory.
+    """
     if param.name == "output" and spec.name in WRITE_COMMANDS:
         return _DEFAULT_OUTPUT_NAMES[spec.name]
     return None

@@ -767,7 +767,7 @@ def _resolve_rows(
 
 
 def _param_defaults(spec: core.CommandSpec) -> dict[str, str]:
-    """The argparse default of every declared parameter, '' when it has none."""
+    """The declared default of every parameter, ``''`` when it has none."""
     return {
         param.name: "" if param.default is None else str(param.default)
         for param in spec.params
@@ -1155,9 +1155,9 @@ def _workbench_model(spec: core.CommandSpec) -> dict[str, Any]:
 
     The file area keeps no server side state: the input rows are a client side
     list of paths, and the page starts them empty because nothing is read until
-    the user renders. The parameter fields, by contrast, start on the argparse
-    defaults of the command, so the first render already shows what the CLI would
-    use.
+    the user renders. The parameter fields, by contrast, start on the effective
+    defaults of the command, so the first render already shows what the CLI
+    would use.
     """
     visible, advanced = _param_layout(spec)
     return {
@@ -1170,22 +1170,29 @@ def _workbench_model(spec: core.CommandSpec) -> dict[str, Any]:
 
 
 def _default_values(spec: core.CommandSpec) -> dict[str, object]:
-    """Pre-fill every field with the argparse default of the matching option.
+    """Pre-fill every field with the effective default of the matching option.
 
-    ``None`` means the CLI declares no default, so the field stays empty; a
-    multi-value field starts as ``[]`` (only one row is rendered) and a flag as
-    ``False``. The defaults are display only: ``build_argv`` still skips empties.
+    ``default`` is ``None`` for a parameter whose omitted value DIT or matplotlib
+    chooses (``note="Auto"``) and for one the header reader fills
+    (``note="From file"``), so those fields stay empty. A flag starts ``False``,
+    a multi-value field starts as ``[]`` (only one row is rendered) unless it
+    declares a default, in which case that one value becomes the first row. The
+    defaults are display only: ``build_argv`` still skips empties.
     """
     values: dict[str, object] = {}
     for param in spec.params:
-        if param.kind in ("multi_text", "file_multi"):
-            values[param.name] = []
-        elif param.kind == "flag":
+        if param.kind == "flag":
             values[param.name] = False
-        elif param.default is None:
-            values[param.name] = ""
+        elif param.default is not None:
+            values[param.name] = (
+                [str(param.default)]
+                if param.kind in ("multi_text", "file_multi")
+                else str(param.default)
+            )
+        elif param.kind in ("multi_text", "file_multi"):
+            values[param.name] = []
         else:
-            values[param.name] = str(param.default)
+            values[param.name] = ""
     return values
 
 
