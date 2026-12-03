@@ -69,6 +69,7 @@ from fastapi.testclient import TestClient  # noqa: E402  (after the path setup)
 
 app_module = importlib.import_module(f"{PACKAGE}.app")
 core = importlib.import_module(f"{PACKAGE}.core")
+mplstyle = importlib.import_module(f"{PACKAGE}.mplstyle")
 
 FIXTURES = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "fixtures"))
 
@@ -297,10 +298,17 @@ def _commands(html):
 
 
 def _panel(html):
-    """The right column markup of a rendered page."""
+    """The command parameter markup of a rendered page.
+
+    The right column carries two tabs now: ``#commandPanel`` (the options of the
+    selected command) and ``#stylePanel`` (the mplstyle sheet of the session).
+    Every assertion about parameters addresses the command view, so the helper
+    stops where the style view begins.
+    """
     marker = 'id="params"'
     assert marker in html, "the parameter panel is missing"
-    return html.split(marker, 1)[1]
+    panel = html.split(marker, 1)[1]
+    return panel.split('id="stylePanel"', 1)[0]
 
 
 def _field(panel, name):
@@ -317,6 +325,51 @@ def _input_value(panel, name):
     value = re.search(r'value="([^"]*)"', tag.group(0))
     assert value, name
     return value.group(1)
+
+
+def _style_panel(html):
+    """The Plot style markup of a rendered page."""
+    marker = 'id="stylePanel"'
+    assert marker in html, "the style panel is missing"
+    return html.split(marker, 1)[1]
+
+
+def _style_field(html, key):
+    """The markup of one style field, up to the next style field."""
+    marker = f'data-style-key="{key}"'
+    assert marker in html, key
+    return html.split(marker, 1)[1].split('data-style-key="', 1)[0]
+
+
+def _style_input_value(html, key):
+    """The ``value`` of the plain widget of one style field."""
+    tag = re.search(r"<input[^>]*data-style-input[^>]*>", _style_field(html, key))
+    assert tag, key
+    value = re.search(r'value="([^"]*)"', tag.group(0))
+    assert value, key
+    return value.group(1)
+
+
+def _style_selected_preset(html):
+    """The option the preset selector is rendered on."""
+    select = re.search(r'<select id="stylePreset">(.*?)</select>', html, re.S)
+    assert select, "the preset selector is missing"
+    return re.findall(r'<option value="([^"]+)" selected>', select.group(1))
+
+
+def _style_files(run_dir):
+    """The names of the mplstyle sheets one run directory holds."""
+    return sorted(
+        path.name for path in Path(run_dir).iterdir() if path.suffix == ".mplstyle"
+    )
+
+
+def _post_style(harness, preset, values=None):
+    """Post one style sheet without raising on a 4xx."""
+    payload = {"preset": preset}
+    if values is not None:
+        payload["values"] = values
+    return harness.client.post("/api/style", json=payload)
 
 
 def _css_rule(css, selector):
@@ -682,6 +735,166 @@ def test_parameters_are_rendered_as_the_declared_widgets(mounted):
                 assert "<select" not in widget, (command, param.name)
             else:
                 assert "<select" in widget, (command, param.name)
+
+
+# --------------------------------------------------------------------------- #
+# The right column: the Plot style tab
+# --------------------------------------------------------------------------- #
+
+
+def test_the_right_column_has_a_command_tab_and_a_style_tab(mounted):
+    """The whole right column switches between two views, without a request."""
+    html = mounted.page().text
+
+    assert 'data-tab="command"' in html
+    assert 'data-tab="style"' in html
+    assert 'id="commandPanel"' in html
+    assert 'id="stylePanel"' in html
+    assert "Command options" in html
+    assert "Plot style" in html
+    assert html.count('data-style-key="') == 41
+    for param in mplstyle.STYLE_PARAMS:
+        assert f'data-style-key="{param.key}"' in html, param.key
+
+
+def test_the_style_panel_starts_on_the_dit_preset(mounted):
+    """A fresh session opens on the DIT sheet, so custom starts equal to DIT."""
+    html = mounted.page().text
+
+    assert _style_selected_preset(html) == ["DIT"]
+
+
+def test_the_style_panel_renders_the_dit_values(mounted):
+    """The sheet of the session is rendered into the controls, not left blank."""
+    html = mounted.page().text
+
+    assert _style_input_value(html, "font.size") == "16"
+    assert _style_input_value(html, "font.family") == "Arial"
+    assert _style_input_value(html, "legend.fontsize") == "14"
+    colors = _style_field(html, "axes.prop_cycle")
+    assert 'value="#38A7D0"' in colors
+    assert "cycler(" in colors
+    # The colormap reuses the strip selector of the command panel.
+    assert 'id="styleCmapCurrent"' in _style_panel(html)
+    assert 'id="styleCmapGrid"' in _style_panel(html)
+    assert "/api/colormap/" in _style_panel(html)
+
+
+def test_the_draw_button_stays_in_the_topbar_next_to_the_tabs(mounted):
+    """The tabs never move the one button that draws, nor add a second one."""
+    html = mounted.page().text
+    topbar = html.split('class="params-topbar"', 1)[1].split("</div>", 1)[0]
+    style_panel = _style_panel(html)
+
+    assert topbar.count('id="renderBtn"') == 1
+    assert ">Draw</button>" in topbar
+    assert html.count('id="renderBtn"') == 1
+    assert 'id="renderBtn"' not in style_panel
+    assert "Reset" not in style_panel
+    assert "Restore" not in style_panel
+
+
+def test_style_post_updates_the_session_sheet(mounted):
+    """A saved sheet shows up on the next page the server renders."""
+    response = _post_style(
+        mounted,
+        "custom",
+        {"font.size": "20", "xtick.direction": "in", "legend.loc": "upper left"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"ok": True}
+    html = mounted.page().text
+    assert _style_selected_preset(html) == ["custom"]
+    assert _style_input_value(html, "font.size") == "20"
+    assert re.search(r'value="in"[^>]*checked', _style_field(html, "xtick.direction"))
+    assert '<option value="upper left" selected>' in _style_field(html, "legend.loc")
+
+
+def test_style_post_rejects_an_unknown_preset(mounted):
+    """A preset outside the four names is a 400 on the JSON channel."""
+    response = _post_style(mounted, "fancy", {})
+
+    assert response.status_code == 400
+    assert "unknown style preset" in response.json()["error"]
+
+
+def test_style_post_reports_a_bad_value(mounted):
+    """An invalid value keeps the field name, so the browser can place it."""
+    response = _post_style(mounted, "custom", {"font.size": "abc"})
+
+    assert response.status_code == 400
+    errors = response.json()["errors"]
+    assert errors[0]["field"] == "font.size"
+    assert errors[0]["message"]
+
+
+def test_style_post_drops_the_unknown_keys(mounted):
+    """Only the keys of the panel enter the session sheet."""
+    response = _post_style(
+        mounted, "custom", {"not.a.key": "1", "font.size": "18"}
+    )
+
+    assert response.status_code == 200, response.text
+    assert "not.a.key" not in mounted.app.state.ctx.style_values
+    assert mounted.app.state.ctx.style_values["font.size"] == "18"
+
+
+def test_style_post_never_starts_a_render_and_writes_nothing(mounted):
+    """Saving the sheet is pure state: no process, no file, no run log."""
+    before = _tree_snapshot(str(mounted.runs_dir))
+
+    response = _post_style(mounted, "custom", {"font.size": "18"})
+
+    assert response.status_code == 200
+    assert mounted.spawn.calls == []
+    assert _tree_snapshot(str(mounted.runs_dir)) == before
+
+
+def test_style_post_rejects_a_non_json_body(mounted):
+    """A body that is not JSON is a 400, not a traceback."""
+    response = mounted.client.post(
+        "/api/style", content=b"not json", headers={"content-type": "text/plain"}
+    )
+
+    assert response.status_code == 400
+    assert "error" in response.json()
+
+
+def test_a_run_directory_receives_exactly_one_sheet(mounted):
+    """DIT reads ``os.listdir()[0]``, so one run carries one mplstyle file."""
+    job = mounted.render_and_wait(_xvg_render())
+
+    assert _style_files(job.run_dir) == ["DIT.mplstyle"]
+    content = (job.run_dir / "DIT.mplstyle").read_text(encoding="utf-8")
+    assert mplstyle.parse(content) == mplstyle.load_preset("DIT")
+    panel_value = _style_input_value(mounted.page().text, "font.size")
+    assert f"font.size: {panel_value}" in content
+
+
+def test_the_science_preset_lands_as_science_mplstyle(mounted):
+    """The file name follows the preset the session carries."""
+    values = mplstyle.load_preset("science")
+    assert _post_style(mounted, "science", values).status_code == 200
+
+    job = mounted.render_and_wait(_xvg_render())
+
+    assert _style_files(job.run_dir) == ["science.mplstyle"]
+    content = (job.run_dir / "science.mplstyle").read_text(encoding="utf-8")
+    assert "figure.figsize: 3.5, 2.625" in content
+
+
+def test_the_custom_preset_lands_as_custom_mplstyle(mounted):
+    """An edited sheet is written under the custom name."""
+    values = dict(mplstyle.load_preset("DIT"))
+    values["font.size"] = "20"
+    assert _post_style(mounted, "custom", values).status_code == 200
+
+    job = mounted.render_and_wait(_xvg_render())
+
+    assert _style_files(job.run_dir) == ["custom.mplstyle"]
+    content = (job.run_dir / "custom.mplstyle").read_text(encoding="utf-8")
+    assert "font.size: 20" in content
 
 
 # --------------------------------------------------------------------------- #

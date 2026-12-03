@@ -5,15 +5,19 @@ and the three error channels.
 
 The interface is a workbench with the nine DIT plotting commands on the left and
 the parameters of the selected command plus the one button that draws on the
-right. The file area is path driven: every input row is one absolute path the
-user browsed through the native dialog (picker mode), through the browser dialog
-backed by ``fsbrowse.py`` (server mode), dropped onto the page (a copy is stored
-under ``<runs>/uploads``) or typed by hand. Six of the nine commands take several
-files, so the rows are a list the user adds to and removes from, much like
-``-c``. A command is chosen by navigating to ``/?command=<name>``; the browser
-edits the form locally and ``static/app.js`` posts one ``POST /api/render`` when
-the user clicks that button. Nothing is drawn on page load: the user picks the
-command, the paths and the options first.
+right. The right column has two tabs: the command options of the selected
+command, and the Plot style sheet of the session. The style sheet is edited
+through ``POST /api/style`` (state only) and is written into the run directory
+as ``{preset}.mplstyle`` when a run starts, where DIT's own ``load_style()``
+picks it up. The file area is path driven: every input row is one absolute path
+the user browsed through the native dialog (picker mode), through the browser
+dialog backed by ``fsbrowse.py`` (server mode), dropped onto the page (a copy is
+stored under ``<runs>/uploads``) or typed by hand. Six of the nine commands take
+several files, so the rows are a list the user adds to and removes from, much
+like ``-c``. A command is chosen by navigating to ``/?command=<name>``; the
+browser edits the form locally and ``static/app.js`` posts one
+``POST /api/render`` when the user clicks that button. Nothing is drawn on page
+load: the user picks the command, the paths and the options first.
 
 It is deliberately thin glue. Everything the interface knows lives in ``core.py``
 (pure functions: schema, argv, validation and artifact scanning), the header
@@ -92,7 +96,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.templating import Jinja2Templates
 
-from . import core, fsbrowse, inspect
+from . import core, fsbrowse, inspect, mplstyle
 from .jobs import Job, JobManager, Spawn
 from .picker import pick_file, picker_available
 
@@ -108,7 +112,7 @@ STATIC_DIR = WEB_DIR / "static"
 
 #: Templates the pages cannot be built without; a missing one is a broken
 #: install (``package_data``), so start-up says so instead of degrading.
-REQUIRED_TEMPLATES = ("base.html", "workbench.html", "error.html")
+REQUIRED_TEMPLATES = ("base.html", "workbench.html", "_style.html", "error.html")
 MISSING_TEMPLATE = "missing template: {}"
 
 #: Everything the web layer writes lives in this directory, resolved against the
@@ -137,6 +141,13 @@ BROWSER_DELAY = 0.5
 
 #: Command the workbench opens on when ``?command=`` is absent.
 DEFAULT_COMMAND = "xvg_show"
+
+#: Style preset a session opens on: the DIT sheet. ``custom`` therefore starts
+#: out equal to DIT, and the shipped names stay the only three the panel offers.
+DEFAULT_STYLE_PRESET = "DIT"
+STYLE_PRESET_NAMES: tuple[str, ...] = mplstyle.PRESET_NAMES + (
+    mplstyle.CUSTOM_PRESET,
+)
 
 #: Fields the parameter panel never renders. ``-f`` belongs to the path rows of
 #: the file area, and ``-o`` is rebuilt by ``build_argv`` inside the run
@@ -220,6 +231,7 @@ RUNS_NOT_OURS = (
 )
 DOWNLOAD_FALLBACK_NAME = "download"
 UNKNOWN_COMMAND = "unknown command: {}"
+UNKNOWN_STYLE_PRESET = "unknown style preset: {}"
 MISSING_FILE = "file not found: {}"
 BAD_BODY = "request body is not valid JSON"
 BAD_FORM = "form must be an object"
@@ -241,7 +253,13 @@ UPLOAD_TYPE = "file type must be: {}"
 
 @dataclass
 class _Context:
-    """The per-application pieces every route needs."""
+    """The per-application pieces every route needs.
+
+    ``style_preset`` and ``style_values`` are the session state of the Plot
+    style tab: one sheet per application, shared by every page it serves, and
+    protected by ``style_lock`` because ``POST /api/style`` writes it while a
+    render reads the same values to write the run directory sheet.
+    """
 
     store: dict[str, Any]
     manager: JobManager
@@ -249,6 +267,9 @@ class _Context:
     templates: Jinja2Templates
     browse_mode: str
     browse_start: str
+    style_preset: str
+    style_values: dict[str, str]
+    style_lock: threading.Lock
 
 
 def create_app(
@@ -297,6 +318,9 @@ def create_app(
         templates=_templates(),
         browse_mode=browse_mode,
         browse_start=_browse_start(browse_start),
+        style_preset=DEFAULT_STYLE_PRESET,
+        style_values=mplstyle.load_preset(DEFAULT_STYLE_PRESET),
+        style_lock=threading.Lock(),
     )
     context.store["jobs"] = context.manager
     application = FastAPI(
@@ -486,6 +510,7 @@ def _register_routes(application: FastAPI) -> None:
     """Attach every route of the interface, in page / api order."""
     application.add_api_route("/", _index, methods=["GET"])
     application.add_api_route("/api/render", _api_render, methods=["POST"])
+    application.add_api_route("/api/style", _api_style, methods=["POST"])
     application.add_api_route("/api/inspect", _api_inspect, methods=["POST"])
     application.add_api_route("/api/list", _api_list, methods=["GET"])
     application.add_api_route("/api/pick", _api_pick, methods=["POST"])
@@ -515,6 +540,7 @@ def _index(request: Request) -> Response:
     spec = _resolve_command(request.query_params.get("command"))
     payload = _page_context(context, request)
     payload.update(_workbench_model(spec))
+    payload.update(_style_model(context))
     payload.update(
         {
             "spec": spec,
@@ -592,6 +618,69 @@ async def _api_render(request: Request) -> Response:
     return _start_render(context, spec, form)
 
 
+async def _api_style(request: Request) -> Response:
+    """Store the style sheet of the session; this route never starts a render.
+
+    The body is ``{"preset": ..., "values": {...}}``. Only the keys the panel
+    declares survive, the values go through ``mplstyle.validate`` (the same rules
+    the browser repeats), and a rejected value leaves the state untouched. The
+    sheet only reaches a file when a run is started, so nothing here writes.
+    """
+    context = _context(request)
+    payload = await _json_body(request)
+    preset = _style_preset(payload.get("preset"))
+    values = _style_values(payload.get("values"))
+    errors = mplstyle.validate(values)
+    if errors:
+        return JSONResponse(
+            {
+                "errors": [
+                    {"field": error.key, "message": error.message}
+                    for error in errors
+                ]
+            },
+            status_code=400,
+        )
+    with context.style_lock:
+        context.style_preset = preset
+        context.style_values = values
+    return JSONResponse({"ok": True})
+
+
+def _style_preset(raw: object) -> str:
+    """Validate the ``preset`` member; an unknown name is a client error."""
+    preset = str(raw or "").strip()
+    if preset not in STYLE_PRESET_NAMES:
+        raise HTTPException(
+            status_code=400, detail=UNKNOWN_STYLE_PRESET.format(preset)
+        )
+    return preset
+
+
+def _style_values(raw: object) -> dict[str, str]:
+    """Keep the declared style keys only, in panel order, as plain text."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise HTTPException(status_code=400, detail=BAD_FORM)
+    return {
+        param.key: _style_value(raw[param.key])
+        for param in mplstyle.STYLE_PARAMS
+        if param.key in raw
+    }
+
+
+def _style_value(raw: object) -> str:
+    """One submitted style value as the text the sheet is written from."""
+    if raw is None:
+        return ""
+    if isinstance(raw, bool):
+        return "True" if raw else "False"
+    if isinstance(raw, (int, float)):
+        return str(raw)
+    return raw if isinstance(raw, str) else ""
+
+
 def _render_request(
     payload: Mapping[str, object],
 ) -> tuple[core.CommandSpec, list[object], Mapping[str, object]]:
@@ -612,9 +701,10 @@ def _render_request(
 def _start_render(
     context: _Context, spec: core.CommandSpec, form: Mapping[str, object]
 ) -> Response:
-    """Mint the run directory, build the argv and launch the job."""
+    """Mint the run directory, drop the style sheet in, build argv, launch."""
     try:
         run_dir = _new_run_dir(context.runs_root)
+        _write_style_file(context, run_dir)
         argv = core.build_argv(spec, form, run_dir)
         job = context.manager.start(spec.name, argv, run_dir, replace=True)
     except (OSError, ValueError) as error:
@@ -1262,6 +1352,62 @@ def _default_values(spec: core.CommandSpec) -> dict[str, object]:
     return values
 
 
+def _style_model(context: _Context) -> dict[str, Any]:
+    """The Plot style tab: the current sheet, its groups and the presets.
+
+    The values are read under the lock, so a page never sees a half saved
+    sheet. Every string reaches its widget through Jinja auto escaping; the
+    three shipped presets travel as JSON so that switching preset can fill the
+    whole panel in one client side step and then save it through
+    ``POST /api/style``.
+    """
+    with context.style_lock:
+        preset = context.style_preset
+        values = dict(context.style_values)
+    return {
+        "style_preset": preset,
+        "style_groups": _style_groups(values),
+        "style_presets": _style_presets(),
+    }
+
+
+def _style_groups(values: Mapping[str, str]) -> list[dict[str, Any]]:
+    """The panel rows, one group per ``mplstyle.GROUPS`` entry, in order."""
+    groups: list[dict[str, Any]] = []
+    for title in mplstyle.GROUPS:
+        params: list[dict[str, Any]] = []
+        for param in mplstyle.STYLE_PARAMS:
+            if param.group != title:
+                continue
+            value = values.get(param.key, "")
+            params.append(
+                {
+                    "key": param.key,
+                    "kind": param.kind,
+                    "choices": list(_style_choices(param)),
+                    "default": param.default,
+                    "value": value,
+                    "colors": (
+                        mplstyle.parse_colors(value)
+                        if param.kind == "colors"
+                        else []
+                    ),
+                }
+            )
+        groups.append({"title": title, "params": params})
+    return groups
+
+
+def _style_choices(param: mplstyle.StyleParam) -> tuple[str, ...]:
+    """The closed list of one entry; ``image.cmap`` uses the ``-cmap`` whitelist."""
+    return mplstyle.COLORMAPS if param.kind == "cmap" else param.choices
+
+
+def _style_presets() -> dict[str, dict[str, str]]:
+    """The three shipped sheets, as the JSON the preset selector fills from."""
+    return {name: mplstyle.load_preset(name) for name in mplstyle.PRESET_NAMES}
+
+
 def _param_layout(
     spec: core.CommandSpec,
 ) -> tuple[list[core.ParamSpec], list[core.ParamSpec]]:
@@ -1308,6 +1454,24 @@ def _new_run_dir(runs_root: Path) -> Path:
     run_dir = runs_root / uuid.uuid4().hex[:RUN_DIR_TOKEN_LENGTH]
     run_dir.mkdir(parents=True, exist_ok=True)
     return run_dir
+
+
+def _write_style_file(context: _Context, run_dir: Path) -> None:
+    """Write the session style sheet into one run directory, exactly one file.
+
+    DIT's ``load_style()`` scans the working directory and takes
+    ``os.listdir()[0]`` when it finds a single ``*.mplstyle``; the run directory
+    therefore carries one sheet and nothing else of that suffix. The preset name
+    is the file name (``DIT``, ``science``, ``nature`` or ``custom``), and the
+    values are snapshotted under the lock so a concurrent ``POST /api/style``
+    cannot write a half updated sheet.
+    """
+    with context.style_lock:
+        preset = context.style_preset
+        values = dict(context.style_values)
+    (run_dir / mplstyle.file_name(preset)).write_text(
+        mplstyle.serialize(values), encoding="utf-8"
+    )
 
 
 # --------------------------------------------------------------------------- #

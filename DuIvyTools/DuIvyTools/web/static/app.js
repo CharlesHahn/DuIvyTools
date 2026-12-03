@@ -25,6 +25,7 @@
   var LOG_TAIL = 10;
   var MAX_POLL_ERRORS = 6;
   var INSPECT_DEBOUNCE_MS = 400;
+  var STYLE_SAVE_DEBOUNCE_MS = 400;
   var INT_RE = /^[+-]?\d+$/;
 
   var state = {
@@ -40,7 +41,8 @@
     columnsFiles: [],
     columnsSupported: false,
     inspectedSignature: '',
-    showRows: false
+    showRows: false,
+    styleSaveTimer: null
   };
 
   function qs(selector, root) { return (root || document).querySelector(selector); }
@@ -1536,6 +1538,368 @@
     activeParamTip = null;
   }
 
+  /* ---------- Plot style tab: a session sheet saved without a render ---------- */
+
+  /* The style tab edits the matplotlib rc parameters of the session. Nothing
+     here starts a figure: a change is debounced into POST /api/style, and the
+     sheet reaches a run directory only when the next run is started. */
+
+  function styleFields() { return qsa('[data-style-key]'); }
+
+  function stylePreset() {
+    var select = node('stylePreset');
+    return select ? String(select.value) : 'custom';
+  }
+
+  function readStylePresets() {
+    var block = node('stylePresets');
+    if (!block) { return {}; }
+    try {
+      var parsed = JSON.parse(block.textContent || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (error) {
+      return {};
+    }
+  }
+
+  function readStyleValues() {
+    var values = {};
+    styleFields().forEach(function (field) {
+      values[field.getAttribute('data-style-key')] = readStyleValue(field);
+    });
+    return values;
+  }
+
+  function readStyleValue(field) {
+    var kind = field.getAttribute('data-style-kind');
+    if (kind === 'bool') {
+      var box = field.querySelector('input[type="checkbox"]');
+      return box ? (box.checked ? 'True' : 'False') : '';
+    }
+    if (kind === 'colors') {
+      var hidden = field.querySelector('[data-style-colors-value]');
+      return hidden ? String(hidden.value) : '';
+    }
+    if (kind === 'pair') {
+      var parts = qsa('[data-style-pair]', field).map(function (input) {
+        return String(input.value).trim();
+      });
+      return parts[0] || parts[1] ? parts.join(', ') : '';
+    }
+    if (kind === 'choice') {
+      var radios = qsa('input[type="radio"]', field);
+      if (radios.length) {
+        for (var i = 0; i < radios.length; i += 1) {
+          if (radios[i].checked) { return String(radios[i].value); }
+        }
+        return '';
+      }
+    }
+    var control = field.querySelector(
+      'select, input[type="text"], input[type="number"]'
+    );
+    return control ? String(control.value) : '';
+  }
+
+  function writeStyleValue(field, value) {
+    var kind = field.getAttribute('data-style-kind');
+    var text = value === null || value === undefined ? '' : String(value);
+    if (kind === 'bool') {
+      var box = field.querySelector('input[type="checkbox"]');
+      if (box) { box.checked = text === 'True'; }
+      return;
+    }
+    if (kind === 'colors') {
+      writeStyleColors(field, parseStyleColors(text));
+      return;
+    }
+    if (kind === 'pair') {
+      var parts = text.split(',');
+      qsa('[data-style-pair]', field).forEach(function (input, index) {
+        input.value = index < parts.length ? String(parts[index]).trim() : '';
+      });
+      return;
+    }
+    if (kind === 'choice') {
+      var radios = qsa('input[type="radio"]', field);
+      if (radios.length) {
+        radios.forEach(function (radio) {
+          radio.checked = String(radio.value) === text;
+        });
+        return;
+      }
+    }
+    var control = field.querySelector(
+      'select, input[type="text"], input[type="number"]'
+    );
+    if (!control) { return; }
+    if (control.tagName === 'SELECT') {
+      var known = qsa('option', control).some(function (option) {
+        return option.value === text;
+      });
+      control.value = known ? text : '';
+    } else {
+      control.value = text;
+    }
+    if (kind === 'cmap') { syncStyleCmapPreview(); }
+  }
+
+  /* The colour list is a hidden input holding the serialised cycler value; the
+     colour swatches only ever edit that string, so the server receives exactly
+     one value per field, as every other widget sends. */
+
+  function parseStyleColors(value) {
+    var match = /cycler\(\s*['"]color['"]\s*,\s*\[(.*?)\]\s*\)/.exec(
+      String(value || '')
+    );
+    if (!match) { return []; }
+    var colors = [];
+    match[1].split(',').forEach(function (item) {
+      var token = item.replace(/['"]/g, '').trim().replace(/^#/, '');
+      if (/^[0-9a-fA-F]{6}$/.test(token)) { colors.push(token); }
+    });
+    return colors;
+  }
+
+  function joinStyleColors(colors) {
+    return "cycler('color', [" + colors.map(function (color) {
+      return "'" + String(color).replace(/^#/, '') + "'";
+    }).join(', ') + '])';
+  }
+
+  function colorRow(color) {
+    var row = document.createElement('div');
+    row.className = 'row style-color-row';
+    var input = document.createElement('input');
+    input.type = 'color';
+    input.className = 'style-color';
+    input.setAttribute('data-style-color', '1');
+    input.value = '#' + color;
+    row.appendChild(input);
+    var remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'btn btn-ghost btn-sm row-del';
+    remove.setAttribute('aria-label', 'Remove colour');
+    remove.textContent = '✕';
+    row.appendChild(remove);
+    return row;
+  }
+
+  function writeStyleColors(field, colors) {
+    var host = field.querySelector('.style-color-rows');
+    var hidden = field.querySelector('[data-style-colors-value]');
+    if (!host) { return; }
+    clearNode(host);
+    colors.forEach(function (color) { host.appendChild(colorRow(color)); });
+    if (hidden) { hidden.value = colors.length ? joinStyleColors(colors) : ''; }
+  }
+
+  function syncStyleColors(field) {
+    if (!field) { return; }
+    var hidden = field.querySelector('[data-style-colors-value]');
+    if (!hidden) { return; }
+    var colors = qsa('[data-style-color]', field).map(function (input) {
+      return String(input.value).replace(/^#/, '');
+    });
+    hidden.value = colors.length ? joinStyleColors(colors) : '';
+  }
+
+  function styleColorField(target) {
+    return closest(target, '[data-style-kind="colors"]');
+  }
+
+  function addStyleColor(target) {
+    var field = styleColorField(target);
+    if (!field) { return; }
+    var host = field.querySelector('.style-color-rows');
+    if (!host) { return; }
+    host.appendChild(colorRow('000000'));
+    syncStyleColors(field);
+    scheduleStyleSave();
+  }
+
+  function removeStyleColor(target) {
+    var field = styleColorField(target);
+    var row = closest(target, '.style-color-row');
+    if (!field || !row) { return; }
+    var rows = qsa('.style-color-row', field);
+    if (rows.length <= 1) {
+      qsa('[data-style-color]', row).forEach(function (input) {
+        input.value = '#000000';
+      });
+    } else {
+      row.parentNode.removeChild(row);
+    }
+    syncStyleColors(field);
+    scheduleStyleSave();
+  }
+
+  function clearStyleErrors() {
+    qsa('[data-style-error-for]').forEach(function (slot) {
+      slot.textContent = '';
+      slot.hidden = true;
+    });
+    var banner = node('styleError');
+    if (banner) {
+      banner.textContent = '';
+      banner.hidden = true;
+    }
+  }
+
+  function showStyleError(key, message) {
+    var slot = key
+      ? document.querySelector('[data-style-error-for="' + key + '"]')
+      : null;
+    if (slot) {
+      slot.textContent = slot.textContent
+        ? slot.textContent + '; ' + message
+        : message;
+      slot.hidden = false;
+      return;
+    }
+    var banner = node('styleError');
+    if (!banner) { return; }
+    banner.textContent = banner.textContent
+      ? banner.textContent + '; ' + message
+      : message;
+    banner.hidden = false;
+  }
+
+  /* Any edit means the session sheet is no longer one of the three presets, so
+     the selector switches to "custom" before the value is sent. */
+  function scheduleStyleSave() {
+    var select = node('stylePreset');
+    if (select && select.value !== 'custom') { select.value = 'custom'; }
+    if (state.styleSaveTimer) { window.clearTimeout(state.styleSaveTimer); }
+    state.styleSaveTimer = window.setTimeout(function () {
+      state.styleSaveTimer = null;
+      saveStyle();
+    }, STYLE_SAVE_DEBOUNCE_MS);
+  }
+
+  function saveStyle() {
+    clearStyleErrors();
+    postJson('/api/style', {
+      preset: stylePreset(),
+      values: readStyleValues()
+    }).then(function (result) {
+      if (result.ok) { return; }
+      var errors = (result.data && result.data.errors) || [];
+      if (!errors.length) {
+        showStyleError('', (result.data && result.data.error) ||
+          'Could not save the style');
+        return;
+      }
+      errors.forEach(function (error) {
+        showStyleError(
+          String(error.field || ''),
+          String(error.message || 'Invalid value')
+        );
+      });
+    }).catch(function () {
+      showStyleError('', 'Could not reach the server');
+    });
+  }
+
+  /* Switching preset fills the whole panel from the server rendered JSON; the
+     page does not keep a second copy of the three sheets. */
+  function applyStylePreset() {
+    var presets = readStylePresets();
+    var values = presets[stylePreset()];
+    if (values) {
+      styleFields().forEach(function (field) {
+        writeStyleValue(field, values[field.getAttribute('data-style-key')]);
+      });
+    }
+    if (state.styleSaveTimer) {
+      window.clearTimeout(state.styleSaveTimer);
+      state.styleSaveTimer = null;
+    }
+    saveStyle();
+  }
+
+  function styleCmapSelect() { return node('styleCmapSelect'); }
+
+  function styleCmapUrl(name) {
+    return '/api/colormap/' + encodeURIComponent(name) + '.png';
+  }
+
+  function syncStyleCmapPreview() {
+    var select = styleCmapSelect();
+    var current = node('styleCmapCurrent');
+    if (!select || !current) { return; }
+    var name = select.value || current.getAttribute('data-default') || '';
+    if (!name) {
+      current.style.backgroundImage = '';
+      current.title = '';
+      return;
+    }
+    current.style.backgroundImage = 'url("' + styleCmapUrl(name) + '")';
+    current.title = name;
+  }
+
+  function chooseStyleCmap(name) {
+    var select = styleCmapSelect();
+    var grid = node('styleCmapGrid');
+    if (!select) { return; }
+    select.value = name;
+    syncStyleCmapPreview();
+    if (grid) { grid.hidden = true; }
+    scheduleStyleSave();
+  }
+
+  function toggleStyleCmapGrid() {
+    var grid = node('styleCmapGrid');
+    if (!grid) { return; }
+    grid.hidden = !grid.hidden;
+  }
+
+  function initStyleCmap() {
+    var current = node('styleCmapCurrent');
+    if (!current) { return; }
+    syncStyleCmapPreview();
+    current.addEventListener('click', toggleStyleCmapGrid);
+    qsa('#styleCmapGrid .cmap-swatch').forEach(function (swatch) {
+      swatch.addEventListener('click', function () {
+        chooseStyleCmap(swatch.getAttribute('data-cmap') || '');
+      });
+    });
+    var select = styleCmapSelect();
+    if (select) { select.addEventListener('change', syncStyleCmapPreview); }
+  }
+
+  /* ---------- Tabs: the right column has a command view and a style view ---------- */
+
+  function setTab(name) {
+    var commandActive = name !== 'style';
+    [['command', commandActive], ['style', !commandActive]].forEach(
+      function (pair) {
+        var button = qs('[data-tab="' + pair[0] + '"]');
+        if (!button) { return; }
+        button.classList.toggle('is-active', pair[1]);
+        button.setAttribute('aria-selected', pair[1] ? 'true' : 'false');
+      }
+    );
+    var commandPanel = node('commandPanel');
+    var stylePanelNode = node('stylePanel');
+    if (commandPanel) { commandPanel.hidden = !commandActive; }
+    if (stylePanelNode) { stylePanelNode.hidden = commandActive; }
+  }
+
+  function initTabs() {
+    qsa('[data-tab]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        setTab(button.getAttribute('data-tab') || 'command');
+      });
+    });
+  }
+
+  function initStyle() {
+    var select = node('stylePreset');
+    if (select) { select.addEventListener('change', applyStylePreset); }
+    initStyleCmap();
+  }
+
   /* ---------- Event wiring ---------- */
 
   function addRow(rows) {
@@ -1551,6 +1915,10 @@
   }
 
   function handleClick(event) {
+    var styleAdd = closest(event.target, '[data-style-add-color]');
+    if (styleAdd) { addStyleColor(styleAdd); return; }
+    var styleRemove = closest(event.target, '.style-color-row .row-del');
+    if (styleRemove) { removeStyleColor(styleRemove); return; }
     var addPath = closest(event.target, '.path-add');
     if (addPath) { showPathRows(); return; }
     var removePath = closest(event.target, '.path-del');
@@ -1763,6 +2131,13 @@
   function handleInputEvent(event) {
     var target = event.target;
     if (!target || !target.tagName) { return; }
+    if (target.id === 'stylePreset') { return; }
+    var styleField = closest(target, '[data-style-key]');
+    if (styleField) {
+      if (target.type === 'color') { syncStyleColors(styleField); }
+      scheduleStyleSave();
+      return;
+    }
     if (closest(target, '#pathRows')) {
       state.showRows = true;
       syncDropzoneState();
@@ -1821,6 +2196,8 @@
       : false;
     initEvents();
     initCmap();
+    initTabs();
+    initStyle();
     syncDropzoneState();
   }
 

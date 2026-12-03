@@ -1241,3 +1241,98 @@ input.mono { font-family: var(--mono); font-size: 12px; }
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+
+/* ---------- Plot style tab: the second view of the right column ---------- */
+
+.params-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.params-tab {
+  padding: 9px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color .12s ease, border-color .12s ease;
+}
+.params-tab:hover { color: var(--text); }
+.params-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.params-tab.is-active {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.style-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.style-preset-label {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.style-head select { flex: 1; min-width: 0; }
+
+.style-group-title {
+  margin: 16px 0 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.style-group-title:first-of-type { margin-top: 4px; }
+
+.style-field { margin-bottom: 10px; }
+
+.style-colors {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.style-color-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.style-color-row { gap: 8px; }
+
+.style-color-row input[type="color"] {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+}
+.style-color-row input[type="color"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.style-colors .row-add {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.style-pair { display: flex; gap: 6px; }
+.style-pair input { flex: 1 1 0; min-width: 0; }

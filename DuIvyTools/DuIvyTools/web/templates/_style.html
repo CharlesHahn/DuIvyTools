@@ -1,0 +1,89 @@
+{# Plot style tab: the matplotlib rc parameters of the session sheet.
+   The controls carry no `name` attribute (except the radio groups, which need
+   one to be mutually exclusive): the style tab is not part of the render form,
+   it is saved by `static/app.js` through POST /api/style. #}
+<div class="style-head">
+  <label class="style-preset-label" for="stylePreset">Preset</label>
+  <select id="stylePreset">
+    {% for name in ("DIT", "science", "nature") %}
+    <option value="{{ name }}"{% if name == style_preset %} selected{% endif %}>{{ name }}</option>
+    {% endfor %}
+    <option value="custom"{% if style_preset == "custom" %} selected{% endif %}>custom</option>
+  </select>
+</div>
+<p class="field-error" id="styleError" hidden></p>
+
+{% for group in style_groups %}
+<h3 class="style-group-title">{{ group.title }}</h3>
+{% for p in group.params %}
+<div class="field style-field" data-style-key="{{ p.key }}" data-style-kind="{{ p.kind }}">
+  <span class="field-label mono">{{ p.key }}</span>
+  {% if p.kind == "bool" -%}
+  <label class="switch">
+    <input type="checkbox" data-style-input{% if p.value == "True" %} checked{% endif %}>
+    <span>On</span>
+  </label>
+  {% elif p.kind == "choice" and p.choices|length <= 4 -%}
+  <div class="choice-group" role="radiogroup" aria-label="{{ p.key }}">
+    {% if not p.value %}
+    <label class="choice"><input type="radio" name="style_{{ p.key }}" value="" data-style-input checked><span>Default</span></label>
+    {% endif %}
+    {% for choice in p.choices %}
+    <label class="choice"><input type="radio" name="style_{{ p.key }}" value="{{ choice }}" data-style-input{% if p.value == choice %} checked{% endif %}><span>{{ choice }}</span></label>
+    {% endfor %}
+  </div>
+  {% elif p.kind == "choice" -%}
+  <select data-style-input>
+    <option value="">Default</option>
+    {% for choice in p.choices %}
+    <option value="{{ choice }}"{% if p.value == choice %} selected{% endif %}>{{ choice }}</option>
+    {% endfor %}
+  </select>
+  {% elif p.kind == "cmap" -%}
+  <select id="styleCmapSelect" data-style-input>
+    <option value="">Default</option>
+    {% for choice in p.choices %}
+    <option value="{{ choice }}"{% if p.value == choice %} selected{% endif %}>{{ choice }}</option>
+    {% endfor %}
+  </select>
+  <div class="cmap-field">
+    <button type="button" class="cmap-current" id="styleCmapCurrent" data-default="{{ p.default }}" aria-label="Show every colormap"></button>
+    <div class="cmap-grid" id="styleCmapGrid" hidden>
+      {% for choice in p.choices %}
+      <button type="button" class="cmap-swatch" data-cmap="{{ choice }}" title="{{ choice }}" aria-label="{{ choice }}" style="background-image: url('/api/colormap/{{ choice }}.png')"></button>
+      {% endfor %}
+    </div>
+  </div>
+  {% elif p.kind == "colors" -%}
+  <div class="style-colors">
+    <div class="style-color-rows">
+      {% for color in p.colors %}
+      <div class="row style-color-row">
+        <input type="color" class="style-color" value="#{{ color }}" data-style-color>
+        <button type="button" class="btn btn-ghost btn-sm row-del" aria-label="Remove colour">✕</button>
+      </div>
+      {% endfor %}
+    </div>
+    <input type="hidden" data-style-colors-value value="{{ p.value }}">
+    <button type="button" class="btn btn-sm row-add" data-style-add-color>+ Add colour</button>
+  </div>
+  {% elif p.kind == "pair" -%}
+  {% set parts = p.value.split(",") if p.value else [] %}
+  {% set default_parts = p.default.split(",") if p.default and "," in p.default else [] %}
+  <div class="style-pair">
+    <input type="number" step="any" data-style-pair value="{{ parts[0]|trim if parts|length > 0 else '' }}" placeholder="{{ default_parts[0]|trim if default_parts|length > 0 else p.default }}" autocomplete="off">
+    <input type="number" step="any" data-style-pair value="{{ parts[1]|trim if parts|length > 1 else '' }}" placeholder="{{ default_parts[1]|trim if default_parts|length > 1 else '' }}" autocomplete="off">
+  </div>
+  {% elif p.kind == "int" -%}
+  <input type="number" step="1" data-style-input value="{{ p.value }}" placeholder="{{ p.default }}" autocomplete="off">
+  {% elif p.kind == "number" -%}
+  <input type="number" step="any" data-style-input value="{{ p.value }}" placeholder="{{ p.default }}" autocomplete="off">
+  {% else -%}
+  <input type="text" data-style-input value="{{ p.value }}" placeholder="{{ p.default }}" autocomplete="off" spellcheck="false">
+  {% endif %}
+  <p class="field-error" data-style-error-for="{{ p.key }}" hidden></p>
+</div>
+{% endfor %}
+{% endfor %}
+
+<script type="application/json" id="stylePresets">{{ style_presets|tojson }}</script>

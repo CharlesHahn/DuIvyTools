@@ -142,7 +142,11 @@
     <span class="params-command mono">{{ spec.name }}</span>
     <button class="btn btn-primary" type="submit" id="renderBtn" data-label="Draw">Draw</button>
   </div>
-  <div class="params-body">
+  <div class="params-tabs" role="tablist">
+    <button class="params-tab is-active" type="button" role="tab" aria-selected="true" data-tab="command">Command options</button>
+    <button class="params-tab" type="button" role="tab" aria-selected="false" data-tab="style">Plot style</button>
+  </div>
+  <div class="params-body" id="commandPanel" role="tabpanel">
     <section class="columns-panel" id="columnsPanel" data-supported="{{ '1' if colns.has_columns else '0' }}" data-shared="{{ '1' if columns_shared else '0' }}"{% if not colns.has_columns %} hidden{% endif %}>
       <div class="columns-head">
         <h3 class="columns-title">Columns</h3>
@@ -173,6 +177,9 @@
     {% if not visible_params and not advanced_params %}
     <p class="muted">No options for this command.</p>
     {% endif %}
+  </div>
+  <div class="params-body" id="stylePanel" role="tabpanel" hidden>
+    {% include "_style.html" %}
   </div>
 </aside>
 
