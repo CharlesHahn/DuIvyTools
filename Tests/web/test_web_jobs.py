@@ -27,6 +27,7 @@ from DuIvyTools.DuIvyTools.web.jobs import (
     LOG_FILENAME,
     LOG_LIMIT,
     MAX_JOBS,
+    REPLACE_GRACE_SECONDS,
     STATUS_CANCELLED,
     STATUS_DONE,
     STATUS_FAILED,
@@ -81,7 +82,8 @@ class FakeProcess:
     """subprocess.Popen stand-in driven entirely by the test thread."""
 
     def __init__(self, lines: Tuple[str, ...] = (), returncode: int = 0,
-                 hang: bool = False, exit_on_terminate: bool = True) -> None:
+                 hang: bool = False, exit_on_terminate: bool = True,
+                 exit_on_kill: bool = True) -> None:
         self.returncode = returncode
         self.stdout = FakeStream()
         self.stdout.feed(*lines)
@@ -91,6 +93,7 @@ class FakeProcess:
         self.kwargs: Dict[str, Any] = {}
         self._hang = hang
         self._exit_on_terminate = exit_on_terminate
+        self._exit_on_kill = exit_on_kill
         self._exit = threading.Event()
         if not hang:
             self.finish(returncode)
@@ -121,7 +124,8 @@ class FakeProcess:
 
     def kill(self) -> None:
         self.killed = True
-        self.finish()
+        if self._exit_on_kill:
+            self.finish()
 
     def _result(self) -> int:
         return -9 if self.killed else self.returncode
@@ -133,13 +137,52 @@ class FakeSpawn:
     def __init__(self, *processes: FakeProcess) -> None:
         self._queue = list(processes)
         self.calls = []
+        # Optional probe: when a manager is attached, every spawn records how
+        # many jobs were active at that instant. Two active jobs are always
+        # visible here, because a job is registered before it is spawned.
+        self.monitor: Optional[JobManager] = None
+        self.active_at_spawn: list = []
 
     def __call__(self, argv: list, **kwargs) -> FakeProcess:
         process = self._queue.pop(0) if self._queue else FakeProcess()
         process.argv = list(argv)
         process.kwargs = dict(kwargs)
         self.calls.append((list(argv), dict(kwargs)))
+        self._observe()
         return process
+
+    def _observe(self) -> None:
+        """Count active jobs while the caller is starting one."""
+        if self.monitor is None:
+            return
+        self.active_at_spawn.append(
+            sum(1 for job in self.monitor.recent()
+                if job.status in (STATUS_PENDING, STATUS_RUNNING)))
+
+
+class ActiveSampler:
+    """Watches a manager and keeps the largest number of active jobs seen."""
+
+    def __init__(self, manager: JobManager) -> None:
+        self.manager = manager
+        self.max_active = 0
+        self._stop = threading.Event()
+        self._worker = threading.Thread(target=self._run, daemon=True)
+
+    def __enter__(self) -> "ActiveSampler":
+        self._worker.start()
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self._stop.set()
+        self._worker.join(WAIT_LIMIT)
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            active = sum(1 for job in self.manager.recent()
+                         if job.status in (STATUS_PENDING, STATUS_RUNNING))
+            self.max_active = max(self.max_active, active)
+            self._stop.wait(0.002)
 
 
 def make_manager(tmp_path: Path, *processes: FakeProcess,
@@ -183,6 +226,7 @@ class TestContract:
         assert LOG_LIMIT == 2000
         assert MAX_JOBS == 18
         assert CANCEL_GRACE_SECONDS == 3.0
+        assert REPLACE_GRACE_SECONDS == 2.0
         assert DIT_ENTRY.name == "DIT.py"
         assert DIT_ENTRY.is_file(), f"missing DIT entry: {DIT_ENTRY}"
 
@@ -388,6 +432,278 @@ class TestCancel:
         assert manager.cancel(job.id) is False
         assert job.status == STATUS_DONE
 
+    def test_cancel_before_process_exists_is_safe(self, tmp_path):
+        """A cancel that lands between registration and spawn must not raise."""
+        entered = threading.Event()
+        release = threading.Event()
+        process = FakeProcess(hang=True, exit_on_terminate=True)
+
+        def blocking_spawn(argv, **kwargs):
+            entered.set()
+            release.wait(WAIT_LIMIT)
+            return process
+
+        manager = JobManager(tmp_path / "runs", spawn=blocking_spawn)
+        started = {}
+
+        def submit() -> None:
+            started["job"] = manager.start("xvg_show", ["xvg_show"],
+                                           tmp_path / "run")
+
+        worker = threading.Thread(target=submit, daemon=True)
+        worker.start()
+        try:
+            assert entered.wait(WAIT_LIMIT), "spawn was never reached"
+            registered = manager.recent()[0]
+            assert registered.process is None
+
+            assert manager.cancel(registered.id) is True
+            assert registered.status == STATUS_CANCELLED
+        finally:
+            release.set()
+
+        worker.join(WAIT_LIMIT)
+        assert not worker.is_alive()
+        assert started["job"] is registered
+        assert registered.status == STATUS_CANCELLED   # mark_running kept it
+
+        registered.process.finish(0)
+        wait_finished(registered)
+        assert registered.status == STATUS_CANCELLED
+
+
+# ============================================================================
+# Replacement (the workbench redraws while the previous run is still going)
+# ============================================================================
+
+class TestReplace:
+
+    def test_replace_false_still_rejects_second_start(self, tmp_path):
+        """The single run contract survives as the documented default."""
+        old = FakeProcess(hang=True, exit_on_terminate=True)
+        manager, spawn = make_manager(tmp_path, old)
+
+        first = manager.start("xvg_show", ["xvg_show"], tmp_path / "run-a")
+        with pytest.raises(RunInProgress):
+            manager.start("xvg_show", ["xvg_show"], tmp_path / "run-b",
+                          replace=False)
+
+        assert [job.id for job in manager.recent()] == [first.id]
+        assert len(spawn.calls) == 1
+        assert not (tmp_path / "run-b").exists()
+
+        old.finish(0)
+        wait_finished(first)
+
+    def test_replace_starts_when_nothing_is_running(self, tmp_path):
+        """replace=True is not an error on an idle manager."""
+        manager, _ = make_manager(tmp_path, FakeProcess())
+
+        job = manager.start("xvg_show", ["xvg_show"], tmp_path / "run",
+                            replace=True)
+        wait_terminal(job)
+
+        assert job.status == STATUS_DONE
+        assert [item.id for item in manager.recent()] == [job.id]
+
+    def test_replace_cancels_old_and_keeps_both_jobs(self, tmp_path):
+        """The superseded run turns cancelled and stays in the table."""
+        old = FakeProcess(hang=True, exit_on_terminate=True)
+        manager, spawn = make_manager(tmp_path, old, FakeProcess())
+
+        first = manager.start("xvg_show", ["xvg_show"], tmp_path / "run-a")
+        second = manager.start("xvg_show", ["xvg_show"], tmp_path / "run-b",
+                               replace=True)
+
+        assert first.status == STATUS_CANCELLED
+        assert old.terminated is True
+        assert manager.get(first.id) is first
+        assert manager.get(second.id) is second
+        assert [item.id for item in manager.recent()] == [second.id, first.id]
+        assert len(spawn.calls) == 2
+
+        wait_finished(first)
+        assert first.status == STATUS_CANCELLED
+        wait_terminal(second)
+        assert second.status == STATUS_DONE
+
+    def test_replace_kills_old_process_after_grace(self, tmp_path, monkeypatch):
+        """A process that ignores terminate() is killed once the grace is over."""
+        monkeypatch.setattr(
+            "DuIvyTools.DuIvyTools.web.jobs.REPLACE_GRACE_SECONDS", 0.1)
+        old = FakeProcess(hang=True, exit_on_terminate=False)
+        manager, _ = make_manager(tmp_path, old, FakeProcess())
+
+        first = manager.start("xvg_show", ["xvg_show"], tmp_path / "run-a")
+        begin = time.monotonic()
+        second = manager.start("xvg_show", ["xvg_show"], tmp_path / "run-b",
+                               replace=True)
+        waited = time.monotonic() - begin
+
+        assert old.terminated is True
+        assert old.killed is True
+        assert waited >= 0.08, "the grace period was skipped"
+        assert waited < 2.0, "the replacement waited out the default grace"
+        wait_finished(first)
+        assert first.status == STATUS_CANCELLED
+        wait_terminal(second)
+
+    def test_replace_waiting_for_exit_does_not_hold_the_lock(self, tmp_path):
+        """Retiring the old run must leave the manager lock free (no deadlock)."""
+        old = FakeProcess(hang=True, exit_on_terminate=True)
+        entered = threading.Event()
+        release = threading.Event()
+        terminate = old.terminate
+
+        def blocking_terminate() -> None:
+            # Stands in for a process that takes a while to die.
+            entered.set()
+            release.wait(WAIT_LIMIT)
+            terminate()
+
+        old.terminate = blocking_terminate
+        manager, _ = make_manager(tmp_path, old, FakeProcess())
+        first = manager.start("xvg_show", ["xvg_show"], tmp_path / "run-a")
+
+        outcome: Dict[str, Any] = {}
+
+        def replace() -> None:
+            begin = time.monotonic()
+            try:
+                manager.start("xvg_show", ["xvg_show"], tmp_path / "run-b",
+                              replace=True)
+            except Exception as error:  # noqa: BLE001 - surfaced by the asserts
+                outcome["error"] = error
+            outcome["elapsed"] = time.monotonic() - begin
+
+        worker = threading.Thread(target=replace, daemon=True)
+        worker.start()
+        try:
+            assert entered.wait(WAIT_LIMIT), "the old process was not terminated"
+
+            probed = threading.Event()
+
+            def probe() -> None:
+                manager.recent()
+                probed.set()
+
+            threading.Thread(target=probe, daemon=True).start()
+            assert probed.wait(1.0), "the manager lock was held while retiring"
+        finally:
+            release.set()
+
+        worker.join(WAIT_LIMIT)
+        assert not worker.is_alive(), "start(replace=True) never returned"
+        assert "error" not in outcome, f"start() raised {outcome.get('error')}"
+        assert outcome["elapsed"] < WAIT_LIMIT
+        wait_finished(first)
+        assert first.status == STATUS_CANCELLED
+
+    def test_late_watcher_keeps_replaced_job_cancelled(self, tmp_path,
+                                                       monkeypatch):
+        """A watcher that reports the exit after the swap must not revive it."""
+        monkeypatch.setattr(
+            "DuIvyTools.DuIvyTools.web.jobs.REPLACE_GRACE_SECONDS", 0.1)
+        old = FakeProcess(hang=True, exit_on_terminate=False,
+                          exit_on_kill=False)
+        manager, _ = make_manager(tmp_path, old, FakeProcess())
+
+        first = manager.start("xvg_show", ["xvg_show"], tmp_path / "run-a")
+        second = manager.start("xvg_show", ["xvg_show"], tmp_path / "run-b",
+                               replace=True)
+
+        assert old.killed is True
+        assert first.returncode is None, "the old run exited on its own"
+        assert first.status == STATUS_CANCELLED
+
+        old.finish(0)                       # the stuck process finally exits
+        wait_finished(first)
+
+        assert first.returncode == -9       # kill() is what reaped it
+        assert first.status == STATUS_CANCELLED
+        wait_terminal(second)
+
+    def test_replaced_run_log_ends_cancelled(self, tmp_path):
+        """run.log of a replaced run still gets its footer, marked cancelled."""
+        run_dir = tmp_path / "run"
+        old = FakeProcess(hang=True, exit_on_terminate=True)
+        manager, _ = make_manager(tmp_path, old, FakeProcess())
+
+        first = manager.start("xvg_show", ["xvg_show"], run_dir)
+        manager.start("xvg_show", ["xvg_show"], tmp_path / "run-b",
+                      replace=True)
+
+        log_path = run_dir / LOG_FILENAME
+        assert wait_for(
+            lambda: "status: cancelled" in log_path.read_text(encoding="utf-8"))
+        last = log_path.read_text(encoding="utf-8").rstrip("\n").splitlines()[-1]
+
+        assert last == "# exit: 0 status: cancelled"
+        assert first.status == STATUS_CANCELLED
+        wait_finished(first)
+
+    def test_concurrent_replaces_never_leave_two_active(self, tmp_path):
+        """Overlapping submits serialize: the second waits for the first swap."""
+        first_proc = FakeProcess(hang=True, exit_on_terminate=True)
+        entered = threading.Event()
+        release = threading.Event()
+        terminate = first_proc.terminate
+
+        def blocking_terminate() -> None:
+            # Keeps the first replacement inside its retirement window.
+            entered.set()
+            release.wait(WAIT_LIMIT)
+            terminate()
+
+        first_proc.terminate = blocking_terminate
+        manager, spawn = make_manager(tmp_path, first_proc,
+                                      FakeProcess(hang=True),
+                                      FakeProcess(hang=True))
+        spawn.monitor = manager
+        manager.start("xvg_show", ["xvg_show"], tmp_path / "run-first")
+
+        outcomes = []
+
+        def replace(run_name: str) -> None:
+            try:
+                job = manager.start("xvg_show", ["xvg_show"],
+                                    tmp_path / run_name, replace=True)
+                outcomes.append((run_name, job))
+            except Exception as error:  # noqa: BLE001 - surfaced below
+                outcomes.append((run_name, error))
+
+        with ActiveSampler(manager) as sampler:
+            first = threading.Thread(target=replace, args=("run-a",),
+                                     daemon=True)
+            first.start()
+            assert entered.wait(WAIT_LIMIT), "the first replace never retired"
+
+            second = threading.Thread(target=replace, args=("run-b",),
+                                      daemon=True)
+            second.start()
+            # The second submit must sit on the start lock, not register a job.
+            time.sleep(0.1)
+            assert len(manager.recent()) == 1, "second submit raced the first"
+            release.set()
+
+            first.join(WAIT_LIMIT)
+            second.join(WAIT_LIMIT)
+
+        assert not first.is_alive() and not second.is_alive()
+        assert not [item for _, item in outcomes if isinstance(item, Exception)], \
+            outcomes
+        # A second active job is always visible at a spawn instant.
+        assert max(spawn.active_at_spawn, default=0) == 1
+        assert sampler.max_active == 1
+
+        active = [job for job in manager.recent()
+                  if job.status in (STATUS_PENDING, STATUS_RUNNING)]
+        assert len(active) == 1
+        assert active[0].run_dir == tmp_path / "run-b"
+
+        active[0].process.finish(0)
+        wait_finished(active[0])
+
 
 # ============================================================================
 # Log cursor
@@ -497,6 +813,39 @@ class TestConcurrency:
 
         assert second.status == STATUS_DONE
         assert [item.id for item in manager.recent()] == [second.id, first.id]
+
+    def test_concurrent_starts_without_replace_only_one_wins(self, tmp_path):
+        """Two racing default submits: one job starts, the other is refused."""
+        process = FakeProcess(hang=True, exit_on_terminate=True)
+        manager, spawn = make_manager(tmp_path, process)
+        barrier = threading.Barrier(2)
+        outcomes = []
+
+        def submit(index: int) -> None:
+            barrier.wait(WAIT_LIMIT)
+            try:
+                job = manager.start("xvg_show", ["xvg_show"],
+                                    tmp_path / f"run-{index}")
+                outcomes.append(("ok", job))
+            except RunInProgress as error:
+                outcomes.append(("busy", error))
+
+        threads = [threading.Thread(target=submit, args=(index,), daemon=True)
+                   for index in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(WAIT_LIMIT)
+
+        assert all(not thread.is_alive() for thread in threads)
+        assert sorted(kind for kind, _ in outcomes) == ["busy", "ok"]
+        assert len(manager.recent()) == 1
+        assert len(spawn.calls) == 1
+
+        spawned = manager.recent()[0]
+        assert spawned.status == STATUS_RUNNING
+        process.finish(0)
+        wait_finished(spawned)
 
     def test_max_jobs_evicts_oldest_finished_only(self, tmp_path):
         """Retention drops the oldest finished job from memory, not from disk."""

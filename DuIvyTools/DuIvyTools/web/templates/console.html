@@ -17,14 +17,14 @@
 {%- endmacro %}
 {% macro file_options(param) -%}
 {%- if picker_files is defined and picker_files -%}
-{#- picker_files: [{path: 绝对路径, name, kind}]，含工具箱可读的 .dat/.txt -#}
+{#- picker_files: [{path: 绝对路径, name, kind}]，只含 xvg/xpm -#}
 {%- for item in picker_files -%}
 {%- if param.accepts and item.path.lower().endswith(param.accepts) -%}
 <option value="{{ item.path }}" label="{{ item.name }}"></option>
 {%- endif -%}
 {%- endfor -%}
 {%- elif index -%}
-{#- 兜底：工作区索引里只有 xvg/xpm/ndx/gro，path 是相对路径，需拼 root -#}
+{#- 兜底：工作区索引里只有 xvg/xpm，path 是相对路径，需拼 root -#}
 {%- for group_kind, entries in index.groups.items() -%}
 {%- for entry in entries -%}
 {%- if param.accepts and entry.name.lower().endswith(param.accepts) -%}
@@ -39,7 +39,7 @@
 
 {#- ---------------- S1 表单态 ---------------- -#}
 <section class="state-form" data-state="form">
-  {% if selection and selection.name and selection.kind != "tool" and selection.name != spec.name %}
+  {% if selection and selection.name and selection.name != spec.name %}
   <p class="crumbs">
     <span class="mono">{{ selection.name }}</span><span class="sep">›</span>
     <span>{{ spec.name }}</span>
@@ -51,7 +51,7 @@
       <h1>{{ spec.name }}</h1>
       <p class="muted">{{ spec.summary }}</p>
     </div>
-    {% if spec.group != "tool" and command_options and command_options | length > 1 %}
+    {% if command_options and command_options | length > 1 %}
     <select id="actionSelect"
             data-kind="{{ selection.kind if selection else "" }}"
             data-name="{{ selection.name if selection else "" }}">
@@ -219,16 +219,6 @@
     <input type="text" name="root" placeholder="工作区绝对路径，例如 D:\MD\analysis" autocomplete="off" spellcheck="false" required>
     <button class="btn btn-primary" type="submit">挂载</button>
   </form>
-  {% if recent_workspaces %}
-  <div class="recent">
-    <p class="hint">最近工作区</p>
-    <form class="chips" method="post" action="/workspace">
-      {% for item in recent_workspaces %}
-      <button class="chip" type="submit" name="root" value="{{ item }}" title="{{ item }}">{{ item }}</button>
-      {% endfor %}
-    </form>
-  </div>
-  {% endif %}
 </section>
 
 {% endif %}

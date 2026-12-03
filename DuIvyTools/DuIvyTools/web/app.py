@@ -3,37 +3,48 @@ app module is part of DuIvyTools. This module is the transport layer of the loca
 web interface: the FastAPI application factory, the routes, the response headers
 and the three error channels.
 
+The interface is a three column workbench: the left column lists the nine DIT
+plotting commands, the middle column is the workspace (file picker above, figure
+below) and the right column holds the parameters of the selected command plus the
+one button that draws. A command is chosen by navigating to ``/?command=<name>``;
+the browser edits the form locally and ``static/app.js`` posts one
+``POST /api/render`` when the user clicks that button. Nothing is drawn on page
+load: the user picks the command, the files and the options first.
+
 It is deliberately thin glue. Everything the interface knows lives in ``core.py``
 (pure functions: schema, argv, validation, workspace and artifact scanning) and
 every side effect lives in ``jobs.py`` (the subprocess runner). A page handler
-only resolves a selection, asks ``core`` for values and renders.
+only resolves a selection, asks ``core`` for values and renders. The web layer
+never parses an input file: the command line is the only thing that reads a file.
 
 Two invariants are enforced here rather than in the templates:
 
 * INV-5 -- a GET handler never starts a process and never writes a file. The only
-  write paths are ``POST /run`` (one run directory), ``POST /workspace`` (the
-  recent workspace store) and ``POST /api/job/{id}/cancel``.
-* INV-8 -- the main area of a page carries exactly one of the three state
-  containers, marked with ``data-state="empty" | "form" | "result"``. Templates
-  must keep that attribute; the transport tests assert it.
+  write paths are ``POST /api/render`` (one run directory inside the runs root)
+  and ``POST /api/job/{id}/cancel`` (no file at all).
+* The right column is the only place a parameter is rendered, and ``-f`` / ``-o``
+  are never among them: the file area of the middle column owns ``-f`` and the
+  web layer owns the figure path (``build_argv`` always redirects ``-o`` into the
+  per-job run directory), so a field for either would silently lie.
 
-Template contract (variable names the front-end relies on):
+Run directory lifecycle: everything ``dit web`` writes lives in
+``<cwd>/DIT_web_run`` (or the explicit ``--runs`` root). The directory is created
+and marked at start up, the leftovers of an interrupted session are cleared
+there, and the whole tree is removed again when the application shuts down.
 
-* every page: ``root``, ``index``, ``recent_jobs``, ``state``, ``toolbox``
-  (``[{"name", "label"}]`` for the four fixed toolbox commands) and ``error``
-  (the ``?error=`` banner text);
-* ``state == "empty"``: ``recent_workspaces``;
-* ``state == "form"``: ``spec``, ``command_options``, ``selection``, ``metadata``,
-  ``preview``, ``form_values``, ``field_errors``, ``picker_files``
-  (``[{"path", "name", "kind"}]``: the workspace files plus the gmx ascii dumps
-  the toolbox commands read);
-* ``state == "result"``: ``job`` (including ``cursor``, the ``since`` value to poll
-  with next), ``artifacts``, ``log_tail``;
-* ``error.html``: ``code``, ``message`` (plus the common page variables).
+Template contract (variable names ``workbench.html`` relies on):
 
-``GET /`` is the stable entry point and always renders S0; the three packaged
-templates are required assets, and a missing one is reported as a broken install
-rather than papered over by a second, in-module UI.
+* ``spec``, ``input_kind``, ``files`` (``[{"path", "abs"}]``), ``selection``
+  (workspace relative paths), ``multi``;
+* ``visible_params`` / ``advanced_params`` (``ParamSpec`` objects, data tier
+  first), ``values`` (all blank: nothing is read from a file), ``placeholders``,
+  ``columns_shared`` (``-c`` is one row for the whole selection);
+* ``commands`` (the nine left column entries), ``root``, ``error``;
+* ``error.html``: ``code``, ``message``.
+
+``GET /`` is the stable entry point; the packaged templates are required assets,
+and a missing one is reported as a broken install rather than papered over by a
+second, in-module UI.
 
 Written by DuIvy and provided to you by GPLv3 license.
 """
@@ -41,12 +52,13 @@ Written by DuIvy and provided to you by GPLv3 license.
 from __future__ import annotations
 
 import argparse
+import logging
 import mimetypes
 import os
 import secrets
+import shutil
 import socket
 import threading
-import time
 import uuid
 import webbrowser
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
@@ -71,7 +83,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.templating import Jinja2Templates
 
 from . import core
-from .jobs import Job, JobManager, RunInProgress, Spawn
+from .jobs import Job, JobManager, Spawn
 
 # --------------------------------------------------------------------------- #
 # Constants
@@ -85,17 +97,24 @@ STATIC_DIR = WEB_DIR / "static"
 
 #: Templates the pages cannot be built without; a missing one is a broken
 #: install (``package_data``), so start-up says so instead of degrading.
-REQUIRED_TEMPLATES = ("base.html", "console.html", "error.html")
+REQUIRED_TEMPLATES = ("base.html", "workbench.html", "error.html")
 MISSING_TEMPLATE = "missing template: {}"
 
-#: Suffixes of the gmx ascii dumps ``dssp`` / ``dccm_ascii`` read. They are not
-#: workspace-indexed (no command consumes them by file kind), so the file pickers
-#: scan for them separately, under the same confinement as every other path.
-PICKER_ASCII_SUFFIXES: tuple[str, ...] = (".dat", ".txt", ".ascii")
-PICKER_ASCII_KIND = "ascii"
-PICKER_ASCII_LIMIT = 1000
+#: Everything the web layer writes lives in this directory, resolved against the
+#: directory ``dit web`` was started in when the application is built.
+RUNS_DIR_NAME = "DIT_web_run"
 
-RUNS_DIR_NAME = "web_runs"
+#: Marker written into the runs root. It is what proves "this directory is ours",
+#: so neither the start-up wipe nor the shutdown delete ever touches a directory
+#: that ``--runs`` was pointed at by accident.
+RUN_MARKER_NAME = ".dit_web"
+
+#: Probe written (and removed again) to prove the runs root is really writable
+#: before anything else happens, instead of failing when the user clicks 绘制.
+RUN_PROBE_NAME = ".dit_web_probe"
+
+_LOGGER = logging.getLogger(__name__)
+
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8888
 PORT_SCAN_LIMIT = 10
@@ -105,10 +124,31 @@ TOKEN_COOKIE = "dit_token"
 TOKEN_BYTES = 16
 BROWSER_DELAY = 0.5
 
-#: Name of the fixed directory ``/api/preview`` builds its argv against. It is
-#: never created: the preview only needs the paths a real run would use.
-PREVIEW_RUN_NAME = "_preview"
-PREVIEW_COMMAND_PREFIX = "dit "
+#: Command the workbench opens on when ``?command=`` is absent.
+DEFAULT_COMMAND = "xvg_show"
+
+#: Fields the parameter panel never renders. ``-f`` belongs to the file area of
+#: the middle column, and ``-o`` is rebuilt by ``build_argv`` inside the run
+#: directory, so a user supplied value would be dropped without notice.
+HIDDEN_PARAMS = frozenset({"input", "output"})
+
+#: Rendering order of the visible tiers: what the figure *is* comes first, the
+#: annotations it only carries come second.
+TIER_ORDER = {"data": 0, "label": 1}
+
+#: Placeholder hints for the free-text fields whose meaning is easy to miss.
+PLACEHOLDERS: dict[str, str] = {
+    "colormap": "留空使用默认色图",
+    "legends": "与所选列数一致",
+    "additional_list": "例如 200",
+    "interpolation": "例如 cubic",
+}
+
+#: Hint rendered under ``-c``. It is a UI note, not a replacement for the help
+#: text: the web layer does not parse the input file any more, so the user has to
+#: type the column numbers the command line would have taken.
+COLUMNS_HINT = "每行对应一个文件，多列用逗号，如 1,2、3"
+
 RUN_DIR_TOKEN_LENGTH = 8
 
 GZIP_MINIMUM_SIZE = 1024
@@ -136,26 +176,27 @@ STATUS_INTERNAL_ERROR = 500
 STATUS_UNAUTHORIZED = 401
 STATUS_NOT_MOUNTED = 409
 STATUS_UNPROCESSABLE = 422
-LOG_TAIL_LINES = 300
-RECENT_JOBS_LIMIT = 8
 ELAPSED_DECIMALS = 1
-
-FILE_PARAM_KINDS = ("file", "file_multi")
 
 INTERNAL_ERROR = "internal error"
 JOB_NOT_FOUND = "任务不存在"
 NOT_MOUNTED = "请先挂载工作区"
 MOUNT_REQUIRED = "请填写工作区路径"
 TOKEN_REQUIRED = "token required"
+RUNS_NOT_WRITABLE = "current directory is not writable: {}"
+RUNS_NOT_A_DIRECTORY = "run directory is not a directory: {}"
+RUNS_NOT_OURS = (
+    "refusing to touch {}: the directory exists and was not created by dit web"
+    " (marker {} is missing)"
+)
 DOWNLOAD_FALLBACK_NAME = "download"
-UNSUPPORTED_KIND = "不支持的文件类型：{}"
-MISSING_FILE = "文件不存在：{}"
 UNKNOWN_COMMAND = "未知命令：{}"
-UNKNOWN_TOOL = "工具箱中没有命令：{}"
-WRONG_COMMAND = "命令 {} 不能处理 {} 文件"
-MISSING_NAME = "缺少文件参数 name"
+MISSING_FILE = "文件不存在：{}"
 BAD_BODY = "请求体不是合法 JSON"
 BAD_FORM = "form 必须是对象"
+BAD_FILES = "files 必须是文件路径列表"
+NO_CHART = "该任务没有图片产物"
+COLUMN_MISMATCH = "必须为 {} 个文件各填一行列号"
 
 
 # --------------------------------------------------------------------------- #
@@ -184,9 +225,11 @@ def create_app(
 
     Args:
         root: workspace to mount at start-up; ``None`` leaves the empty state.
-        runs_dir: root of the per-job scratch directories, defaulting to
-            ``~/.cache/DuIvyTools/web_runs``. It must never be inside the
-            workspace, so that a run cannot modify the user's files.
+        runs_dir: root of the per-job scratch directories. ``None`` means
+            ``<current working directory>/DIT_web_run``, resolved once here so a
+            later change of the process working directory cannot move it. The
+            directory is created (or adopted) and marked immediately, and the
+            leftovers of an interrupted session are cleared.
         token: access token; empty disables the guard (loopback use only).
         spawn: subprocess factory. Injected by tests so that no real command is
             started; production leaves it to ``JobManager``.
@@ -194,8 +237,13 @@ def create_app(
     Returns:
         FastAPI: the configured application. ``app.state.store`` is the server
         side state dict, ``app.state.runs_root`` the scratch root.
+
+    Raises:
+        RuntimeError: the runs root is a file, holds data this process did not
+            create, or cannot be written.
     """
-    runs_root = Path(os.path.realpath(str(runs_dir or _default_runs_dir())))
+    runs_root = _runs_root(runs_dir)
+    _prepare_runs_root(runs_root)
     context = _Context(
         store=_new_store(),
         manager=JobManager(runs_root, spawn=spawn),
@@ -208,7 +256,7 @@ def create_app(
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
-        lifespan=_lifespan(context.manager),
+        lifespan=_lifespan(context.manager, runs_root),
     )
     application.state.ctx = context
     application.state.store = context.store
@@ -221,27 +269,69 @@ def create_app(
     _register_error_handlers(application)
     _mount_static(application)
     if root:
-        _mount_workspace(context, str(root), remember=False)
+        _mount_workspace(context, str(root))
     return application
 
 
 def _new_store() -> dict[str, Any]:
     """Create the server side state: single user, single workspace, one run."""
-    return {
-        "root": None,
-        "index": None,
-        "jobs": None,
-        "selected": None,
-        "command": None,
-        "form_values": {},
-        "field_errors": [],
-        "lock": threading.RLock(),
-    }
+    return {"root": None, "index": None, "jobs": None, "lock": threading.RLock()}
 
 
-def _default_runs_dir() -> Path:
-    """Default scratch root; never inside a workspace, never the current dir."""
-    return Path(os.path.expanduser("~")) / ".cache" / "DuIvyTools" / RUNS_DIR_NAME
+def _runs_root(runs_dir: str | None) -> Path:
+    """The scratch root: ``--runs`` when given, else ``<cwd>/DIT_web_run``."""
+    if runs_dir:
+        return Path(os.path.realpath(str(runs_dir)))
+    return Path(os.path.realpath(str(Path.cwd() / RUNS_DIR_NAME)))
+
+
+def _prepare_runs_root(runs_root: Path) -> None:
+    """Adopt an own leftover, prove the directory is writable, write the marker.
+
+    A non-empty directory without the marker is refused instead of wiped, so a
+    mistyped ``--runs`` can never clear somebody else's data. An empty directory
+    is adopted: there is nothing in it to lose.
+    """
+    marker = runs_root / RUN_MARKER_NAME
+    if runs_root.exists():
+        if not runs_root.is_dir():
+            raise RuntimeError(RUNS_NOT_A_DIRECTORY.format(runs_root))
+        if not marker.is_file() and any(runs_root.iterdir()):
+            raise RuntimeError(RUNS_NOT_OURS.format(runs_root, RUN_MARKER_NAME))
+        _clear_directory(runs_root)
+    try:
+        runs_root.mkdir(parents=True, exist_ok=True)
+        probe = runs_root / RUN_PROBE_NAME
+        probe.write_text("", encoding="utf-8")
+        probe.unlink()
+        marker.write_text(f"{os.getpid()}\n", encoding="utf-8")
+    except OSError as error:
+        raise RuntimeError(
+            f"{RUNS_NOT_WRITABLE.format(runs_root)} ({error})"
+        ) from None
+
+
+def _clear_directory(path: Path) -> None:
+    """Remove everything inside ``path``; the directory itself stays."""
+    for entry in path.iterdir():
+        try:
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+        except OSError as error:
+            _LOGGER.warning("could not clear %s: %s", entry, error)
+
+
+def _remove_runs_root(runs_root: Path) -> None:
+    """Delete the whole runs tree, but never a tree this session did not create."""
+    if not (runs_root / RUN_MARKER_NAME).is_file():
+        _LOGGER.warning("refusing to remove %s: marker is missing", runs_root)
+        return
+    try:
+        shutil.rmtree(runs_root)
+    except OSError as error:
+        _LOGGER.warning("could not remove the run directory %s: %s", runs_root, error)
 
 
 def _templates() -> Jinja2Templates:
@@ -262,13 +352,14 @@ def _mount_static(application: FastAPI) -> None:
         )
 
 
-def _lifespan(manager: JobManager) -> Callable[[FastAPI], Any]:
-    """Build the lifespan that stops every job when the server exits."""
+def _lifespan(manager: JobManager, runs_root: Path) -> Callable[[FastAPI], Any]:
+    """Build the lifespan that stops every job, then removes the runs root."""
 
     @asynccontextmanager
     async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
         yield
         manager.shutdown()
+        _remove_runs_root(runs_root)
 
     return lifespan
 
@@ -341,186 +432,117 @@ def _token_matches(expected: str, supplied: str | None) -> bool:
 
 
 def _register_routes(application: FastAPI) -> None:
-    """Attach every route of the interface, in page / fragment / api order."""
+    """Attach every route of the interface, in page / api order."""
     application.add_api_route("/", _index, methods=["GET"])
     application.add_api_route("/workspace", _post_workspace, methods=["POST"])
-    application.add_api_route("/f/{kind}/{name:path}", _select_file, methods=["GET"])
-    application.add_api_route("/c/{command}", _select_tool, methods=["GET"])
-    application.add_api_route("/run", _run, methods=["POST"])
-    application.add_api_route("/j/{job_id}", _job_page, methods=["GET"])
-    application.add_api_route("/x/form", _form_fragment, methods=["GET"])
-    application.add_api_route("/api/preview", _api_preview, methods=["POST"])
+    application.add_api_route("/api/render", _api_render, methods=["POST"])
     application.add_api_route("/api/job/{job_id}", _api_job, methods=["GET"])
     application.add_api_route(
         "/api/job/{job_id}/cancel", _api_cancel, methods=["POST"]
     )
+    application.add_api_route("/chart/{job_id}", _chart, methods=["GET"])
     application.add_api_route(
         "/download/{job_id}/{name:path}", _download, methods=["GET"]
     )
 
 
 def _index(request: Request) -> Response:
-    """The stable entry point: always S0, whatever is selected elsewhere.
+    """The workbench page: command from the left column, files of that kind.
 
-    Entering an action happens through ``/f/...``, ``/c/...`` or ``/x/form``;
-    ``/`` stays the workspace switcher, so a browser refresh never drops the user
-    back into a form they have left, and a plain ``<a href="/">`` is a valid
-    "switch workspace" control.
+    Everything is resolved from the query string and the mounted workspace, so a
+    refresh, a bookmark or a middle-click on a command all land on the same
+    view. Nothing is remembered between requests except the workspace itself, and
+    rendering a figure is left to the button in the parameter panel.
     """
-    return _render_console(request, "empty", _empty_payload())
-
-
-def _empty_payload() -> dict[str, Any]:
-    """S0 extras: the remembered workspace roots (read only)."""
-    return {"recent_workspaces": core.recent_workspaces()}
+    context = _context(request)
+    spec = _resolve_command(request.query_params.get("command"))
+    model = _workbench_model(context, spec, request.query_params.getlist("file"))
+    payload = _page_context(context, request)
+    payload.update(model)
+    payload.update(
+        {
+            "spec": spec,
+            "input_kind": core.input_kind_of(spec),
+            "multi": _accepts_multiple(spec),
+            "commands": _command_rows(spec.name, model["selection"]),
+            "columns_hint": COLUMNS_HINT,
+        }
+    )
+    return context.templates.TemplateResponse(request, "workbench.html", payload)
 
 
 async def _post_workspace(request: Request) -> Response:
-    """Mount a workspace directory, S0 -> S0 (mounted) via a redirect."""
+    """Mount a workspace directory, then return to the current command."""
     fields = await _read_form(request)
     raw = str(fields.get("root") or "").strip()
+    command = _command_name(fields.get("command"))
     context = _context(request)
     message = _mount_workspace(context, raw) if raw else MOUNT_REQUIRED
     if message:
-        return _redirect(_with_error("/", message))
-    return _redirect("/")
+        return _redirect(_with_error(_index_location(command), message))
+    return _redirect(_index_location(command))
 
 
-def _mount_workspace(
-    context: _Context, raw: str, remember: bool = True
-) -> str | None:
-    """Mount a directory; return an error message, or ``None`` on success."""
+def _mount_workspace(context: _Context, raw: str) -> str | None:
+    """Mount a directory; return an error message, or ``None`` on success.
+
+    Mounting only scans and remembers the root in process memory: it never writes
+    a file, so the workspace itself stays untouched.
+    """
     candidate = os.path.abspath(os.path.expanduser(raw.strip()))
     if not os.path.isdir(candidate):
         return f"目录不存在：{raw}"
     resolved = os.path.realpath(candidate)
     index = core.scan_workspace(resolved)
     with context.store["lock"]:
-        context.store.update(
-            root=resolved,
-            index=index,
-            selected=None,
-            command=None,
-            form_values={},
-            field_errors=[],
-        )
-    if remember:
-        core.remember_workspace(resolved)
+        context.store.update(root=resolved, index=index)
     return None
 
 
-def _select_file(
-    request: Request, kind: str, name: str, command: str | None = None
-) -> Response:
-    """S1 for one workspace file (`/f/{kind}/{name}`)."""
-    if kind not in core.SUPPORTED_INPUT_KINDS:
-        raise HTTPException(status_code=404, detail=UNSUPPORTED_KIND.format(kind))
-    context = _context(request)
-    root = _require_root(context)
-    path = _confine_or_400(root, name)
-    if not path.is_file():
-        raise HTTPException(status_code=404, detail=MISSING_FILE.format(name))
-    selection = _file_selection(root, kind, path)
-    spec = _spec_for(selection, command)
-    _remember_selection(context, selection, spec)
-    return _render_form(request, spec, selection)
+def _command_name(raw: object) -> str:
+    """The command a redirect should return to (unknown names fall back)."""
+    name = str(raw or "").strip()
+    return name if name in core.COMMANDS else DEFAULT_COMMAND
 
 
-def _select_tool(request: Request, command: str) -> Response:
-    """S1 for one toolbox command (`/c/{command}`)."""
-    if command not in core.TOOLBOX_COMMANDS:
-        raise HTTPException(status_code=404, detail=UNKNOWN_TOOL.format(command))
-    context = _context(request)
-    selection = _tool_selection()
-    spec = core.COMMANDS[command]
-    _remember_selection(context, selection, spec)
-    return _render_form(request, spec, selection)
-
-
-async def _run(request: Request) -> Response:
-    """Submit one run: validate, build the argv, start the job, redirect to S2."""
-    context = _context(request)
-    fields = await _read_form(request)
-    command = str(fields.get("command") or "").strip()
-    spec = core.COMMANDS.get(command)
+def _resolve_command(raw: str | None) -> core.CommandSpec:
+    """Resolve ``?command=``, refusing a name the web layer does not run."""
+    name = (raw or "").strip() or DEFAULT_COMMAND
+    spec = core.COMMANDS.get(name)
     if spec is None:
-        raise HTTPException(status_code=400, detail=UNKNOWN_COMMAND.format(command))
-    selection = _selection_from_form(context, spec, fields)
-    submitted, errors = _resolve_files(spec, fields, context.store["root"])
-    errors = errors + core.validate(spec, submitted)
-    if errors:
-        return _reject(context, selection, spec, submitted, errors)
-    try:
-        run_dir = _new_run_dir(context.runs_root)
-        argv = core.build_argv(spec, submitted, run_dir)
-        job = context.manager.start(spec.name, argv, run_dir)
-    except RunInProgress as error:
-        return _reject(context, selection, spec, submitted, [], str(error))
-    except (OSError, ValueError) as error:
-        return _reject(context, selection, spec, submitted, [], str(error))
-    _store_form(context, selection, spec, submitted, [])
-    return _redirect(f"/j/{job.id}")
+        raise HTTPException(status_code=404, detail=UNKNOWN_COMMAND.format(name))
+    return spec
 
 
-def _reject(
-    context: _Context,
-    selection: Mapping[str, Any],
-    spec: core.CommandSpec,
-    values: Mapping[str, Any],
-    errors: Sequence[core.FieldError],
-    message: str | None = None,
-) -> Response:
-    """Send a failed submit back to S1 with the input kept and an error banner."""
-    _store_form(context, selection, spec, values, errors)
-    detail = message or (errors[0].message if errors else INTERNAL_ERROR)
-    return _redirect(_with_error(_form_location(selection, spec.name), detail))
+def _index_location(command: str) -> str:
+    """The workbench URL of one command."""
+    return "/?" + urlencode({"command": command})
 
 
-def _job_page(request: Request, job_id: str) -> Response:
-    """S2: the observation window of one run (read only)."""
-    job = _context(request).manager.get(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail=JOB_NOT_FOUND)
-    payload = {
-        "job": _job_summary(job),
-        "artifacts": core.scan_artifacts(job.run_dir),
-        "log_tail": job.tail(LOG_TAIL_LINES),
-    }
-    return _render_console(request, "result", payload)
+def _accepts_multiple(spec: core.CommandSpec) -> bool:
+    """Tell whether a command draws one figure from several input files."""
+    return spec.multi_file
 
 
-def _form_fragment(
-    request: Request,
-    command: str | None = None,
-    kind: str | None = None,
-    name: str | None = None,
-) -> Response:
-    """Return the whole page for another action, so pjax can swap main.content."""
-    context = _context(request)
-    selection = _fragment_selection(context, kind, name)
-    spec = _spec_for(selection, command)
-    _remember_selection(context, selection, spec)
-    return _render_form(request, spec, selection)
+def _command_rows(current: str, selection: Sequence[str]) -> list[dict[str, Any]]:
+    """The nine left column entries, flat and in ``core`` order.
 
-
-def _fragment_selection(
-    context: _Context, kind: str | None, name: str | None
-) -> dict[str, Any]:
-    """Resolve the selection of a form fragment request (falls back to the store)."""
-    if kind == "tool":
-        return _tool_selection()
-    if kind:
-        if kind not in core.SUPPORTED_INPUT_KINDS:
-            raise HTTPException(status_code=400, detail=UNSUPPORTED_KIND.format(kind))
-        if not name:
-            raise HTTPException(status_code=400, detail=MISSING_NAME)
-        root = _require_root(context)
-        return _file_selection(root, kind, _confine_or_400(root, name))
-    with context.store["lock"]:
-        current = context.store["selected"]
-    if current is None:
-        raise HTTPException(status_code=400, detail=MISSING_NAME)
-    return dict(current)
+    The href carries the files that are selected right now, so switching command
+    with JavaScript disabled (or with a middle click) keeps the selection.
+    """
+    rows: list[dict[str, Any]] = []
+    for kind in core.SUPPORTED_INPUT_KINDS:
+        for name in core.COMMANDS_FOR_INPUT.get(kind, ()):
+            spec = core.COMMANDS[name]
+            rows.append(
+                {
+                    "name": name,
+                    "label": spec.label,
+                    "active": name == current,
+                    "selection": list(selection),
+                }
+            )
+    return rows
 
 
 # --------------------------------------------------------------------------- #
@@ -528,28 +550,112 @@ def _fragment_selection(
 # --------------------------------------------------------------------------- #
 
 
-async def _api_preview(request: Request) -> Response:
-    """Dry run one form: argv, quoted command line and field level errors."""
+async def _api_render(request: Request) -> Response:
+    """Run one render request: validate, build the argv, start the job.
+
+    The server keeps the whole authority here: the files are confined to the
+    mounted workspace, ``core.validate`` is the same rule set the panel repeats
+    client side, and the run directory is minted here, never supplied by the
+    browser. Only a click on the 绘制 button reaches this route, and
+    ``replace=True`` retires a still running job, so repeated clicks cannot stack
+    up runs.
+    """
     context = _context(request)
     payload = await _json_body(request)
     command = str(payload.get("command") or "").strip()
     spec = core.COMMANDS.get(command)
     if spec is None:
         raise HTTPException(status_code=400, detail=UNKNOWN_COMMAND.format(command))
-    form = payload.get("form") or {}
-    if not isinstance(form, dict):
+    root = context.store["root"]
+    if not root:
+        raise HTTPException(status_code=STATUS_NOT_MOUNTED, detail=NOT_MOUNTED)
+    files = payload.get("files") or []
+    values = payload.get("values") or {}
+    if not isinstance(files, list):
+        raise HTTPException(status_code=400, detail=BAD_FILES)
+    if not isinstance(values, dict):
         raise HTTPException(status_code=400, detail=BAD_FORM)
-    resolved, errors = _resolve_files(spec, form, context.store["root"])
-    errors = errors + core.validate(spec, resolved)
-    argv, text = _preview_argv(context, spec, resolved)
-    return JSONResponse(
-        {
-            "argv": argv,
-            "text": text,
-            "errors": _field_errors_payload(errors),
-            "ok": not errors,
-        }
-    )
+    form, errors = _render_form(spec, root, files, values)
+    if not errors:
+        errors = core.validate(spec, form)
+    if errors:
+        return JSONResponse(
+            {"errors": _field_errors_payload(errors)}, status_code=400
+        )
+    try:
+        run_dir = _new_run_dir(context.runs_root)
+        argv = core.build_argv(spec, form, run_dir)
+        job = context.manager.start(spec.name, argv, run_dir, replace=True)
+    except (OSError, ValueError) as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+    return JSONResponse({"job_id": job.id, "argv": argv})
+
+
+def _render_form(
+    spec: core.CommandSpec,
+    root: str,
+    files: Sequence[object],
+    values: Mapping[str, object],
+) -> tuple[dict[str, object], list[core.FieldError]]:
+    """Build the ``core`` form of one render request, validating as it goes.
+
+    The submitted values are kept by ``ParamSpec.name`` and only for parameters
+    the command actually declares; the file list is derived from the ``files``
+    member instead.
+
+    ``-c`` is an ordinary text field now, so it arrives inside ``values`` as the
+    rows the user typed. ``columns_scope`` decides what they mean: ``"per_file"``
+    keeps one token per file and refuses a count mismatch, ``"shared"`` collapses
+    the rows into the single value DIT reads, and ``"none"`` drops the member so
+    that no ``-c`` reaches the argv.
+    """
+    errors: list[core.FieldError] = []
+    confined: list[str] = []
+    for raw in files:
+        if not isinstance(raw, str):
+            errors.append(core.FieldError("input", BAD_FILES))
+            continue
+        try:
+            confined.append(str(core.confine(root, raw)))
+        except core.OutOfRoot as error:
+            errors.append(core.FieldError("input", str(error)))
+    if not _accepts_multiple(spec):
+        confined = confined[:1]
+    names = {param.name for param in spec.params}
+    form: dict[str, object] = {
+        name: value for name, value in values.items() if name in names
+    }
+    form["input"] = confined
+    form.pop("columns", None)
+    if core.allows_columns(spec):
+        rows = _column_rows(values.get("columns"))
+        if core.shares_columns(spec):
+            rows = rows[:1]
+        if rows:
+            form["columns"] = rows
+            if not core.shares_columns(spec) and len(rows) != len(confined):
+                errors.append(
+                    core.FieldError(
+                        "columns", COLUMN_MISMATCH.format(len(confined))
+                    )
+                )
+    return form, errors
+
+
+def _column_rows(value: object) -> list[str]:
+    """The non-empty ``-c`` rows the browser submitted, in order.
+
+    One row is one ``-c`` argument, taken verbatim: the web layer no longer
+    parses the input file, so ``1,2``, ``2-7`` and every other spelling DIT
+    accepts must pass through untouched.
+    """
+    if isinstance(value, str):
+        items: list[object] = [value]
+    elif isinstance(value, (list, tuple)):
+        items = list(value)
+    else:
+        return []
+    return [str(item).strip() for item in items if str(item).strip()]
 
 
 async def _api_job(request: Request, job_id: str, since: int = 0) -> Response:
@@ -594,8 +700,39 @@ async def _json_body(request: Request) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- #
-# Download
+# Chart and download
 # --------------------------------------------------------------------------- #
+
+
+def _chart(request: Request, job_id: str) -> Response:
+    """Serve the first image a job produced, never a cached copy.
+
+    A render replaces the figure behind the same job id only in the sense that
+    the client asks again with a new ``?v=``; browsers must not reuse the old
+    bytes, hence the explicit ``no-store`` (the page policy, spelled out here
+    because an image request is the one a browser is most eager to cache).
+    """
+    job = _context(request).manager.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=JOB_NOT_FOUND)
+    images = [
+        artifact
+        for artifact in core.scan_artifacts(job.run_dir)
+        if artifact.kind == "image"
+    ]
+    if not images:
+        raise HTTPException(status_code=404, detail=NO_CHART)
+    try:
+        target = core.confine(job.run_dir, images[0].rel_path)
+    except core.OutOfRoot:
+        raise HTTPException(status_code=404, detail=NO_CHART) from None
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail=NO_CHART)
+    return FileResponse(
+        target,
+        media_type=_media_type(target.name),
+        headers={"Cache-Control": PAGE_CACHE_CONTROL},
+    )
 
 
 def _download(request: Request, job_id: str, name: str) -> Response:
@@ -682,7 +819,7 @@ def _error_response(request: Request, code: int, message: str) -> Response:
 def _render_error(request: Request, code: int, message: str) -> Response:
     """Render error.html; a traceback never reaches the browser."""
     context = _context(request)
-    payload = _page_context(context, request, "empty")
+    payload = _page_context(context, request)
     payload.update({"code": code, "message": message})
     return context.templates.TemplateResponse(
         request, "error.html", payload, status_code=code
@@ -690,35 +827,11 @@ def _render_error(request: Request, code: int, message: str) -> Response:
 
 
 # --------------------------------------------------------------------------- #
-# Rendering
+# Workbench model
 # --------------------------------------------------------------------------- #
 
 
-def _render_console(
-    request: Request,
-    view: str,
-    extra: Mapping[str, Any],
-    status: int = 200,
-) -> Response:
-    """Render one of the three mutually exclusive main area states."""
-    context = _context(request)
-    payload = _page_context(context, request, view)
-    payload.update(extra)
-    return context.templates.TemplateResponse(
-        request, "console.html", payload, status_code=status
-    )
-
-
-def _render_form(request: Request, spec: core.CommandSpec,
-                 selection: Mapping[str, Any]) -> Response:
-    """Render S1 for one command and selection."""
-    payload = _form_payload(_context(request), spec, selection)
-    return _render_console(request, "form", payload)
-
-
-def _page_context(
-    context: _Context, request: Request, view: str
-) -> dict[str, Any]:
+def _page_context(context: _Context, request: Request) -> dict[str, Any]:
     """The variables every page receives, whatever its state."""
     with context.store["lock"]:
         root = context.store["root"]
@@ -726,330 +839,129 @@ def _page_context(
     return {
         "root": root,
         "index": index,
-        "recent_jobs": _recent_jobs(context.manager),
-        "state": view,
-        "toolbox": _toolbox_options(),
         "error": request.query_params.get("error"),
     }
 
 
-def _toolbox_options() -> list[dict[str, str]]:
-    """The four fixed toolbox entries, in sidebar order, as ``{name, label}``."""
-    return [
-        {"name": name, "label": name} for name in core.TOOLBOX_COMMANDS
-    ]
-
-
-def _form_payload(
-    context: _Context, spec: core.CommandSpec, selection: Mapping[str, Any]
+def _workbench_model(
+    context: _Context,
+    spec: core.CommandSpec,
+    raw_files: Sequence[str],
 ) -> dict[str, Any]:
-    """S1 variables: schema, actions, metadata, preview and current values."""
-    with context.store["lock"]:
-        values = dict(context.store["form_values"])
-        field_errors = list(context.store["field_errors"])
-    argv, text = _preview_argv(context, spec, values)
+    """Everything the file area and the parameter panel need for one command."""
+    root, index = _workspace(context)
+    rows = _file_rows(root, index, core.input_kind_of(spec))
+    selection = _select_files(
+        root, rows, raw_files, _accepts_multiple(spec)
+    )
+    visible, advanced = _param_layout(spec)
     return {
-        "spec": spec,
-        "command_options": _command_options(selection["kind"], spec.name),
-        "selection": dict(selection),
-        "metadata": _metadata(selection),
-        "preview": text,
-        "form_values": values,
-        "field_errors": _field_errors_payload(field_errors),
-        "picker_files": _picker_files(context),
+        "files": rows,
+        "selection": selection,
+        "values": _blank_values(spec),
+        "visible_params": visible,
+        "advanced_params": advanced,
+        "placeholders": PLACEHOLDERS,
+        "columns_shared": core.shares_columns(spec),
     }
 
 
-def _picker_files(context: _Context) -> list[dict[str, str]]:
-    """Every file a form may pick, with its absolute path and display name.
-
-    ``core.scan_workspace`` indexes only the four kinds a command consumes by
-    file kind (ui-design §4), because the sidebar must not offer anything that
-    cannot be acted on. The file *pickers* have a different job: ``dssp`` and
-    ``dccm_ascii`` read gmx ascii dumps (``.dat`` / ``.txt`` / ``.ascii``), so
-    the picker list is the index plus those files. The sidebar keeps its four
-    groups either way.
-    """
+def _workspace(context: _Context) -> tuple[str | None, Any]:
+    """The mounted root and its index, read under the store lock."""
     with context.store["lock"]:
-        root = context.store["root"]
-        index = context.store["index"]
-    if not root or index is None:
+        return context.store["root"], context.store["index"]
+
+
+def _file_rows(
+    root: str | None, index: Any, kind: str
+) -> list[dict[str, Any]]:
+    """One row per workspace file the selected command can read.
+
+    A row carries the workspace relative path and the absolute path only: the web
+    layer never opens the file, so it has no line count and no column names to
+    show next to the name.
+    """
+    if index is None or not root:
         return []
-    files = [
-        {
-            "path": str(Path(root) / entry.path),
-            "name": entry.name,
-            "kind": kind,
-        }
-        for kind, entries in index.groups.items()
-        for entry in entries
-    ]
-    files.extend(_ascii_picker_files(root))
-    return files
-
-
-def _ascii_picker_files(root: str) -> list[dict[str, str]]:
-    """List the gmx ascii dumps of a workspace, confined like every other path."""
-    found: list[dict[str, str]] = []
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = sorted(name for name in dirnames if not name.startswith("."))
-        for filename in sorted(filenames):
-            if filename.startswith("."):
-                continue
-            if os.path.splitext(filename)[1].lower() not in PICKER_ASCII_SUFFIXES:
-                continue
-            if len(found) >= PICKER_ASCII_LIMIT:
-                return found
-            try:
-                path = core.confine(root, os.path.join(dirpath, filename))
-            except core.OutOfRoot:
-                continue
-            found.append(
-                {"path": str(path), "name": filename, "kind": PICKER_ASCII_KIND}
-            )
-    return found
-
-
-def _preview_argv(
-    context: _Context, spec: core.CommandSpec, values: Mapping[str, Any]
-) -> tuple[list[str], str]:
-    """Build the argv a submit would use, against the fixed preview directory."""
-    try:
-        argv = core.build_argv(spec, values, context.runs_root / PREVIEW_RUN_NAME)
-    except (TypeError, ValueError):
-        return [], PREVIEW_COMMAND_PREFIX + spec.name
-    return argv, PREVIEW_COMMAND_PREFIX + core.preview(argv)
-
-
-def _command_options(kind: str, current: str) -> list[dict[str, Any]]:
-    """The actions offered for one selection; the toolbox has exactly one."""
-    names = (
-        core.TOOLBOX_COMMANDS
-        if kind == "tool"
-        else core.COMMANDS_FOR_INPUT.get(kind, ())
-    )
-    return [
-        {"name": name, "label": name, "selected": name == current} for name in names
-    ]
-
-
-def _metadata(selection: Mapping[str, Any]) -> dict[str, Any]:
-    """File metadata for a file selection; the toolbox reads no workspace file."""
-    if selection["kind"] == "tool" or not selection["path"]:
-        return {}
-    return core.file_metadata(selection["path"])
-
-
-def _recent_jobs(manager: JobManager) -> list[dict[str, Any]]:
-    """The sidebar's recent runs, newest first, capped."""
     return [
         {
-            "id": job.id,
-            "command": job.command,
-            "status": job.status,
-            "started": time.strftime("%H:%M:%S", time.localtime(job.created)),
+            "path": entry.path,
+            "abs": os.path.normpath(os.path.join(root, *entry.path.split("/"))),
         }
-        for job in manager.recent()[:RECENT_JOBS_LIMIT]
+        for entry in index.groups.get(kind, ())
     ]
 
 
-def _field_errors_payload(
-    errors: Sequence[core.FieldError],
-) -> list[dict[str, str]]:
-    """Field errors as the plain dicts the templates and JSON clients expect."""
-    return [{"field": error.field, "message": error.message} for error in errors]
+def _select_files(
+    root: str | None,
+    rows: Sequence[Mapping[str, Any]],
+    tokens: Sequence[str],
+    multi: bool,
+) -> list[str]:
+    """Map the ``?file=`` values onto the files the command can actually read.
 
-
-# --------------------------------------------------------------------------- #
-# Selection and form values
-# --------------------------------------------------------------------------- #
-
-
-def _require_root(context: _Context) -> str:
-    """Return the mounted workspace root, or refuse the request."""
-    root = context.store["root"]
-    if not root:
-        raise HTTPException(status_code=STATUS_NOT_MOUNTED, detail=NOT_MOUNTED)
-    return root
-
-
-def _file_selection(root: str, kind: str, path: Path) -> dict[str, Any]:
-    """Build a file selection: workspace relative name plus absolute path."""
-    relative = os.path.relpath(str(path), root).replace(os.sep, "/")
-    return {"kind": kind, "name": relative, "path": str(path)}
-
-
-def _tool_selection() -> dict[str, Any]:
-    """Build a toolbox selection: it addresses no workspace file."""
-    return {"kind": "tool", "name": "", "path": ""}
-
-
-def _confine_or_400(root: str, raw: str) -> Path:
-    """Resolve a user supplied path inside the workspace, or refuse with a 400."""
-    try:
-        return core.confine(root, raw)
-    except core.OutOfRoot as error:
-        raise HTTPException(status_code=400, detail=str(error)) from None
-
-
-def _spec_for(
-    selection: Mapping[str, Any], command: str | None
-) -> core.CommandSpec:
-    """Resolve the command of a selection, refusing commands bound elsewhere."""
-    kind = selection["kind"]
-    requested = (command or "").strip()
-    if kind == "tool":
-        if requested not in core.TOOLBOX_COMMANDS:
-            raise HTTPException(
-                status_code=400, detail=UNKNOWN_TOOL.format(requested or "(空)")
-            )
-        return core.COMMANDS[requested]
-    allowed = core.COMMANDS_FOR_INPUT[kind]
-    name = requested or core.default_command(kind)
-    if name not in allowed:
-        raise HTTPException(
-            status_code=400, detail=WRONG_COMMAND.format(name, kind)
-        )
-    return core.COMMANDS[name]
-
-
-def _selection_from_form(
-    context: _Context, spec: core.CommandSpec, fields: Mapping[str, object]
-) -> dict[str, Any]:
-    """Recover the selection a submit belongs to, for the "back to the form" link.
-
-    The store is authoritative while the user stays in one view; a submit that
-    arrives without it (a second tab, or a server restarted under a stale page)
-    falls back to the file the command's own input field names.
+    A token that is not in the list of the selected kind is dropped: switching
+    from ``xvg_show`` to ``xpm_show`` carries the query string along, and an
+    ``.xvg`` file must not stay selected under an ``.xpm`` command. Absolute
+    paths are accepted too, so a hand written URL works.
     """
-    if spec.name in core.TOOLBOX_COMMANDS:
-        return _tool_selection()
-    with context.store["lock"]:
-        current = context.store["selected"]
-    if current is not None and current["kind"] == spec.group and current["name"]:
-        return dict(current)
-    return _selection_from_input(context, spec, fields)
+    known = {row["path"] for row in rows}
+    wanted: set[str] = set()
+    for token in tokens:
+        text = str(token or "").strip()
+        if not text:
+            continue
+        candidate = text.replace("\\", "/")
+        if candidate in known:
+            wanted.add(candidate)
+            continue
+        if not root:
+            continue
+        try:
+            absolute = core.confine(root, text)
+        except core.OutOfRoot:
+            continue
+        relative = os.path.relpath(absolute, root).replace(os.sep, "/")
+        if relative in known:
+            wanted.add(relative)
+    ordered = [row["path"] for row in rows if row["path"] in wanted]
+    return ordered if multi else ordered[:1]
 
 
-def _selection_from_input(
-    context: _Context, spec: core.CommandSpec, fields: Mapping[str, object]
-) -> dict[str, Any]:
-    """Derive a file selection from the first file argument of a submitted form."""
-    root = context.store["root"]
-    param = next((item for item in spec.params if item.kind in FILE_PARAM_KINDS), None)
-    if root is None or param is None:
-        return {"kind": spec.group, "name": "", "path": ""}
-    value = _submitted(fields, param)
-    tokens = value if isinstance(value, (list, tuple)) else [value]
-    first = next((str(token).strip() for token in tokens if str(token).strip()), "")
-    try:
-        path = core.confine(root, first.split(",")[0] or ".")
-    except core.OutOfRoot:
-        return {"kind": spec.group, "name": "", "path": ""}
-    return _file_selection(root, spec.group, path)
-
-
-def _remember_selection(
-    context: _Context, selection: Mapping[str, Any], spec: core.CommandSpec
-) -> None:
-    """Store a fresh selection, carrying over the values the new form can keep.
-
-    Field errors survive a redirect back to the very same form (that is how a
-    rejected submit shows its red text next to the offending field) and are
-    dropped as soon as the user looks at something else.
-    """
-    with context.store["lock"]:
-        carried = context.store["form_values"]
-        same_form = (
-            context.store["command"] == spec.name
-            and context.store["selected"] == dict(selection)
-        )
-        errors = context.store["field_errors"] if same_form else []
-        values = _seed_values(carried, spec, selection)
-    _store_form(context, selection, spec, values, errors)
-
-
-def _store_form(
-    context: _Context,
-    selection: Mapping[str, Any],
-    spec: core.CommandSpec,
-    values: Mapping[str, Any],
-    errors: Sequence[core.FieldError],
-) -> None:
-    """Record what the form currently holds, so re-rendering keeps the input."""
-    with context.store["lock"]:
-        context.store.update(
-            selected=dict(selection),
-            command=spec.name,
-            form_values=dict(values),
-            field_errors=list(errors),
-        )
-
-
-def _seed_values(
-    carried: Mapping[str, Any],
-    spec: core.CommandSpec,
-    selection: Mapping[str, Any],
-) -> dict[str, Any]:
-    """Keep the values that survive an action switch, then prefill the file field."""
-    names = {param.name for param in spec.params}
-    values = {key: value for key, value in carried.items() if key in names}
-    if selection["kind"] == "tool":
-        return values
-    suffix = os.path.splitext(selection["name"])[1].lower()
+def _blank_values(spec: core.CommandSpec) -> dict[str, object]:
+    """Every field starts empty: no value is derived from a file any more."""
+    values: dict[str, object] = {}
     for param in spec.params:
-        if param.kind not in FILE_PARAM_KINDS:
-            continue
-        if param.accepts and suffix not in param.accepts:
-            continue
-        if _slot_count_matches(values.get(param.name), param):
-            continue
-        values[param.name] = _prefill(param, selection["path"])
+        if param.kind in ("multi_text", "file_multi"):
+            values[param.name] = []
+        elif param.kind == "flag":
+            values[param.name] = False
+        else:
+            values[param.name] = ""
     return values
 
 
-def _slot_count_matches(value: object, param: core.ParamSpec) -> bool:
-    """Tell whether an already carried value fills the field the way it wants."""
-    if _blank(value):
-        return False
-    if not param.slots:
-        return True
-    if not isinstance(value, (list, tuple)):
-        return len(param.slots) == 1
-    return len(value) == len(param.slots)
+def _param_layout(
+    spec: core.CommandSpec,
+) -> tuple[list[core.ParamSpec], list[core.ParamSpec]]:
+    """Split the parameters into the visible block and the collapsed one.
 
+    ``-f`` and ``-o`` are never rendered (the file area and the run directory own
+    them). Every other option is an ordinary widget, ``-c`` included: it is a
+    plain text field now that no input file is parsed.
+    """
+    visible: list[core.ParamSpec] = []
+    advanced: list[core.ParamSpec] = []
+    for param in spec.params:
+        if param.name in HIDDEN_PARAMS:
+            continue
+        if param.tier == "advanced":
+            advanced.append(param)
+        else:
+            visible.append(param)
+    visible.sort(key=lambda item: TIER_ORDER.get(item.tier, len(TIER_ORDER)))
+    return visible, advanced
 
-def _prefill(param: core.ParamSpec, path: str) -> object:
-    """Prefill one file field: one value, or the first of the fixed slots."""
-    if param.kind == "file":
-        return path
-    if param.slots:
-        return [path] + [""] * (len(param.slots) - 1)
-    return [path]
-
-
-def _form_location(selection: Mapping[str, Any], command: str) -> str:
-    """The S1 URL of a selection, for redirects and the "back" link."""
-    if selection["kind"] == "tool":
-        return "/c/" + quote(str(command))
-    if not selection.get("name"):
-        return "/"
-    kind = selection["kind"]
-    return (
-        f"/f/{kind}/{quote(str(selection['name']), safe='/')}"
-        f"?command={quote(str(command))}"
-    )
-
-
-def _with_error(url: str, message: str) -> str:
-    """Append an ``?error=`` banner to a URL, encoded once."""
-    separator = "&" if "?" in url else "?"
-    return f"{url}{separator}{urlencode({'error': message})}"
-
-
-def _redirect(url: str) -> RedirectResponse:
-    """Answer with the 302 the contract uses for every form submission."""
-    return RedirectResponse(url, status_code=REDIRECT_FOUND)
 
 
 # --------------------------------------------------------------------------- #
@@ -1058,12 +970,7 @@ def _redirect(url: str) -> RedirectResponse:
 
 
 async def _read_form(request: Request) -> dict[str, object]:
-    """Read a urlencoded body into ``{field: str | list[str]}``.
-
-    Repeated keys become lists, which is how the multi value fields (``-f``,
-    ``-c``, ``-l``, ``-al``) arrive; a single occurrence stays a string, which is
-    what ``core`` accepts for both shapes.
-    """
+    """Read a urlencoded body into ``{field: str | list[str]}``."""
     body = await request.body()
     grouped: dict[str, list[str]] = {}
     decoded = body.decode("utf-8", "replace")
@@ -1075,67 +982,22 @@ async def _read_form(request: Request) -> dict[str, object]:
     }
 
 
-def _resolve_files(
-    spec: core.CommandSpec, form: Mapping[str, object], root: str | None
-) -> tuple[dict[str, object], list[core.FieldError]]:
-    """Map every submitted file argument onto a path inside the workspace."""
-    resolved: dict[str, object] = dict(form)
-    errors: list[core.FieldError] = []
-    for param in spec.params:
-        if param.kind not in FILE_PARAM_KINDS:
-            continue
-        value = _submitted(form, param)
-        if _blank(value):
-            continue
-        try:
-            resolved[param.name] = _confine_value(value, root)
-        except core.OutOfRoot as error:
-            errors.append(core.FieldError(param.name, str(error)))
-    return resolved, errors
+def _field_errors_payload(
+    errors: Sequence[core.FieldError],
+) -> list[dict[str, str]]:
+    """Field errors as the plain dicts the templates and JSON clients expect."""
+    return [{"field": error.field, "message": error.message} for error in errors]
 
 
-def _submitted(
-    form: Mapping[str, object], param: core.ParamSpec
-) -> object:
-    """Read one field the way ``core`` does: by name, then long flag, then flag."""
-    for key in (param.name, param.long_flag, param.flag):
-        if key in form:
-            return form[key]
-    return None
+def _with_error(url: str, message: str) -> str:
+    """Append an ``?error=`` banner to a URL, encoded once."""
+    separator = "&" if "?" in url else "?"
+    return f"{url}{separator}{urlencode({'error': message})}"
 
 
-def _blank(value: object) -> bool:
-    """Tell whether a submitted value means "field left empty"."""
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    if isinstance(value, (list, tuple)):
-        return all(_blank(item) for item in value)
-    return False
-
-
-def _confine_value(value: object, root: str | None) -> object:
-    """Confine a whole field: one path, or a list of them."""
-    if isinstance(value, (list, tuple)):
-        return [_confine_token(item, root) for item in value]
-    return _confine_token(value, root)
-
-
-def _confine_token(token: object, root: str | None) -> str:
-    """Confine one argument, honouring the comma groups of ``xvg_ave_bar``."""
-    parts = [part.strip() for part in str(token).split(",")]
-    confined = [
-        _confine_once(part, root) if part else "" for part in parts
-    ]
-    return ",".join(confined)
-
-
-def _confine_once(text: str, root: str | None) -> str:
-    """Resolve one path inside the workspace root, refusing anything else."""
-    if root is None:
-        raise core.OutOfRoot(NOT_MOUNTED)
-    return str(core.confine(root, text))
+def _redirect(url: str) -> RedirectResponse:
+    """Answer with the 302 the contract uses for every form submission."""
+    return RedirectResponse(url, status_code=REDIRECT_FOUND)
 
 
 def _new_run_dir(runs_root: Path) -> Path:
@@ -1154,29 +1016,6 @@ def _new_run_dir(runs_root: Path) -> Path:
 # --------------------------------------------------------------------------- #
 # Job payloads
 # --------------------------------------------------------------------------- #
-
-
-def _job_summary(job: Job) -> dict[str, Any]:
-    """The job fields the S2 template displays."""
-    return {
-        "id": job.id,
-        "command": job.command,
-        "status": job.status,
-        "returncode": job.returncode,
-        "elapsed": _elapsed(job),
-        "cursor": _job_cursor(job),
-        "error": job.error,
-    }
-
-
-def _job_cursor(job: Job) -> int:
-    """Total number of log lines ever written, i.e. the next ``since`` value.
-
-    ``len(job.lines())`` would be wrong: the in-memory deque is capped, so it
-    stops growing at the buffer size while the client keeps polling. ``jobs``
-    exposes the running total as the second element of ``lines_since``.
-    """
-    return job.lines_since(0)[1]
 
 
 def _elapsed(job: Job) -> float | None:
@@ -1223,7 +1062,10 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--runs",
         default="",
-        help=f"run directory root (default ~/.cache/DuIvyTools/{RUNS_DIR_NAME})",
+        help=(
+            "run directory root (default <current directory>/"
+            f"{RUNS_DIR_NAME}); it is cleared at start up and removed on exit"
+        ),
     )
     parser.add_argument(
         "--token", default="", help="access token; required for a non loopback host"
@@ -1242,13 +1084,18 @@ def serve(argv: Sequence[str] | None = None) -> None:
     root = os.path.realpath(arguments.root or os.getcwd())
     port = _free_port(arguments.host, arguments.port)
     token = arguments.token or _random_token(arguments.host)
-    application = create_app(
-        root=root, runs_dir=arguments.runs or None, token=token
-    )
+    try:
+        application = create_app(
+            root=root, runs_dir=arguments.runs or None, token=token
+        )
+    except RuntimeError as error:
+        # The runs root is checked before the server starts: a directory that
+        # cannot be written must fail here, not when the user clicks 绘制.
+        raise SystemExit(f"dit web: {error}") from None
     url = _start_url(arguments.host, port, token)
     print(f"DuIvyTools web interface: {url}")
     print(f"workspace: {root}")
-    print(f"runs: {application.state.runs_root}")
+    print(f"runs: {application.state.runs_root} (removed on exit)")
     if not arguments.no_browser:
         threading.Timer(BROWSER_DELAY, webbrowser.open, args=(url,)).start()
     uvicorn.run(application, host=arguments.host, port=port, log_level="warning")

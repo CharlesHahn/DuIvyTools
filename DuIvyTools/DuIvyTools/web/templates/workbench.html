@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}{{ spec.name }} · DuIvyTools{% endblock %}
+{% block main_class %}workbench{% endblock %}
+
+{% macro widget(param, value, placeholder, single_row) -%}
+<div class="field" data-param="{{ param.name }}">
+  <div class="field-label">
+    <span class="field-flag">{{ param.flag }}</span>
+    <span class="field-name">{{ param.name }}</span>
+    {% if param.required %}<span class="req">*</span>{% endif %}
+  </div>
+  {% if param.kind == "choice" -%}
+  <select id="f_{{ param.name }}" name="{{ param.name }}" data-kind="choice"{% if param.required %} required{% endif %}>
+    <option value="">（默认）</option>
+    {% for choice in param.choices %}
+    <option value="{{ choice }}"{% if value == choice %} selected{% endif %}>{{ choice }}</option>
+    {% endfor %}
+  </select>
+  {% elif param.kind == "int" or param.kind == "float" -%}
+  <input type="number" id="f_{{ param.name }}" name="{{ param.name }}" value="{{ value if value is not none else '' }}" step="{{ 'any' if param.kind == 'float' else '1' }}" data-kind="{{ param.kind }}"{% if param.required %} required{% endif %}>
+  {% elif param.kind == "flag" -%}
+  <label class="switch"><input type="checkbox" id="f_{{ param.name }}" name="{{ param.name }}" value="1" data-kind="flag"{% if value %} checked{% endif %}><span>启用</span></label>
+  {% elif param.kind == "multi_text" -%}
+  {% set items = value if (value is sequence and not (value is string)) else [] %}
+  {% set rows = items if items else [""] %}
+  <div class="rows" id="rows_{{ param.name }}">
+    {% for item in (rows[:1] if single_row else rows) %}
+    <div class="row">
+      <input type="text" id="f_{{ param.name }}_{{ loop.index0 }}" name="{{ param.name }}" value="{{ item }}" data-multi="1" data-kind="multi_text"{% if placeholder %} placeholder="{{ placeholder }}"{% endif %} autocomplete="off" spellcheck="false">
+      <button type="button" class="btn btn-ghost btn-sm row-del" aria-label="删除该行">✕</button>
+    </div>
+    {% endfor %}
+  </div>
+  {% if not single_row %}
+  <button type="button" class="btn btn-sm row-add" data-rows="rows_{{ param.name }}">+ 添加</button>
+  {% endif %}
+  {% else -%}
+  <input type="text" id="f_{{ param.name }}" name="{{ param.name }}" value="{{ value if value is not none else '' }}" data-kind="text"{% if placeholder %} placeholder="{{ placeholder }}"{% endif %} autocomplete="off" spellcheck="false"{% if param.required %} required{% endif %}>
+  {% endif %}
+  <p class="help" title="{{ param.help }}">{{ param.help }}</p>
+  {% if param.name == "columns" %}<p class="help">{{ columns_hint }}</p>{% endif %}
+  <p class="field-error" data-error-for="{{ param.name }}" hidden></p>
+</div>
+{%- endmacro %}
+
+{% block main %}
+<aside class="column column-commands">
+  <p class="col-head">功能</p>
+  <nav class="cmd-list">
+    {% for item in commands %}
+    <a class="cmd-item{% if item.active %} active{% endif %}"
+       href="/?command={{ item.name }}{% for path in item.selection %}&amp;file={{ path | urlencode }}{% endfor %}"
+       data-command="{{ item.name }}"{% if item.active %} aria-current="page"{% endif %}>
+      <span class="cmd-name">{{ item.name }}</span>
+      <span class="cmd-label">{{ item.label }}</span>
+    </a>
+    {% endfor %}
+  </nav>
+</aside>
+
+<section class="column column-workspace" id="workspace"
+         data-command="{{ spec.name }}" data-multi="{{ '1' if multi else '0' }}">
+  {% if error %}<div class="banner">{{ error }}</div>{% endif %}
+
+  <div class="ws-bar">
+    {% if root %}
+    <code class="ws-path" title="{{ root }}">{{ root }}</code>
+    <details class="ws-switch">
+      <summary class="btn btn-sm">切换</summary>
+      <form class="ws-form" method="post" action="/workspace">
+        <input type="hidden" name="command" value="{{ spec.name }}">
+        <input type="text" name="root" placeholder="工作区绝对路径" autocomplete="off" spellcheck="false" required>
+        <button class="btn btn-sm btn-primary" type="submit">挂载</button>
+      </form>
+    </details>
+    {% else %}
+    <form class="ws-form" method="post" action="/workspace">
+      <input type="hidden" name="command" value="{{ spec.name }}">
+      <input type="text" name="root" placeholder="工作区绝对路径，例如 D:\MD\analysis" autocomplete="off" spellcheck="false" required>
+      <button class="btn btn-sm btn-primary" type="submit">挂载</button>
+    </form>
+    {% endif %}
+  </div>
+
+  <div class="files" id="fileList">
+    <div class="files-head">
+      <h2>文件</h2>
+      <span class="muted mono">{{ input_kind }} · {{ files | length }}</span>
+    </div>
+    {% if files %}
+    <div class="file-rows">
+      {% for row in files %}
+      <label class="file-row{% if row.path in selection %} selected{% endif %}">
+        <input type="{{ 'checkbox' if multi else 'radio' }}" name="file" value="{{ row.path }}"{% if row.path in selection %} checked{% endif %}>
+        <span class="file-name mono" title="{{ row.path }}">{{ row.path }}</span>
+      </label>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="muted">{% if root %}工作区里没有 {{ input_kind }} 文件{% else %}先挂载一个工作区{% endif %}</p>
+    {% endif %}
+    <p class="field-error" id="fileError" hidden></p>
+  </div>
+
+  <div class="chart-card" id="chartCard">
+    <p class="chart-empty" id="chartEmpty">选好文件与参数后，点右下角「绘制」</p>
+    <img class="chart-img" id="chartImg" alt="{{ spec.name }} 图表" hidden>
+    <div class="chart-overlay" id="chartOverlay" hidden>
+      <span class="spinner"></span><span>绘制中…</span>
+    </div>
+  </div>
+  <div class="chart-error" id="chartError" hidden></div>
+
+  <details class="echo" id="echo" hidden>
+    <summary><span class="mono" id="echoSummary"></span></summary>
+    <pre class="run-log" id="echoPre"></pre>
+  </details>
+</section>
+
+<aside class="column column-params" id="params" data-command="{{ spec.name }}">
+  <div class="params-head">
+    <h2>参数</h2>
+    <span class="tag mono">{{ spec.name }}</span>
+  </div>
+  <div class="params-body">
+    {% for param in visible_params %}
+    {{ widget(param, values.get(param.name), placeholders.get(param.name, ""), param.name == "columns" and columns_shared) }}
+    {% endfor %}
+
+    {% if advanced_params %}
+    <details class="advanced">
+      <summary>高级参数</summary>
+      {% for param in advanced_params %}
+      {{ widget(param, values.get(param.name), placeholders.get(param.name, ""), param.name == "columns" and columns_shared) }}
+      {% endfor %}
+    </details>
+    {% endif %}
+
+    {% if not visible_params and not advanced_params %}
+    <p class="muted">该命令没有可调参数</p>
+    {% endif %}
+  </div>
+  <div class="params-foot">
+    <button class="btn btn-primary" type="submit" id="renderBtn" data-label="绘制">绘制</button>
+  </div>
+</aside>
+{% endblock %}

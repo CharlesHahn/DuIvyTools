@@ -1,165 +1,138 @@
-# UI 设计契约：极简操作模型
+# UI 设计契约：DIT 的薄壳
 
-**Branch**: `web` | **Date**: 2026-11-30 | **Status**: 实施契约（子代理照此实现，不得自行扩展）
+**Branch**: `web` | **Date**: 2026-12-03 | **Status**: 实施契约（当前真实模型，与代码一一对应）
 
-> 本文档是对 `spec.md` / `plan.md` 的**收敛**：把"功能如何排布"钉死成可测试的约束。
-> 与 spec 冲突处以本文档为准（冲突项在文末「与 spec 的差异」列明）。
+> DIT 是一个极简 CLI：`dit xvg_show -f a.xvg` → 一张图。
+> Web 界面只是它的薄壳：**选命令 → 选文件 →（可选）调参数 → 点「绘制」→ 看图**。
+> 除此之外的一切都是噪音，已经删掉：没有自动重绘，没有预解析，没有预填，没有历史。
 
-## 1. 五条硬规则（设计的全部）
-
-1. **一条流水线**：`选文件 → 选动作 → 看结果`。用户在任何时刻只处于这三步中的某一步。
-2. **一个命令一个入口**：24 个命令中的每一个，在整个 UI 图里**只出现一次**（可测试断言）。
-3. **主区三态互斥**：空态 / 表单态 / 结果态，同一时刻只渲染一个。
-4. **点击无副作用**：点文件、点动作、切状态**都不启动子进程、不写任何文件**。只有「运行」按钮启动子进程。
-5. **只暴露可消费的东西**：侧栏只列有命令能读的文件类型；不给没有动作的文件类型留位置。
-
-## 2. 主区三态状态机
+## 1. 一条流水线
 
 ```
-        ┌──────────────┐  挂载工作区成功
-        │  S0 空态      │ ─────────────────┐
-        │ 挂载表单+品牌 │                  │
-        └──────────────┘                  ▼
-                                    ┌──────────────┐
-              点文件 / 点工具动作 ──▶ │  S1 表单态    │
-                                    │ 动作单选+表单 │
-                                    └──────┬───────┘
-                                           │ 点「运行」
-                                           ▼
-                                    ┌──────────────┐
-              点「返回」──── 保留参数 ─▶ │  S2 结果态    │
-                                    │ 日志+产物+图  │
-                                    └──────────────┘
+左栏点命令 ──▶ 中栏点文件 ──▶ 右栏填参数（可选）──▶ 点「绘制」──▶ 中栏看图
 ```
 
-- **S0**：无工作区时。一个路径输入 + 最近工作区列表 + 品牌空态。没有文件列表、没有动作。
-- **S1**：显示了某个**动作**的表单。进入方式只有两种：点侧栏文件（自动选中该文件类型的默认动作）或点工具箱动作。表单预填已选文件。
-- **S2**：某次运行的观察窗。展示：状态徽章、日志流、产物清单、结果图。离开方式只有两种：点「返回」（回 S1 同动作同参数）或点另一个文件/动作（回 S1）。
-- **不可达状态**：不存在"同时看两个结果"或"结果叠加"。历史运行复用 S2（只读回放）。
+- 页面加载不绘制任何东西，不解析任何文件。
+- 换命令、换文件、改参数都**不会**发起渲染；只有「绘制」按钮会。
+- 渲染期间按钮变成「绘制中…」并禁用；结束后恢复，图上屏。
 
-## 3. 侧栏（导航的唯一来源）
+## 2. 三栏骨架
 
-四段，自上而下；后三段在没有内容时不渲染（不显示空标题）：
-
-| 段 | 内容 | 说明 |
+| 栏 | 宽度 | 内容 |
 |---|---|---|
-| **工作区** | 当前根路径（mono、可换行）+ 「切换」按钮 → 回 S0 | 全站唯一的工作区入口 |
-| **文件** | 按类型分组：`xvg / xpm / ndx / gro`，每组可折叠，条目显示文件名 | 只列这 4 类（理由见 §4 与 §7） |
-| **工具** | 4 个无标准输入的命令：`mdp_gen` `show_style` `dssp` `dccm_ascii` | 固定 4 项，永不变 |
-| **最近运行** | 最近 ≤8 次任务（命令名 · 时间 · 状态色点），点击 → S2 只读回放 | 首次运行时才出现 |
+| 左：命令 | 180px | 9 个出图命令平铺，`命令名`（mono）+ `CommandSpec.label`（中文说明）；当前命令高亮 |
+| 中：工作区 | flex | 工作区路径与「挂载/切换」表单 → 文件列表 → 图 → 命令回显 |
+| 右：参数 | 300px | 当前命令的参数 + 「绘制」按钮 |
 
-侧栏项高亮规则：当前 S1 动作对应的文件/工具项高亮；S2 时高亮该任务来源项。
+≤1100px 时三栏纵向堆叠（`.workbench { display: block; }`），不隐藏任何一栏。
 
-## 4. 命令归属分区表（唯一性契约）
+## 3. 左栏：命令就是功能
 
-**每个命令恰好出现在一处**。这张表同时是测试断言的期望值。
+- 只有 **9 个**会结束于 matplotlib 图的命令（`core.COMMANDS`），顺序见 `core.COMMANDS_FOR_INPUT`：
+  `xvg_show` `xvg_compare` `xvg_show_distribution` `xvg_show_scatter` `xvg_show_stack`
+  `xvg_box_compare` `xvg_ave_bar` `xvg_rama` `xpm_show`。
+- 命令链接携带当前选择（`/?command=<name>&file=...`），所以刷新、书签、中键点击都落在同一个视图。
+- 其余 15 个只计算/只导出的命令没有 Web 入口，CLI 完全保留。
 
-| 归属 | 文件类型 | 命令（11） |
-|---|---|---|
-| 文件 → XVG | `.xvg` | `xvg_show` `xvg_compare` `xvg_ave` `xvg_energy_compute` `xvg_combine` `xvg_show_distribution` `xvg_show_scatter` `xvg_show_stack` `xvg_box_compare` `xvg_ave_bar` `xvg_rama` |
-| 文件 → XPM | `.xpm` | `xpm_show` `xpm2csv` `xpm2dat` `xpm_diff` `xpm_merge` |
-| 文件 → NDX | `.ndx` | `ndx_show` `ndx_add` `ndx_split` |
-| 文件 → GRO | `.gro` | `find_center` |
-| 工具箱 | 无 / 任意 | `mdp_gen` `show_style` `dssp` `dccm_ascii` |
+## 4. 中栏：文件、图、回显
 
-合计 11 + 5 + 3 + 1 + 4 = **24**。
+### 4.1 文件列表
 
-**为什么没有 PDB 和 MDP**：全仓库 24 个命令中，无任何命令读取 `.pdb`（`FileParser/pdbParser.py` 存在但无命令消费）；
-无任何命令读取 `.mdp`（`mdp_gen` 是**生成** mdp，不读）。列出不能操作的文件类型违反规则 5。
+- 只列当前命令能读的类型（`core.input_kind_of`）：xvg 命令列 `.xvg`，`xpm_show` 列 `.xpm`。
+- **一行只有一个文件名**（工作区相对路径，mono，悬停显示完整路径）。
+  不显示「4001 行 × 5 列」，不显示列名，不显示解析错误：Web 层根本不打开文件。
+- `spec.multi_file` 为真用 checkbox，否则用 radio（`xvg_show` 单文件：它逐文件出图，
+  第二张会带时间戳而 `/chart` 只取第一张）。
 
-**为什么 dssp/dccm_ascii 进工具箱而不是绑文件**：它们的输入是 gmx2023 的 ascii 输出（`.dat`/`.txt` 等），
-不属于上表四类标准输入，无法通过"点文件"自然进入。
+### 4.2 图
 
-## 5. 表单态（S1）的交互细则
+- 空态一行提示「选好文件与参数后，点右下角「绘制」」。
+- 渲染中显示遮罩 + 「绘制中…」；成功后就地换图（`/chart/{job_id}?v=…`，图片可点开原图）。
+- 失败时显示 `#chartError`：一行错误 + 日志末 10 行，旧图保留。
 
-### 5.1 动作选择
-- 进入 S1 后，顶部一行显示该文件类型的**动作下拉**（或按钮组），默认选中该类型的**第一个动作**（XVG→`xvg_show`，XPM→`xpm_show`，NDX→`ndx_show`，GRO→`find_center`）。
-- 切换动作 = 替换表单内容，**不重新加载页面**（pjax 或局部替换）。
-- 工具箱进入时动作固定，不显示下拉。
+### 4.3 命令回显
 
-### 5.2 表单生成
-- 控件由 `ParamSpec` 声明驱动：`boolean→checkbox`、`choice→select`、`number→number input`、`text→text input`、`multi_text→可增删的文本行`、`file→文件选择器`、`file_multi→可增删的文件行`。
-- 每个控件下方一行 `help` 文本（取自 argparse 原始 help，不重写）。
-- 必填项用 `*` 标注；`required` 由 `CommandSpec` 声明。
-- 文件类字段的候选来源：已挂载工作区内的文件（按 `accepts` 声明的扩展名过滤）；允许手工输入绝对路径（落在工作区内才通过校验）。
-- **多文件字段的槽位**：有些命令的输入是**固定个数且顺序有意义**的，不能给一个自由增删的列表：
-  - `xvg_energy_compute` 恰好 3 个，顺序必须是 `prolig.xvg / pro.xvg / lig.xvg`
-  - `xpm_diff`、`xpm_merge` 恰好 2 个
-  - `xvg_compare`、`xvg_combine`、`xvg_box_compare`、`xvg_show_distribution`、`xvg_ave` 为 ≥1 可变长
-  实现上：`ParamSpec.slots` 非空时，表单渲染为**固定个数的具名行**（槽位名即标签），个数由 `len(slots)` 唯一决定，不提供增删按钮；
-  `slots` 为空时才是可增删列表。校验时槽位数不符即报错。
-- **表单默认值**：`ParamSpec.default` 有则预填；文件字段预填当前点击的文件。
+- `<details class="echo">` 里显示真正执行的 `dit ...` 命令行（`shlex.quote` 风格转义）。
+- 这是学习 CLI 的入口，不耗资源，保留。
 
-### 5.3 命令行预览（只读）
-- 表单下方常驻一块 `pre`，实时显示等价命令（`shlex.quote` 转义）。
-- 展示的是**将要真正执行**的 argv（含 web 追加的 `-ns`、`-eg matplotlib`、重定向的 `-o`），不是用户输入的原样——让用户看得见 web 做了什么。
+## 5. 右栏：参数与「绘制」
 
-### 5.4 校验
-- 前端校验：必填、数字格式、choices 合法。不通过 → 就地红字标在字段下，运行按钮禁用。
-- 后端校验：同一套规则的权威版本（`validate()`），返回字段级错误。前端若被绕过，后端拒绝并返回 400 JSON。
-- **不做**"友好化润色"：命令自身的报错（`error: ...`）原样展示在日志区。
+- 渲染 `tier != "advanced"` 的参数（`data` 在前、`label` 在后），`advanced` 收进关闭的
+  `<details class="advanced">`。
+- **跳过 `-f`**（中栏文件区拥有它）与 **`-o`**（`build_argv` 强制覆盖到 run 目录）。
+- 控件由 `ParamSpec.kind` 决定：`choice→select`、`int/float→number`、`flag→checkbox`、
+  `text→text`、`multi_text→可增删文本行`。`help` 用 DIT 原文，不改写。
+- **`-c` 是普通文本输入**（`multi_text`，可增删行），因为不再解析列名：
+  - 字段旁一句提示（不改 help 原文）：`每行对应一个文件，多列用逗号，如 1,2、3`；
+  - `columns_scope == "per_file"`：每个文件一行（行数与文件数不符 → 400，字段报错）；
+  - `columns_scope == "shared"`（`xvg_ave_bar`）：只显示一行，不提供「添加」按钮；
+  - `columns_scope == "none"`：不渲染该字段。
+- 底部一个「绘制」按钮（`<button class="btn btn-primary" type="submit" id="renderBtn">`），
+  是整个界面唯一的动作入口。
+- 任何字段都不预填：没有「从文件头读标题/轴名」，`values` 全空。
 
-## 6. 结果态（S2）的交互细则
+## 6. 运行与产物
 
-- 顶部：命令名 + 状态徽章（`pending` 黄 / `running` 靛 / `done` 绿 / `failed` 红 / `cancelled` 灰）+ 耗时 + 「返回」+「取消」（仅 active 时可用）。
-- 日志区：`pre` 面板，mono 12px，自动滚底，增量追加。终态后停止轮询。
-- 结果区：
-  - **图片产物**：`<img>` 内嵌，宽度自适应，点击新窗口看原图。
-  - **文本产物**（csv/dat/xvg/xpm/ndx/mdp/style）：文件列表 + 每个一个下载链接 + 大小。
-  - **stdout 文本型命令**（`xvg_ave`/`find_center`/`ndx_show`）：把日志区当作结果本身呈现（不额外重复渲染）。
-- 失败时：只显示日志（红色状态徽章），不显示空结果区。
+- `POST /api/render` 是唯一的渲染入口：`core.validate` 权威校验 → `core.build_argv`
+  → `JobManager.start(..., replace=True)`。
+- 图与 `-csv` 表都写在 `DIT_web_run/<job_id>/` 内；子进程 `cwd` 也是该目录。
+- `GET /api/job/{id}?since=` 轮询增量日志与产物；`GET /chart/{id}` 取第一张图；
+  `GET /download/{id}/{name}` 下载产物。
+- `POST /api/job/{id}/cancel` 保留（路由可测），但界面**不提供**取消按钮。
 
-## 7. 视觉规范
+## 7. `DIT_web_run` 生命周期（唯一的写路径）
 
-**直接继承参考项目设计令牌**（`app.css:3-34`），零改动以下变量：
-`--bg:#f6f7f9` `--surface:#fff` `--surface-2:#fbfbfd` `--border:#e5e7eb` `--border-strong:#d6d9e0`
-`--text:#0f172a` `--text-2:#475569` `--muted:#7b8794` `--accent:#4f46e5` `--accent-soft:#eef2ff`
-`--danger:#b42318` `--danger-soft:#fef3f2` `--radius:12px` 三级阴影、系统字体栈。
+```
+<dit web 启动时的 cwd>/DIT_web_run        （或 --runs 显式指定）
+```
 
-**替换的部分**（DIT 专属）：
-- 图表/分类色用 DIT 色环首三位：`--chart-primary:#38A7D0` `--chart-secondary:#F67088` `--chart-tertiary:#66C2A5`
-- 品牌渐变沿用 `linear-gradient(135deg,#38A7D0,#F67088)`
-- 删除参考项目的 `--c-*` 八个相互作用类型色与 `[data-t=...]` 映射段
+| 时机 | 行为 |
+|---|---|
+| `create_app`（启动，先于任何请求） | 解析 runs 根并固化（`Path.cwd()/DIT_web_run`，只取一次）。目录不存在 → 创建；存在且为空或带标记 `.dit_web` → 清空内容后重新写标记；**存在、非空、无标记 → 拒绝启动**（`RuntimeError`，`dit web` 以非零码退出并打印原因）。随后写探针文件并删除，证明可写；不可写 → 同样立刻退出，报 `current directory is not writable: <path>` |
+| 每次渲染 | `DIT_web_run/<8 位 token>/` 内落 `-o` 图、`-csv` 表、`run.log` |
+| lifespan shutdown | `jobs.shutdown()` 终止所有子进程 → 校验标记仍在 → `shutil.rmtree(DIT_web_run)` 整棵树；只删这个目录，不碰父目录；删除失败（文件被占用）只记一条 warning，退出不失败；标记缺失 → 不删（防 `--runs` 误指用户数据） |
 
-**骨架尺寸**：顶栏 56px（毛玻璃）、侧栏 236px（sticky）、内容 padding `24px 32px 56px`。
-**排版**：正文 14px/1.55；数字 `tabular-nums`；mono 用于路径、文件名、日志、命令行预览。
+**零外溢**：除 `DIT_web_run/` 外，DIT 自己的代码不写任何路径——不写 `~/.cache`，
+不写工作区，不写临时目录。（matplotlib 库自己的字体缓存不归本层管。）
 
-## 8. 可测试的硬不变量（测试必须断言）
+## 8. 视觉
+
+设计令牌不变：`--bg #f6f7f9` `--surface #fff` `--surface-2 #fbfbfd` `--border #e5e7eb`
+`--text #0f172a` `--text-2 #475569` `--muted #7b8794` `--accent #4f46e5` `--accent-soft #eef2ff`
+`--danger #b42318` `--radius 12px`；Chart 色环 `#38A7D0` `#F67088` `#66C2A5`。
+顶栏 56px；正文 14px/1.55；mono 只用于路径、文件名、日志、命令行。
+
+## 9. 安全与传输
+
+- 每次响应带 CSP（`default-src 'self'`）、`X-Frame-Options: DENY`、`nosniff`、`no-referrer`。
+- 缓存策略按前缀：`/static` → `no-cache`；`/download` → `immutable`；页面/API → `no-store`。
+- 错误三通道：`/api/*` → JSON，`/download/*` → 纯文本，页面 → `error.html`；都不吐 traceback。
+- 非回环绑定时强制 token；回环绑定不需要。
+
+## 10. 明确不做（当前版本）
+
+| 不做 | 理由 |
+|---|---|
+| 自动重绘（防抖 / 排队 / 载入即画） | 用户已选好参数，画不画由「绘制」决定；一次点击一次进程 |
+| 文件解析与元信息展示（行数、列名、预填标题轴名） | Web 不读 xvg/xpm；读文件是 CLI 的事 |
+| 最近工作区、运行历史、重跑 | 不落盘、无历史；`DIT_web_run` 退出即删 |
+| 列名复选框、`/x/params` 片段接口 | `-c` 就是文本；右栏随页面渲染 |
+| 三态向导（空态/表单态/结果态） | 三栏常驻，没有互斥状态机 |
+| 交互式图表、文件预览图 | 静态 PNG 已满足「看结果」 |
+| `.ndx` / `.gro` / `.mdp` / `.pdb` 文件列表 | 没有出图命令消费 |
+| 取消按钮、多任务并行 | 极简；路由保留但界面不给按钮 |
+
+## 11. 可测试的不变量
 
 | # | 不变量 |
 |---|---|
-| INV-1 | 24 个命令在归属表中恰好各出现一次，并集等于 `DIT.cmds` |
-| INV-2 | 任何 `CommandSpec` 声明的 flag 都在 `Parameters` 真实 flag 集合内（防写出 DIT 不认的参数） |
-| INV-3 | 出图命令（A 类 9 个）的 argv 必含 `-ns` 且 `-eg matplotlib` 且 `-o` 指向 run 目录 |
-| INV-4 | 任何 argv 中出现的输出路径（`-o`/`-csv`）解析后必在 `runs/<job_id>/` 内 |
-| INV-5 | 点击文件/切换动作/浏览（GET 页面与 `/api/preview`）不产生任何新文件、不启动子进程 |
+| INV-1 | 9 个出图命令在左栏恰好各出现一次，并集等于 `core.COMMANDS`，是 `DIT.cmds` 的子集 |
+| INV-2 | 任何 `CommandSpec` 声明的 flag 都在 `Parameters` 真实 flag 集合内 |
+| INV-3 | 出图命令的 argv 必含 `-ns`、`-eg matplotlib`，且 `-o` 指向 run 目录 |
+| INV-4 | argv 里任何输出路径（`-o`/`-csv`）解析后必在 runs 根内 |
+| INV-5 | GET 页面/静态资源不启子进程、不写文件；文件行里没有 `行 ×` 之类的解析结果 |
 | INV-6 | 运行结束后工作区文件树 `(path,size,mtime_ns)` 与运行前完全一致 |
-| INV-7 | 每个命令的 `ParamSpec` 必填项集合非空校验通过（`ndx_add` 的 `-al` 与 `-c` 必填等） |
-| INV-8 | 主区渲染的 HTML 中，S0/S1/S2 三态的容器互斥出现（同一响应只含一个） |
-| **INV-9** | **任务"成功"不能只看退出码**。DIT 的 `log.error()` / `log.critical()` 结尾是裸 `sys.exit()`（无参数），**退出码恒为 0**；实测 `xvg_combine` 参数错误时打印 `Error -> columns must contain 2 list` 却返回 0。因此当 `returncode == 0` 时，还必须扫描日志中 `lstrip()` 后以 `Error -> ` 或 `CRITICAL -> ` 开头的行，命中则判为 `failed`（`returncode` 仍如实保留 0）。优先级：`cancelled` > 日志失败判定 > 退出码 |
-
-## 9. 明确砍掉的东西（及理由）
-
-| 砍掉 | 理由 |
-|---|---|
-| **文件预览图表**（spec US2 原设计） | 与"跑 `xvg_show` 出图"重复 → 违反规则 2。文件视图只给**元信息文本**（列名/图例/行数，来自解析文件头，零子进程），要看图就跑命令 |
-| **交互式图表**（spec US3 / plan D2） | 静态 PNG 已满足"看结果"；交互需改核心（方案 A）或重写九种图型（方案 B），两者都违反极简与零越界。**整体推迟**，plan 的 D2 决策悬置 |
-| **`.pdb` / `.mdp` 文件列表** | 无命令消费（见 §4） |
-| **模态框** | 唯一可能需要模态的是"挂载工作区"，改为 S0 内联表单即可，不需要遮罩层 |
-| **全局 toast** | 错误就地显示（字段下 / 日志区 / banner），不做浮层，避免"错误出现两个地方" |
-| **矩阵热图 canvas 虚拟化** | 大 xpm 走 matplotlib 出图，不做前端 canvas |
-| **多任务并行/队列** | 单任务，提交第二个被拒绝并提示 |
-| **3D 分子视图** | DIT 无拓扑/轨迹语义 |
-| **`find_center` 的 ndx 选组** | 该分支会进 `input()` 交互循环（`otherCommands.py:233`），web 无终端输入。web 版只支持纯 `.gro`（全原子几何中心），带 ndx 的选组能力保留给 CLI |
-| **pjax 资源重放（`data-once`）** | 本项目的脚本都不是重库（无 Mol*），pjax 只需换 `main` + 重跑页面脚本，无需 `data-once` 机制。保留 pjax 的价值仅在于"切动作不闪整页" |
-
-## 10. 与 spec 的差异（需用户知悉）
-
-| spec 原文 | 本契约 | 影响 |
-|---|---|---|
-| US2「文件浏览与**即时预览**」含曲线/热图渲染 | 预览降级为**元信息文本**，图表必须通过跑命令获得 | 少了 Excel 式浏览体验，但消除了与 `xvg_show` 的功能重复 |
-| US3「交互式图表」P3 | **暂不实现** | D2 决策悬置；若日后要，走 plan D2-A |
-| 文件类型 `.xvg/.xpm/.ndx/.mdp/.gro/.pdb` | 缩到 `.xvg/.xpm/.ndx/.gro` | 只留有动作的类型 |
-| 侧栏"数据集/批次"概念 | 无批次，单一工作区根（可切换） | 更简单；DIT 无需 batch 语义 |
-
-> 若用户不接受上述收敛，需在开工前叫停——这些是结构性决定，实施后改动代价大。
+| INV-7 | `xvg_compare` 缺 `-c` 必报错（字段级错误，不启动子进程） |
+| INV-9 | 任务「成功」不能只看退出码：`returncode == 0` 时仍要扫日志里的 `Error ->` / `CRITICAL ->` |
+| INV-10 | `DIT_web_run` 在启动 cwd 下建、启动清残留、退出整树删除；无标记目录既不清理也不删除 |
+| INV-11 | 除 `DIT_web_run` 外，HOME 与工作区零新增文件（渲染产物只落在 runs 根内） |

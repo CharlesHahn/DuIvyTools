@@ -7,8 +7,8 @@
 ## Summary
 
 给 DIT 加一个本地 Web 界面：`dit web` 启动 FastAPI（仅 127.0.0.1），
-侧栏挂载工作区、按类型列出 xvg/xpm/ndx/mdp/gro/pdb；命令操作台以**声明式 schema**
-为 24 个命令自动生成表单，提交后经 subprocess 调用 DIT 自身 CLI，
+侧栏挂载工作区、按类型列出 xvg/xpm；出图操作台以**声明式 schema**
+为 9 个出图命令自动生成表单，提交后经 subprocess 调用 DIT 自身 CLI，
 产物隔离在 `runs/<job_id>/`，页面流式展示日志并内嵌结果图。
 逻辑全部下沉 `web/core.py`（纯函数，可单测），`web/app.py` 只做路由与模板胶水。
 前端直接复用参考项目 `DuIvyInteractions` 的设计系统（`app.css`）、pjax 路由器
@@ -25,8 +25,8 @@
 （它是 DIT 既有核心依赖，但决策 D2 决定是否使用）。
 
 **Storage**: 无数据库。运行时状态在服务端内存（`state` dict + `RLock`）；
-run 产物落盘 `runs/<job_id>/`（可配置根，缺省 `~/.cache/DuIvyTools/web_runs/` 或 `--runs`）；
-最近工作区记录 `~/.cache/DuIvyTools/web_recent.json`。
+run 产物落盘 `<启动 cwd>/DIT_web_run/<job_id>/`（`--runs` 可显式覆盖）；启动时清空残留、
+退出时整树删除，不写任何别的路径（没有最近工作区、没有主目录缓存）。
 
 **Testing**: pytest（仓库约定：显式文件列表）。纯函数层用 tmp 目录构造 xvg/xpm fixture；
 路由用 FastAPI `TestClient`（不真起 uvicorn）；subprocess 用 `FakeProcess` 注入
@@ -37,12 +37,12 @@ run 产物落盘 `runs/<job_id>/`（可配置根，缺省 `~/.cache/DuIvyTools/w
 
 **Project Type**: 既有 CLI 库的子命令（`dit web`）+ 同包内本地 web-service。
 
-**Performance Goals**: 200 文件工作区首屏 < 2 s（SC-002）；10⁴ 行 xvg 预览 < 1.5 s（SC-003）。
+**Performance Goals**: 200 文件工作区首屏 < 2 s（SC-002）；页面不解析输入文件，选文件不触发渲染（SC-003）。
 
 **Constraints**: 只绑回环；核心包零 web 依赖；**任何运行产物不得写入用户工作区**（SC-006）；
 任何页面面对损坏输入不 500；不改动 DIT 既有 CLI 行为。
 
-**Scale/Scope**: 单用户单任务；24 命令 × ~35 参数；工作区可达 10³ 文件；xvg 可达 10⁵ 行。
+**Scale/Scope**: 单用户单任务；9 个出图命令 × 各 6–31 个参数；工作区可达 10³ 文件；xvg 可达 10⁵ 行。
 
 ## Constitution Check
 
@@ -74,7 +74,7 @@ specs/001-web-interface/
 DuIvyTools/DuIvyTools/
 ├── web/                         # 一个包，三个 Python 模块
 │   ├── __init__.py
-│   ├── core.py                  # 纯函数：24 命令 schema + argv 拼装/校验 + 工作区扫描 + 产物扫描
+│   ├── core.py                  # 纯函数：9 个出图命令 schema + argv 拼装/校验 + 工作区扫描 + 产物扫描
 │   ├── jobs.py                  # 有副作用：Job 状态机 + JobManager（subprocess + 日志缓冲）
 │   ├── app.py                   # 薄胶水：create_app() 路由 + 中间件 + Jinja + 静态挂载
 │   ├── static/
@@ -91,7 +91,7 @@ setup.py                         # + extras_require["viz"] + package_data(web)
 Tests/
 ├── web/
 │   ├── __init__.py
-│   ├── test_web_core.py         # schema 24 命令完整性 + argv + 校验 + 工作区/产物扫描
+│   ├── test_web_core.py         # schema 9 命令完整性 + argv + 校验 + 工作区/产物扫描
 │   ├── test_web_jobs.py         # 状态机、取消宽限、日志游标、并发拒绝（FakeProcess 注入）
 │   └── test_web_routes.py       # TestClient 路由冒烟 + 安全头 + 缓存头 + 三态互斥
 ```
@@ -103,6 +103,9 @@ Tests/
 靠 `{% if %}` 分支保证互斥，从结构上杜绝"两个视图同时存在"的可能。
 
 ## 关键技术决策
+
+> **2026-12-02 范围已收窄**：Web 只保留 9 个出图命令（见 `spec.md`「范围收窄」）。下表 D1–D14 是历史决策
+> 记录，原样保留；其中「24 命令全覆盖」一类的表述已不成立，命令面以下文「参数 schema（收窄后）」为准。
 
 | # | 决策 | 依据 |
 |---|---|---|
@@ -116,7 +119,7 @@ Tests/
 | **D8** | **只拷贝 `app.css`**（1881 行设计系统）；**不拷** `router.js`（pjax）与 `plotly-basic.min.js` | 用户已拍板"直接拷贝核心文件"（2026-11-30），但按极简复核后收窄：① 本项目页内交互只有"切动作/刷日志/换视图"，本质是片段替换，用 ~60 行 `app.js` 的 fetch + innerHTML 即可，216 行 pjax 路由器属过度设计；② 交互图（US3）已推迟，plotly 1MB 资产当前无用武之地。**只保留真正承载审美的 `app.css`**。需替换：品牌渐变块、DII 的 8 个 `--c-*` 类型色（换成 DIT mplstyle 色环）、`data-t` 映射段 |
 | **D9** | 端口顺延 ≤10 次 + 延迟 0.5 s 自动开浏览器 + 仅回环时免 token | 对齐参考项目 `_run_web()`；回环绑定下 token 无安全收益，仅 `--host 0.0.0.0` 时强制 |
 | **D10** | 服务端内存 `state` + `RLock`，无会话体系 | 单用户本地工具；参考项目 D4 已验证 |
-| **D11** | **单任务并发**：已有 active 任务时拒绝新提交并说明 | DIT 命令是 CPU 密集的分钟级任务，并发只会互相拖慢；实现上省掉队列复杂度 |
+| **D11** | **单任务并发**：默认拒绝并发（`replace=False`，已有 active 任务时拒绝新提交并说明）；自动重绘路径使用 opt-in 的 `replace=True` 取消并替换 | DIT 命令是 CPU 密集的分钟级任务，并发只会互相拖慢；实现上省掉队列复杂度；替换语义为工作台 700 ms 防抖自动重绘所需，任务表仍保证同一时刻至多一个 active |
 | **D12** | 模板配置注入 `<script id="xxxConfig" type="application/json">{{ cfg \| tojson }}</script>` | 参考项目验证过的模板/JS 解耦手段，前端 `JSON.parse(textContent)` |
 | **D13** | 四级缓存头：`/static` → `no-cache`（ETag）；HTML/API → `no-store`；产物 → `private, max-age=31536000, immutable`（按 run_id 内容不可变） | 参考项目 `app.py:133-145` 的成熟做法；run 目录内容一次性生成、永不改写，天然适格 immutable |
 | **D14** | 打包：`setup.py` 的 `extras_require` 加 `viz`，`package_data` 加 `DuIvyTools/web/templates/*.html` 与 `DuIvyTools/web/static/*` | DIT 用 `setup.py`（非 pyproject.toml），且 `packages=["DuIvyTools"]` 只声明顶层包、靠 `package_data` 带子目录文件 —— 新增 web 资源必须显式列进 `package_data`，否则装包后 404 |
@@ -136,17 +139,18 @@ axes.prop_cycle: cycler('color',
 Web 端沿用该色环作为图表主色与分类色（`--chart-primary: #38A7D0`、
 `--chart-secondary: #F67088`、`--chart-tertiary: #66C2A5` …），品牌渐变保持不变。
 
-## 参数 schema 的三类命令（实施要点）
+## 参数 schema（收窄后：只剩出图命令）
 
-按"是否出图 / 是否写文件"把 24 命令分三类，表单与结果区据此分支：
+按"是否出图 / 是否写文件"把 24 个 CLI 命令分三类（历史分类，保留如下）：
 
 | 类 | 命令（逐个已核实） | Web 处理 |
 |---|---|---|
-| **A. 出图**（9） | `xvg_show`(L161) `xvg_compare`(L380) `xvg_show_distribution`(L919) `xvg_show_scatter`(L1191) `xvg_show_stack`(L1370) `xvg_box_compare`(L1530) `xvg_ave_bar`(L1727) `xvg_rama`(L1925) `xpm_show`(L342-352 四模式: pcolormesh/3d/contour/imshow) | 强制 `-eg matplotlib -ns -o <run>/fig.png`；结果区内嵌图片。其中 `xvg_compare`/`xvg_show_distribution`/`xvg_ave_bar` 另支持 `-csv`（同时出表，作附加产物） |
-| **B. 写数据产物、不出图**（12） | `xvg_energy_compute`(L688，默认 `dit_energy_compute.xvg`) `xvg_combine`(L547) `xpm2csv`(L461，默认 `dit_*.csv`) `xpm2dat`(L535，默认 `dit_*.dat`) `xpm_diff`(L652，默认 `dit_xpm_diff.xpm`) `xpm_merge`(L757，默认 `dit_xpm_merge.xpm`) `mdp_gen`(L72) `show_style`(L171，默认 `DIT.mplstyle`) `dccm_ascii`(L361) `dssp`(L413-414，一次产 xpm+xvg 两个) `ndx_add`(L650，默认 `dit_index.ndx`) `ndx_split`(L717，默认 `dit_index.ndx`) | `-o` 重定向到 run 目录；结果区列产物 + 下载；**不写图**。默认文件名靠 `cwd=run_dir` 兜住（D4） |
-| **C. 纯文本输出**（3） | `xvg_ave`(L544 打印表格，`-o` 可另存文本) `find_center` `ndx_show`(L744 打印组名) | 无图；结果区渲染 stdout（mono 面板）；`xvg_ave` 若给了 `-o` 则额外列产物 |
+| **A. 出图**（9） | `xvg_show`(L161) `xvg_compare`(L380) `xvg_show_distribution`(L919) `xvg_show_scatter`(L1191) `xvg_show_stack`(L1370) `xvg_box_compare`(L1530) `xvg_ave_bar`(L1727) `xvg_rama`(L1925) `xpm_show`(L342-352 四模式: pcolormesh/3d/contour/imshow) | **保留**：强制 `-eg matplotlib -ns -o <run>/fig.png`；结果区内嵌图片。其中 `xvg_compare`/`xvg_show_distribution`/`xvg_ave_bar` 另支持 `-csv`（同时出表，作附加产物） |
+| **B. 写数据产物、不出图**（12） | `xvg_energy_compute`(L688) `xvg_combine`(L547) `xpm2csv`(L461) `xpm2dat`(L535) `xpm_diff`(L652) `xpm_merge`(L757) `mdp_gen`(L72) `show_style`(L171) `dccm_ascii`(L361) `dssp`(L413-414) `ndx_add`(L650) `ndx_split`(L717) | **已移出 Web**（2026-12-02 范围收窄）；CLI 不变 |
+| **C. 纯文本输出**（3） | `xvg_ave`(L544) `find_center` `ndx_show`(L744) | **已移出 Web**（2026-12-02 范围收窄）；CLI 不变 |
 
-> 合计 9 + 12 + 3 = 24，与 `DIT.py:26-51` 的 `cmds` 列表一一对应。
+> 合计 9 + 12 + 3 = 24，与 `DIT.py:26-51` 的 `cmds` 列表一一对应。**Web 只取 A 类**，
+> 因此 `core.COMMANDS` 只有 9 项，`COMMANDS_FOR_INPUT` 只有 `xvg` / `xpm`，`TOOLBOX_COMMANDS` 为空。
 > 注：`xvg_ave` 与 `xvg_energy_compute` **不出图**——初版草稿曾误将其归入出图类，已按代码核实纠正。
 
 ## 复刻参考项目时的显式取舍
@@ -164,7 +168,7 @@ Web 端沿用该色环作为图表主色与分类色（`--chart-primary: #38A7D0
 
 | SC | 验证方式 |
 |---|---|
-| SC-001（24 命令全覆盖、产物一致） | 参数化测试遍历 schema 全部命令，各跑一次 fixture，断言 `returncode==0` 且产物存在；文本产物与命令行直跑 diff |
+| SC-001（9 个出图命令全覆盖、产物一致） | 参数化测试遍历 schema 全部 9 个命令，各跑一次 fixture，断言 `returncode==0` 且产物存在；附加表格与命令行直跑 diff |
 | SC-002（200 文件首屏 < 2s） | 构造 200 个 xvg fixture，TestClient 计时 |
 | SC-003（10⁴ 行 xvg 预览 < 1.5s） | 生成 10⁴ 行 fixture，预览端点计时 |
 | SC-004（核心零污染） | 无 `[viz]` 环境下 `import DuIvyTools` 不触碰 fastapi；`dit web` 给出友好缺依赖提示 |
@@ -177,4 +181,4 @@ Web 端沿用该色环作为图表主色与分类色（`--chart-primary: #38A7D0
 **D2 交互式图表**：选 A（改 `Visualizer_plotly.py` 约 10 行，换来复用 DIT 自身 plotly 图型组装）
 还是 B（不动核心，`web/core.py` 重写九种图型）？
 
-US1（命令操作台，含全部 24 命令）与 US2（文件预览）**不受此决策阻塞**，可直接开工。
+US1（出图操作台，含 9 个出图命令）与 US2（文件元信息预览）**不受此决策阻塞**，可直接开工。

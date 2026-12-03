@@ -18,6 +18,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Tuple, Union
 LOG_LIMIT = 2000  # log lines kept in memory for one job
 MAX_JOBS = 18  # jobs kept in memory; only finished ones are evicted
 CANCEL_GRACE_SECONDS = 3.0  # how long terminate() gets before kill()
+REPLACE_GRACE_SECONDS = 2.0  # how long a replaced run gets before kill()
 
 # Absolute path of the DIT entry script. Running it by path guarantees the
 # subprocess uses this very checkout; `-m DuIvyTools.DuIvyTools.DIT` resolves
@@ -150,14 +151,20 @@ class Job:
                 pass
 
     def mark_running(self) -> None:
-        """Switch from pending to running once the process exists."""
+        """Switch from pending to running once the process exists.
+
+        A job cancelled while it was still launching keeps cancelled: the
+        replacement path can cancel it before _launch() reaches this point.
+        """
         with self._lock:
-            self.status = STATUS_RUNNING
+            if self.status == STATUS_PENDING:
+                self.status = STATUS_RUNNING
 
     def fail_start(self, error: str) -> None:
         """Record a process that could not be created at all."""
         with self._lock:
-            self.status = STATUS_FAILED
+            if self.status != STATUS_CANCELLED:
+                self.status = STATUS_FAILED
             self.error = error
             self.ended = time.monotonic()
         self.close_log()
@@ -235,24 +242,44 @@ class JobManager:
         self._log_limit = max(int(log_limit), 0)
         self._max_jobs = max(int(max_jobs), 0)
         self._cancel_grace = max(float(cancel_grace), 0.0)
+        # Submits get their own lock so the table lock stays free while a
+        # superseded process is dying. Order is always _start_lock -> _lock;
+        # management calls take only _lock and never wait for a submit.
+        self._start_lock = threading.Lock()
         self._lock = threading.RLock()
         self._jobs: Dict[str, Job] = {}
 
     def start(self, command: str, command_argv: List[str],
-              run_dir: PathLike) -> Job:
-        """Launch one run; ``command_argv`` already carries the DIT command name."""
+              run_dir: PathLike, *, replace: bool = False) -> Job:
+        """Launch one run; ``command_argv`` already carries the DIT command name.
+
+        With ``replace=True`` an active job is retired instead of raising
+        RunInProgress: it is cancelled, terminated and, after at most
+        REPLACE_GRACE_SECONDS, killed. It stays in the table as cancelled
+        history. The retirement runs outside ``self._lock``, so the manager
+        keeps answering status polls while the old process dies.
+        """
         # The fixed prefix is the only part built here: core.build_argv() owns
         # the flags, so `command` stays display metadata for logs and the UI.
         self._require_entry()
         argv = [sys.executable, str(self.dit_entry)] + list(command_argv)
-        with self._lock:
-            if self._active_locked() is not None:
-                raise RunInProgress(RUN_IN_PROGRESS)
-            job = Job(secrets.token_hex(JOB_ID_BYTES), command, argv,
-                      run_dir, self._log_limit)
-            self._jobs[job.id] = job
-            self._trim_locked()
-        return self._launch(job)
+        # One submit at a time: without this, a second submit arriving while
+        # the old job is being retired would see an empty slot and run next to
+        # the replacement. Management calls never take this lock.
+        with self._start_lock:
+            # With nothing to retire the check and the registration stay in
+            # one lock hold, so two concurrent submits cannot both take the slot.
+            with self._lock:
+                superseded = self._claim_active_locked(replace)
+                if superseded is None:
+                    job = self._add_job_locked(command, argv, run_dir)
+            if superseded is not None:
+                # Dying can take seconds: the table lock is free here, so
+                # status polls keep answering and the watcher can settle.
+                self._retire(superseded)
+                with self._lock:
+                    job = self._add_job_locked(command, argv, run_dir)
+            return self._launch(job)
 
     def get(self, job_id: str) -> Optional[Job]:
         """The job with this id, or None."""
@@ -300,6 +327,40 @@ class JobManager:
         """The one running/pending job, if any (caller holds the lock)."""
         return next((job for job in self._jobs.values()
                      if job.status in ACTIVE_STATUSES), None)
+
+    def _add_job_locked(self, command: str, argv: List[str],
+                        run_dir: PathLike) -> Job:
+        """Register a new job in the table (caller holds the lock)."""
+        job = Job(secrets.token_hex(JOB_ID_BYTES), command, argv,
+                  run_dir, self._log_limit)
+        self._jobs[job.id] = job
+        self._trim_locked()
+        return job
+
+    def _claim_active_locked(self, replace: bool) -> Optional[Job]:
+        """Cancel and return the job to retire, or refuse the submit (lock held)."""
+        active = self._active_locked()
+        if active is None:
+            return None
+        if not replace:
+            raise RunInProgress(RUN_IN_PROGRESS)
+        # try_cancel() is the arbiter: a job that settled after the scan is
+        # left alone instead of being retired twice.
+        return active if active.try_cancel() else None
+
+    def _retire(self, job: Job) -> None:
+        """Terminate a superseded job, waiting outside the manager lock.
+
+        The caller cancelled it already and the status is left untouched here,
+        so the late watcher keeps it cancelled. REPLACE_GRACE_SECONDS is read
+        per call (not bound in __init__) so a test can shrink the wait.
+        """
+        process = job.process
+        if process is None or not _request_exit(process):
+            return
+        if _wait_exit(process, REPLACE_GRACE_SECONDS):
+            return
+        _force_exit(process)
 
     def _launch(self, job: Job) -> Job:
         """Create the subprocess and the watcher, or mark the job as failed."""
@@ -385,7 +446,13 @@ def _reap(process: Any) -> int:
 
 
 def _request_exit(process: Any) -> bool:
-    """Ask the process to terminate; False when the request itself failed."""
+    """Ask the process to terminate; False when there is none or it failed.
+
+    A job is registered before its process exists, so a cancel that lands in
+    that window has nothing to signal and must not raise.
+    """
+    if process is None:
+        return False
     try:
         process.terminate()
     except OSError:

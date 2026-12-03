@@ -1,23 +1,30 @@
 """
 Test cases for web/core.py, the pure function layer of the DIT web interface.
 
-The tests pin down the two things the web UI cannot get wrong:
+The tests pin down the things the web UI cannot get wrong:
 
-* the command catalogue (ui-design §4): 24 commands, each appearing exactly once,
-  every declared flag really existing in ``utils.Parameters``;
+* the command catalogue: only the 9 commands that really draw a figure are
+  exposed, each appearing exactly once, every declared flag really existing in
+  ``utils.Parameters``; the other 15 CLI commands stay out of the web layer;
+* the parameter tiers: every flag is exactly one of ``data`` / ``label`` /
+  ``advanced``, and no form shows more than 10 non-advanced fields;
 * the argv contract (plan D1/D5): figure commands always get ``-ns`` and
-  ``-eg matplotlib``, and no output path can leave the per-job run directory.
+  ``-eg matplotlib``, and no output path can leave the per-job run directory;
+* the file and column semantics of the CLI: which commands really draw one figure
+  from a file list (``multi_file``) and how many ``-c`` lists they read
+  (``columns_scope``), both pinned per command against a hand written table.
 
-They also cover validation, path confinement, workspace / artifact scanning and
-``file_metadata``, which must survive DIT's ``sys.exit()`` style of error
-reporting instead of letting it escape into a request thread.
+They also cover validation, path confinement, workspace / artifact scanning, and
+the tombstone that keeps the parsing helpers out of the module: the web layer does
+not open an input file, so ``file_metadata`` / ``columns_for`` / ``prefill_labels``
+/ the recent workspace store must never come back.
 
 No subprocess is started and nothing is written outside ``tmp_path``.
 """
 
 import ast
+import dataclasses
 import importlib.util
-import json
 import os
 import sys
 
@@ -156,11 +163,6 @@ CANONICAL_INDEX = _source_order_table()
 # ============================================================================
 
 
-def _detail(metadata, key):
-    """Read one entry out of ``file_metadata``'s ordered details."""
-    return dict(metadata["details"])[key]
-
-
 def _inside(child, parent):
     """Independent re-implementation of "is this path under that directory?"."""
     child_norm = os.path.normcase(os.path.realpath(str(child)))
@@ -197,18 +199,6 @@ FORM_SAMPLES = {
         "input": [_fixture("xvg", "gyrate.xvg"), _fixture("xvg", "rmsd.xvg")],
         "columns": ["1", "1"],
     },
-    "xvg_ave": {"input": [_fixture("xvg", "gyrate.xvg")]},
-    "xvg_energy_compute": {
-        "input": [
-            _fixture("xvg", "prolig_energy.xvg"),
-            _fixture("xvg", "pro_energy.xvg"),
-            _fixture("xvg", "lig_energy.xvg"),
-        ]
-    },
-    "xvg_combine": {
-        "input": [_fixture("xvg", "gyrate.xvg")],
-        "columns": ["1"],
-    },
     "xvg_show_distribution": {
         "input": [_fixture("xvg", "gyrate.xvg")],
         "columns": ["1"],
@@ -231,48 +221,11 @@ FORM_SAMPLES = {
     },
     "xvg_rama": {"input": [_fixture("xvg", "rama.xvg")]},
     "xpm_show": {"input": [_fixture("xpm", "gibbs.xpm")]},
-    "xpm2csv": {
-        "input": [_fixture("xpm", "gibbs.xpm")],
-        "output": "gibbs.csv",
-    },
-    "xpm2dat": {
-        "input": [_fixture("xpm", "gibbs.xpm")],
-        "output": "gibbs.dat",
-    },
-    "xpm_diff": {
-        "input": [_fixture("xpm", "gibbs.xpm"), _fixture("xpm", "gibbs.xpm")],
-        "output": "diff.xpm",
-    },
-    "xpm_merge": {
-        "input": [_fixture("xpm", "gibbs.xpm"), _fixture("xpm", "gibbs.xpm")],
-        "output": "merge.xpm",
-    },
-    "ndx_show": {"input": [_fixture("ndx", "hbond.ndx")]},
-    "ndx_add": {
-        "input": [_fixture("ndx", "index.ndx")],
-        "columns": ["1-10"],
-        "additional_list": ["lig"],
-    },
-    "ndx_split": {
-        "input": [_fixture("ndx", "index.ndx")],
-        "additional_list": ["1", "2"],
-    },
-    "find_center": {"input": [_fixture("gro", "test.gro")]},
-    "mdp_gen": {"output": "nvt.mdp"},
-    "show_style": {"output": "DIT.mplstyle"},
-    "dccm_ascii": {
-        "input": [_fixture("dccm", "covapic.dat")],
-        "output": "dccm.xpm",
-    },
-    "dssp": {"input": [_fixture("dssp", "2023dssp.dat")]},
 }
 
 REQUIRED_FIELDS = {
     "xvg_show": {"input"},
     "xvg_compare": {"input", "columns"},
-    "xvg_ave": {"input"},
-    "xvg_energy_compute": {"input"},
-    "xvg_combine": {"input", "columns"},
     "xvg_show_distribution": {"input", "columns"},
     "xvg_show_scatter": {"input", "columns"},
     "xvg_show_stack": {"input", "columns"},
@@ -280,26 +233,12 @@ REQUIRED_FIELDS = {
     "xvg_ave_bar": {"input", "columns"},
     "xvg_rama": {"input"},
     "xpm_show": {"input"},
-    "xpm2csv": {"input"},
-    "xpm2dat": {"input"},
-    "xpm_diff": {"input"},
-    "xpm_merge": {"input"},
-    "ndx_show": {"input"},
-    "ndx_add": {"columns", "additional_list"},
-    "ndx_split": {"input", "additional_list"},
-    "find_center": {"input"},
-    "mdp_gen": set(),
-    "show_style": set(),
-    "dccm_ascii": {"input", "output"},
-    "dssp": {"input"},
 }
 
-EXPECTED_INPUT_GROUPS = {    "xvg": (
+EXPECTED_INPUT_GROUPS = {
+    "xvg": (
         "xvg_show",
         "xvg_compare",
-        "xvg_ave",
-        "xvg_energy_compute",
-        "xvg_combine",
         "xvg_show_distribution",
         "xvg_show_scatter",
         "xvg_show_stack",
@@ -307,10 +246,46 @@ EXPECTED_INPUT_GROUPS = {    "xvg": (
         "xvg_ave_bar",
         "xvg_rama",
     ),
-    "xpm": ("xpm_show", "xpm2csv", "xpm2dat", "xpm_diff", "xpm_merge"),
-    "ndx": ("ndx_show", "ndx_add", "ndx_split"),
-    "gro": ("find_center",),
+    "xpm": ("xpm_show",),
 }
+
+#: The commands the web layer may expose: the ones whose ``__call__`` ends in a
+#: matplotlib figure (``Commands/xvgCommands.py``, ``Commands/xpmCommands.py``).
+EXPECTED_PLOTTING_COMMANDS = frozenset(
+    {
+        "xvg_show",
+        "xvg_compare",
+        "xvg_show_distribution",
+        "xvg_show_scatter",
+        "xvg_show_stack",
+        "xvg_box_compare",
+        "xvg_ave_bar",
+        "xvg_rama",
+        "xpm_show",
+    }
+)
+
+#: The CLI commands that only print text, only write files, or only rewrite an
+#: index / mdp file. They are deliberately absent from the web schema.
+EXCLUDED_COMMANDS = frozenset(
+    {
+        "xvg_ave",
+        "xvg_energy_compute",
+        "xvg_combine",
+        "xpm2csv",
+        "xpm2dat",
+        "xpm_diff",
+        "xpm_merge",
+        "ndx_show",
+        "ndx_add",
+        "ndx_split",
+        "find_center",
+        "mdp_gen",
+        "show_style",
+        "dssp",
+        "dccm_ascii",
+    }
+)
 
 #: Figure commands that also dump their data into a csv (plan: class A + `-csv`).
 CSV_COMMANDS = frozenset(
@@ -319,6 +294,40 @@ CSV_COMMANDS = frozenset(
     if any(param.name == "csv" for param in spec.params)
 )
 
+#: The three layers of a form, in the order the UI renders them.
+PARAM_TIERS = ("data", "label", "advanced")
+
+#: Options that define what the figure is: always visible.
+EXPECTED_DATA_FIELDS = {
+    "xvg_show": {"input"},
+    "xvg_compare": {"input", "columns"},
+    "xvg_show_distribution": {"input", "columns", "mode", "additional_list"},
+    "xvg_show_scatter": {"input", "columns", "colormap"},
+    "xvg_show_stack": {"input", "columns"},
+    "xvg_box_compare": {"input", "columns", "colormap", "mode"},
+    "xvg_ave_bar": {"input", "columns", "additional_list"},
+    "xvg_rama": {"input"},
+    "xpm_show": {"input", "colormap", "mode"},
+}
+
+#: Options that only annotate the figure.
+LABELLED_COMMANDS = (
+    "xvg_show",
+    "xvg_compare",
+    "xvg_show_distribution",
+    "xvg_show_scatter",
+    "xvg_show_stack",
+    "xvg_box_compare",
+    "xvg_ave_bar",
+)
+EXPECTED_LABEL_FIELDS = {
+    **{
+        name: {"legends", "xlabel", "ylabel", "title"}
+        for name in LABELLED_COMMANDS
+    },
+    "xvg_rama": {"xlabel", "ylabel", "title"},
+    "xpm_show": {"xlabel", "ylabel", "title"},
+}
 
 # ============================================================================
 # INV-1: the command catalogue
@@ -326,22 +335,44 @@ CSV_COMMANDS = frozenset(
 
 
 class TestCommandCatalogue:
-    """The 24 commands must live exactly once in the ownership table."""
+    """Only the plotting commands are exposed, each exactly once."""
 
     def test_command_count(self):
-        assert len(core.COMMANDS) == 24
+        assert len(core.COMMANDS) == 9
 
-    def test_dit_exports_the_same_commands(self):
+    def test_web_commands_are_a_subset_of_the_cli(self):
+        """INV-1: the web layer exposes real CLI commands, not new ones."""
+        assert len(core.COMMANDS) == 9
+        assert set(core.COMMANDS) == EXPECTED_PLOTTING_COMMANDS
+        assert set(core.COMMANDS) <= set(DIT_CMDS)
+        # the CLI itself is untouched: all 24 commands still exist there
         assert len(DIT_CMDS) == 24
-        assert set(core.COMMANDS) == set(DIT_CMDS)
+
+    def test_the_two_curve_commands_stay_apart(self):
+        """A command is the unit of the left column, so the two curve commands
+        are two entries: ``xvg_show`` needs no column choice, ``xvg_compare``
+        does. Merging them would hide one of them behind the other."""
+        assert "xvg_show" in core.COMMANDS
+        assert "xvg_compare" in core.COMMANDS
+        assert core.COMMANDS_FOR_INPUT["xvg"][:2] == ("xvg_show", "xvg_compare")
+
+    def test_only_the_plotting_commands_are_exposed(self):
+        assert set(core.COMMANDS) == EXPECTED_PLOTTING_COMMANDS
+
+    def test_non_plotting_commands_are_excluded(self):
+        """The 15 commands that never draw a figure must not be in the schema."""
+        assert not (set(core.COMMANDS) & EXCLUDED_COMMANDS)
+        # ... and they are still real commands, only hidden from the web layer
+        assert EXCLUDED_COMMANDS <= set(DIT_CMDS)
+        assert EXCLUDED_COMMANDS | set(core.COMMANDS) == set(DIT_CMDS)
 
     def test_every_command_appears_exactly_once(self):
         owned = [
             name for names in core.COMMANDS_FOR_INPUT.values() for name in names
         ] + list(core.TOOLBOX_COMMANDS)
-        assert len(owned) == 24
-        assert len(set(owned)) == 24
-        assert set(owned) == set(DIT_CMDS)
+        assert len(owned) == 9
+        assert len(set(owned)) == 9
+        assert set(owned) == set(core.COMMANDS)
 
     def test_input_groups_match_the_contract(self):
         assert core.COMMANDS_FOR_INPUT == EXPECTED_INPUT_GROUPS
@@ -350,47 +381,72 @@ class TestCommandCatalogue:
         sizes = {
             kind: len(names) for kind, names in core.COMMANDS_FOR_INPUT.items()
         }
-        assert sizes == {"xvg": 11, "xpm": 5, "ndx": 3, "gro": 1}
-        assert len(core.TOOLBOX_COMMANDS) == 4
+        assert sizes == {"xvg": 8, "xpm": 1}
 
-    def test_toolbox_order_is_fixed(self):
-        assert core.TOOLBOX_COMMANDS == (
-            "mdp_gen",
-            "show_style",
-            "dssp",
-            "dccm_ascii",
-        )
+    def test_toolbox_is_empty(self):
+        """No toolbox command draws a figure, so the section has nothing to list."""
+        assert core.TOOLBOX_COMMANDS == ()
 
     def test_supported_input_kinds(self):
-        assert core.SUPPORTED_INPUT_KINDS == ("xvg", "xpm", "ndx", "gro")
+        assert core.SUPPORTED_INPUT_KINDS == ("xvg", "xpm")
         assert tuple(core.COMMANDS_FOR_INPUT) == core.SUPPORTED_INPUT_KINDS
 
     @pytest.mark.parametrize("kind,command", sorted(EXPECTED_INPUT_GROUPS.items()))
     def test_default_command_per_kind(self, kind, command):
         assert core.default_command(kind) == command[0]
 
-    def test_default_command_rejects_unknown_kind(self):
+    @pytest.mark.parametrize("kind", ["pdb", "ndx", "gro"])
+    def test_default_command_rejects_unknown_kind(self, kind):
         with pytest.raises(ValueError):
-            core.default_command("pdb")
+            core.default_command(kind)
 
     @pytest.mark.parametrize("name", sorted(core.COMMANDS))
     def test_group_field_matches_ownership(self, name):
         spec = core.COMMANDS[name]
-        if name in core.TOOLBOX_COMMANDS:
-            assert spec.group == "tool"
-        else:
-            owning = [
-                kind
-                for kind, names in core.COMMANDS_FOR_INPUT.items()
-                if name in names
-            ]
-            assert owning == [spec.group]
+        owning = [
+            kind
+            for kind, names in core.COMMANDS_FOR_INPUT.items()
+            if name in names
+        ]
+        assert owning == [spec.group]
 
     @pytest.mark.parametrize("name", sorted(core.COMMANDS))
     def test_summary_and_example_are_filled(self, name):
         spec = core.COMMANDS[name]
         assert spec.summary.strip()
         assert spec.example.startswith("dit " + name)
+
+    @pytest.mark.parametrize("name", sorted(core.COMMANDS))
+    def test_label_is_a_short_chinese_caption(self, name):
+        """The command name is shown as is; `label` is the line under it."""
+        label = core.COMMANDS[name].label
+        assert label
+        assert label.strip() == label
+        assert len(label) <= 20, (name, label)
+        assert any("\u4e00" <= char <= "\u9fff" for char in label), (name, label)
+
+    @pytest.mark.parametrize("name", sorted(core.COMMANDS))
+    def test_input_kind_of_a_command(self, name):
+        kind = core.input_kind_of(core.COMMANDS[name])
+        assert kind in core.SUPPORTED_INPUT_KINDS
+        assert kind == core.COMMANDS[name].group
+
+    def test_input_kind_of_every_command(self):
+        kinds = {core.input_kind_of(spec) for spec in core.COMMANDS.values()}
+        assert kinds == set(core.SUPPORTED_INPUT_KINDS)
+        assert kinds <= set(core.SUPPORTED_INPUT_KINDS)
+
+    def test_input_kind_of_rejects_an_unknown_group(self):
+        spec = core.CommandSpec(
+            name="not_a_command",
+            summary="",
+            group="pdb",
+            output_kind="figure",
+            writes_files=False,
+            params=(),
+        )
+        with pytest.raises(ValueError):
+            core.input_kind_of(spec)
 
 
 class TestCommandClasses:
@@ -401,48 +457,23 @@ class TestCommandClasses:
         write = core.WRITE_COMMANDS
         text = core.TEXT_COMMANDS
         assert len(figure) == 9
-        assert len(write) == 12
-        assert len(text) == 3
+        assert len(write) == 0
+        assert len(text) == 0
         assert not (figure & write)
         assert not (figure & text)
         assert not (write & text)
         assert figure | write | text == set(core.COMMANDS)
 
     def test_expected_figure_commands(self):
-        assert core.FIGURE_COMMANDS == frozenset(
-            {
-                "xvg_show",
-                "xvg_compare",
-                "xvg_show_distribution",
-                "xvg_show_scatter",
-                "xvg_show_stack",
-                "xvg_box_compare",
-                "xvg_ave_bar",
-                "xvg_rama",
-                "xpm_show",
-            }
-        )
+        assert core.FIGURE_COMMANDS == EXPECTED_PLOTTING_COMMANDS
 
     def test_expected_write_commands(self):
-        assert core.WRITE_COMMANDS == frozenset(
-            {
-                "xvg_energy_compute",
-                "xvg_combine",
-                "xpm2csv",
-                "xpm2dat",
-                "xpm_diff",
-                "xpm_merge",
-                "mdp_gen",
-                "show_style",
-                "dccm_ascii",
-                "dssp",
-                "ndx_add",
-                "ndx_split",
-            }
-        )
+        """A command that only writes a file has no place in the web layer."""
+        assert core.WRITE_COMMANDS == frozenset()
 
     def test_expected_text_commands(self):
-        assert core.TEXT_COMMANDS == frozenset({"xvg_ave", "find_center", "ndx_show"})
+        """A command that only prints text has no place in the web layer."""
+        assert core.TEXT_COMMANDS == frozenset()
 
     def test_csv_commands(self):
         assert CSV_COMMANDS == frozenset(
@@ -491,11 +522,8 @@ class TestFlagFidelity:
         for param in core.COMMANDS[name].params:
             allowed = ARGPARSE_TABLE[param.flag]["choices"]
             if not allowed:
-                # `mdp_gen -o` is free text for the CLI but has to be one of the
-                # bundled template names for the copy to happen, so the web layer
-                # narrows that one flag itself.
-                if param.choices:
-                    assert name == "mdp_gen" and param.name == "output", param.name
+                # No web command narrows a free-text flag into a closed choice list.
+                assert param.choices == (), param.name
                 continue
             assert set(param.choices) <= set(allowed), param.name
 
@@ -546,55 +574,166 @@ class TestFlagFidelity:
     def test_no_command_declares_noshow(self, name):
         assert "noshow" not in {param.name for param in core.COMMANDS[name].params}
 
-    @pytest.mark.parametrize("name", sorted(core.WRITE_COMMANDS))
-    def test_write_commands_expose_an_output_field(self, name):
-        assert "output" in {param.name for param in core.COMMANDS[name].params}
-
     def test_input_accepts_match_the_owner_kind(self):
         for kind, names in core.COMMANDS_FOR_INPUT.items():
             for name in names:
                 param = _param(core.COMMANDS[name], "input")
                 assert param.accepts, name
-                if name in ("dssp", "dccm_ascii"):
-                    # ascii dumps of gmx: several suffixes are legitimate
-                    continue
                 assert param.accepts == ("." + kind,), name
+
+
+# ============================================================================
+# File and column semantics: `multi_file` / `columns_scope`
+# ============================================================================
+
+#: The semantics of every command, by hand, from the CLI source:
+#:
+#: * ``multi_file`` is ``False`` for ``xvg_show`` because it loops over ``-f``
+#:   and saves one figure per file (``out.png`` plus ``out_<timestamp>.png``),
+#:   while ``/chart/{job_id}`` serves the first image only;
+#: * ``columns_scope`` is ``"shared"`` for ``xvg_ave_bar`` because it keeps
+#:   ``columns[0]`` and warns that any further list is ignored;
+#: * every other multi-file command compares the column list count to the file
+#:   count and refuses a mismatch, i.e. ``"per_file"``.
+EXPECTED_FILE_SEMANTICS = {
+    "xvg_show": (False, "none"),
+    "xvg_compare": (True, "per_file"),
+    "xvg_show_distribution": (True, "per_file"),
+    "xvg_show_scatter": (True, "per_file"),
+    "xvg_show_stack": (True, "per_file"),
+    "xvg_box_compare": (True, "per_file"),
+    "xvg_ave_bar": (True, "shared"),
+    "xvg_rama": (False, "none"),
+    "xpm_show": (False, "none"),
+}
+
+
+class TestFileAndColumnSemantics:
+    """The two command semantics argparse alone cannot express."""
+
+    def test_the_table_covers_every_command(self):
+        assert set(EXPECTED_FILE_SEMANTICS) == set(core.COMMANDS)
+
+    @pytest.mark.parametrize("name", sorted(core.COMMANDS))
+    def test_multi_file(self, name):
+        assert core.COMMANDS[name].multi_file is EXPECTED_FILE_SEMANTICS[name][0]
+
+    @pytest.mark.parametrize("name", sorted(core.COMMANDS))
+    def test_columns_scope(self, name):
+        assert core.COMMANDS[name].columns_scope == EXPECTED_FILE_SEMANTICS[name][1]
+
+    @pytest.mark.parametrize("name", sorted(core.COMMANDS))
+    def test_allows_columns(self, name):
+        expected = EXPECTED_FILE_SEMANTICS[name][1] != "none"
+        assert core.allows_columns(core.COMMANDS[name]) is expected
+
+    @pytest.mark.parametrize("name", sorted(core.COMMANDS))
+    def test_shares_columns(self, name):
+        expected = EXPECTED_FILE_SEMANTICS[name][1] == "shared"
+        assert core.shares_columns(core.COMMANDS[name]) is expected
+
+    @pytest.mark.parametrize("name", sorted(core.COMMANDS))
+    def test_columns_scope_matches_the_columns_flag(self, name):
+        """A command reads ``-c`` exactly when its scope is not ``"none"``."""
+        flags = {param.flag for param in core.COMMANDS[name].params}
+        assert ("-c" in flags) is (EXPECTED_FILE_SEMANTICS[name][1] != "none"), name
+        assert ("-c" in flags) is core.allows_columns(core.COMMANDS[name]), name
+
+    @pytest.mark.parametrize(
+        "name",
+        sorted(
+            name
+            for name, (_, scope) in EXPECTED_FILE_SEMANTICS.items()
+            if scope == "none"
+        ),
+    )
+    def test_the_columnless_commands_do_not_declare_the_flag(self, name):
+        flags = {param.flag for param in core.COMMANDS[name].params}
+        assert "-c" not in flags, name
+
+    def test_the_new_fields_default_to_the_single_file_case(self):
+        """Older construction sites stay valid: both fields carry a default."""
+        spec = core.CommandSpec(
+            name="not_a_command",
+            summary="",
+            group="xvg",
+            output_kind="figure",
+            writes_files=False,
+            params=(),
+        )
+        assert spec.multi_file is False
+        assert spec.columns_scope == "none"
+        assert core.allows_columns(spec) is False
+        assert core.shares_columns(spec) is False
 
 
 class TestSlots:
     """Fixed-slot file fields keep their order and their exact arity."""
 
-    def test_energy_compute_slots(self):
-        param = _param(core.COMMANDS["xvg_energy_compute"], "input")
-        assert param.slots == ("prolig.xvg", "pro.xvg", "lig.xvg")
-        assert param.kind == "file_multi"
+    @pytest.mark.parametrize("name", sorted(core.COMMANDS))
+    def test_no_command_declares_slots(self, name):
+        """Every remaining multi-file field is a variable length list."""
+        for param in core.COMMANDS[name].params:
+            assert param.slots == (), param.name
 
-    @pytest.mark.parametrize("name", ["xpm_diff", "xpm_merge"])
-    def test_two_slot_commands(self, name):
-        param = _param(core.COMMANDS[name], "input")
-        assert len(param.slots) == 2
-        assert param.kind == "file_multi"
+
+# ============================================================================
+# Parameter tiers
+# ============================================================================
+
+
+class TestParameterTiers:
+    """Three layers, and the hard budget on how much the form may show."""
 
     @pytest.mark.parametrize("name", sorted(core.COMMANDS))
-    def test_other_fields_are_variable_length(self, name):
+    def test_every_param_is_tiered(self, name):
+        """No option may be left untiered; the panel groups by this field."""
         for param in core.COMMANDS[name].params:
-            if param.slots:
-                assert param.kind == "file_multi", param.name
-                assert name in {"xvg_energy_compute", "xpm_diff", "xpm_merge"}
+            assert param.tier in PARAM_TIERS, (name, param.name)
 
-    def test_find_center_takes_a_single_gro(self):
-        param = _param(core.COMMANDS["find_center"], "input")
-        assert param.kind == "file"
-        assert param.accepts == (".gro",)
-        assert param.slots == ()
-        assert param.nargs is None
-        assert param.required is True
+    @pytest.mark.parametrize("name", sorted(core.COMMANDS))
+    def test_data_tier_defines_the_figure(self, name):
+        fields = {p.name for p in core.COMMANDS[name].params if p.tier == "data"}
+        assert fields == EXPECTED_DATA_FIELDS[name]
 
-    def test_ascii_commands_accept_several_suffixes(self):
-        for name in ("dssp", "dccm_ascii"):
-            param = _param(core.COMMANDS[name], "input")
-            assert ".dat" in param.accepts
-            assert param.kind == "file"
+    @pytest.mark.parametrize("name", sorted(core.COMMANDS))
+    def test_label_tier_is_the_annotation(self, name):
+        fields = {p.name for p in core.COMMANDS[name].params if p.tier == "label"}
+        assert fields == EXPECTED_LABEL_FIELDS[name]
+
+    @pytest.mark.parametrize("name", sorted(core.COMMANDS))
+    def test_flag_tiers_follow_the_rules(self, name):
+        """The tier rules by flag, independently of the per-command tables."""
+        by_flag = {param.flag: param for param in core.COMMANDS[name].params}
+        for flag in ("-c", "-m", "-cmap", "-al"):
+            if flag in by_flag:
+                assert by_flag[flag].tier == "data", (name, flag)
+        for flag in ("-t", "-x", "-y", "-l"):
+            if flag in by_flag:
+                assert by_flag[flag].tier == "label", (name, flag)
+
+    @pytest.mark.parametrize("name", sorted(core.COMMANDS))
+    def test_each_command_has_exactly_one_input_flag(self, name):
+        """`-f` is a data option rendered by the file area, never by the panel."""
+        inputs = [p for p in core.COMMANDS[name].params if p.flag == "-f"]
+        assert len(inputs) == 1
+        assert inputs[0].name == "input"
+        assert inputs[0].tier == "data"
+
+    @pytest.mark.parametrize("name", sorted(core.COMMANDS))
+    def test_visible_field_budget(self, name):
+        """Hard rule: the always-visible part of a form stays under 10 fields."""
+        visible = [
+            p.name for p in core.COMMANDS[name].params if p.tier != "advanced"
+        ]
+        assert 0 < len(visible) <= 10, (name, visible)
+
+    @pytest.mark.parametrize("name", sorted(core.COMMANDS))
+    def test_visible_fields_are_exactly_data_plus_label(self, name):
+        visible = {
+            p.name for p in core.COMMANDS[name].params if p.tier != "advanced"
+        }
+        assert visible == EXPECTED_DATA_FIELDS[name] | EXPECTED_LABEL_FIELDS[name]
 
 
 # ============================================================================
@@ -619,10 +758,6 @@ class TestValidate:
         assert len(errors) == 1
         assert errors[0].field == "input"
         assert errors[0].message
-
-    def test_ndx_add_requires_group_names_and_columns(self):
-        errors = core.validate(core.COMMANDS["ndx_add"], {})
-        assert {error.field for error in errors} == {"columns", "additional_list"}
 
     def test_int_field_rejects_text(self):
         errors = core.validate(
@@ -694,51 +829,6 @@ class TestValidate:
         )
         assert [error.field for error in errors] == ["input"]
         assert ".xpm" in errors[0].message
-
-    def test_single_file_field_rejects_a_list(self):
-        errors = core.validate(
-            core.COMMANDS["find_center"],
-            {"input": [_fixture("gro", "test.gro"), _fixture("gro", "test.gro")]},
-        )
-        assert [error.field for error in errors] == ["input"]
-
-    def test_slots_require_the_exact_count(self):
-        source = FORM_SAMPLES["xvg_energy_compute"]["input"]
-        errors = core.validate(
-            core.COMMANDS["xvg_energy_compute"], {"input": source[:2]}
-        )
-        assert [error.field for error in errors] == ["input"]
-        assert "3" in errors[0].message
-
-    def test_slots_accept_the_exact_count(self):
-        errors = core.validate(
-            core.COMMANDS["xvg_energy_compute"], FORM_SAMPLES["xvg_energy_compute"]
-        )
-        assert errors == []
-
-    @pytest.mark.parametrize("name", ["xpm_diff", "xpm_merge"])
-    def test_two_slots_require_two_files(self, name):
-        source = FORM_SAMPLES[name]["input"]
-        assert core.validate(core.COMMANDS[name], {"input": source[:1]}) != []
-        assert core.validate(core.COMMANDS[name], {"input": source * 2}) != []
-        assert core.validate(core.COMMANDS[name], {"input": source}) == []
-
-    def test_multi_text_arity(self):
-        base = FORM_SAMPLES["ndx_split"]
-        assert core.validate(core.COMMANDS["ndx_split"], {**base, "additional_list": ["1"]})
-        assert (
-            core.validate(
-                core.COMMANDS["ndx_split"],
-                {**base, "additional_list": ["1", "2", "3"]},
-            )
-            != []
-        )
-        assert (
-            core.validate(
-                core.COMMANDS["ndx_split"], {**base, "additional_list": ["1", "2"]}
-            )
-            == []
-        )
 
     def test_grouped_files_are_validated_part_by_part(self):
         """`xvg_ave_bar` writes a group as comma joined files (Parameters splits it)."""
@@ -885,57 +975,6 @@ class TestBuildArgv:
         assert _inside(csv_values[0], tmp_path)
         assert os.path.basename(csv_values[0]) == "escape.csv"
 
-    @pytest.mark.parametrize("name", sorted(core.WRITE_COMMANDS))
-    def test_write_command_has_exactly_one_output(self, name, tmp_path):
-        """INV-4: a write command carries one -o, and it cannot leave the run dir."""
-        argv = core.build_argv(core.COMMANDS[name], FORM_SAMPLES[name], tmp_path)
-        outputs = [value for flag, value in _output_tokens(argv) if flag == "-o"]
-        assert len(outputs) == 1, (name, argv)
-        value = outputs[0]
-        assert ".." not in value.replace("\\", "/").split("/")
-        if name in core._BARE_OUTPUT_COMMANDS:
-            # DIT matches this string against its own catalog, cwd isolates it
-            assert os.path.basename(value) == value
-        else:
-            assert _inside(value, tmp_path), (name, argv)
-
-    @pytest.mark.parametrize("name", sorted(core.WRITE_COMMANDS))
-    def test_default_output_name_is_injected(self, name, tmp_path):
-        """Regression: DIT's own defaults are built from the absolute input path."""
-        form = {
-            key: value for key, value in FORM_SAMPLES[name].items() if key != "output"
-        }
-        argv = core.build_argv(core.COMMANDS[name], form, tmp_path)
-        assert "-o" in argv, (name, argv)
-        value = argv[argv.index("-o") + 1]
-        expected = core._DEFAULT_OUTPUT_NAMES[name]
-        assert os.path.basename(value) == expected
-        if name in core._BARE_OUTPUT_COMMANDS:
-            assert value == expected
-        else:
-            assert _inside(value, tmp_path)
-
-    def test_xpm2csv_without_output_names_the_file_explicitly(self, tmp_path):
-        """DIT would build `dit_<absolute path>.csv`, which cannot even be opened."""
-        argv = core.build_argv(
-            core.COMMANDS["xpm2csv"],
-            {"input": [_fixture("xpm", "gibbs.xpm")]},
-            tmp_path,
-        )
-        value = argv[argv.index("-o") + 1]
-        assert value == os.path.join(
-            os.path.realpath(str(tmp_path)), "xpm2csv.csv"
-        )
-        assert "gibbs.xpm" not in value
-
-    def test_user_output_basename_is_preserved(self, tmp_path):
-        argv = core.build_argv(
-            core.COMMANDS["xpm2dat"],
-            {"input": [_fixture("xpm", "gibbs.xpm")], "output": "mine.dat"},
-            tmp_path,
-        )
-        assert os.path.basename(argv[argv.index("-o") + 1]) == "mine.dat"
-
     @pytest.mark.parametrize("name", sorted(CSV_COMMANDS))
     def test_csv_is_always_injected(self, name, tmp_path):
         form = {key: value for key, value in FORM_SAMPLES[name].items() if key != "csv"}
@@ -953,43 +992,19 @@ class TestBuildArgv:
         argv = core.build_argv(core.COMMANDS[name], FORM_SAMPLES[name], tmp_path)
         assert "-csv" not in argv
 
-    @pytest.mark.parametrize(
-        "name,field",
-        [
-            ("xvg_combine", "output"),
-            ("xpm2csv", "output"),
-            ("ndx_add", "output"),
-            ("dccm_ascii", "output"),
-        ],
-    )
-    def test_output_traversal_is_neutralised(self, name, field, tmp_path):
+    @pytest.mark.parametrize("name", sorted(CSV_COMMANDS))
+    def test_csv_traversal_is_neutralised(self, name, tmp_path):
+        """INV-4: a `..` heavy `-csv` value is rebuilt inside the run directory."""
         argv = core.build_argv(
             core.COMMANDS[name],
-            {**FORM_SAMPLES[name], field: "../../../escape.dat"},
+            {**FORM_SAMPLES[name], "csv": "..\\..\\..\\escape.csv"},
             tmp_path,
         )
-        values = [value for flag, value in _output_tokens(argv)]
-        assert values
+        values = [value for flag, value in _output_tokens(argv) if flag == "-csv"]
+        assert len(values) == 1, (name, argv)
+        assert ".." not in values[0].replace("\\", "/").split("/")
         assert _inside(values[0], tmp_path)
-        assert os.path.basename(values[0]) == "escape.dat"
-
-    def test_mdp_gen_keeps_the_template_name_bare(self, tmp_path):
-        argv = core.build_argv(core.COMMANDS["mdp_gen"], FORM_SAMPLES["mdp_gen"], tmp_path)
-        assert argv == ["mdp_gen", "-o", "nvt.mdp"]
-
-    def test_show_style_keeps_the_style_name_bare(self, tmp_path):
-        argv = core.build_argv(
-            core.COMMANDS["show_style"], FORM_SAMPLES["show_style"], tmp_path
-        )
-        assert argv == ["show_style", "-o", "DIT.mplstyle"]
-
-    def test_dssp_keeps_the_stem_bare(self, tmp_path):
-        argv = core.build_argv(
-            core.COMMANDS["dssp"],
-            {**FORM_SAMPLES["dssp"], "output": "dssp"},
-            tmp_path,
-        )
-        assert argv[argv.index("-o") + 1] == "dssp"
+        assert os.path.basename(values[0]) == "escape.csv"
 
     def test_no_interpreter_or_module_in_the_argv(self, tmp_path):
         for name, form in FORM_SAMPLES.items():
@@ -1018,7 +1033,7 @@ class TestPreview:
         assert text == "xvg_show -f '/tmp/a b/c.xvg'"
 
     def test_preview_keeps_plain_tokens(self):
-        assert core.preview(["ndx_show", "-f", "index.ndx"]) == "ndx_show -f index.ndx"
+        assert core.preview(["xvg_rama", "-f", "rama.xvg"]) == "xvg_rama -f rama.xvg"
 
     def test_preview_of_a_full_figure_argv(self, tmp_path):
         argv = core.build_argv(
@@ -1090,7 +1105,7 @@ class TestConfine:
 
 
 class TestScanWorkspace:
-    """Only the four consumable suffixes are listed."""
+    """Only the two suffixes a plotting command reads are listed."""
 
     @pytest.fixture
     def workspace(self, tmp_path):
@@ -1114,12 +1129,13 @@ class TestScanWorkspace:
         (root / ".hidden_dir" / "z.dat").write_text("ignored", encoding="utf-8")
         (root / ".hidden.txt").write_text("ignored", encoding="utf-8")
         (root / "k.bin").write_text("ignored", encoding="utf-8")
+        (root / "sub" / "deep" / "matrix.xpm").write_text("y", encoding="utf-8")
         return root
 
     def test_groups_cover_every_supported_kind(self, workspace):
         index = core.scan_workspace(workspace)
         assert isinstance(index, core.WorkspaceIndex)
-        assert set(index.groups) == set(core.SUPPORTED_INPUT_KINDS)
+        assert set(index.groups) == set(core.SUPPORTED_INPUT_KINDS) == {"xvg", "xpm"}
 
     def test_entries_are_classified_by_suffix(self, workspace):
         index = core.scan_workspace(workspace)
@@ -1127,57 +1143,31 @@ class TestScanWorkspace:
             "a.xvg",
             "g.xvg",
         }
-        assert [entry.name for entry in index.groups["xpm"]] == ["b.xpm"]
-        assert {entry.name for entry in index.groups["ndx"]} == {"c.ndx", "h.ndx"}
-        assert [entry.name for entry in index.groups["gro"]] == ["d.gro"]
+        assert {entry.name for entry in index.groups["xpm"]} == {
+            "b.xpm",
+            "matrix.xpm",
+        }
 
-    def test_pdb_and_mdp_are_not_listed(self, workspace):
+    def test_unconsumable_suffixes_are_not_listed(self, workspace):
+        """`.ndx`/`.gro`/`.pdb`/`.mdp` and ascii dumps have no web command left."""
         index = core.scan_workspace(workspace)
         listed = {entry.name for entries in index.groups.values() for entry in entries}
-        listed |= {entry.name for entry in index.others}
-        assert "e.pdb" not in listed
-        assert "f.mdp" not in listed
-        assert "k.bin" not in listed
-
-    def test_other_files_are_indexed_separately(self, workspace):
-        """The ascii dumps feed the pickers only; the groups stay untouched."""
-        index = core.scan_workspace(workspace)
-        in_groups = {
-            entry.path for entries in index.groups.values() for entry in entries
-        }
-        others = {entry.path for entry in index.others}
-        assert others == {
-            "covar.ascii",
+        for name in (
+            "c.ndx",
+            "d.gro",
+            "e.pdb",
+            "f.mdp",
             "note.dat",
             "readme.txt",
-            "sub/nested.dat",
-        }
-        assert not (others & in_groups)
-
-    def test_other_files_carry_the_other_kind(self, workspace):
-        index = core.scan_workspace(workspace)
-        assert index.others
-        for entry in index.others:
-            assert entry.kind == core.OTHER_KIND
-            assert entry.size > 0
-            assert entry.mtime_ns > 0
-            assert not os.path.isabs(entry.path)
-            assert "\\" not in entry.path
-
-    def test_other_files_are_sorted_like_the_groups(self, workspace):
-        index = core.scan_workspace(workspace)
-        assert list(index.others) == sorted(
-            index.others, key=lambda entry: (entry.path.lower(), entry.path)
-        )
-
-    def test_hidden_entries_are_skipped_for_others(self, workspace):
-        index = core.scan_workspace(workspace)
-        paths = {entry.path for entry in index.others}
-        assert ".hidden.txt" not in paths
-        assert not any(path.startswith(".hidden_dir/") for path in paths)
+            "covar.ascii",
+            "nested.dat",
+            "k.bin",
+        ):
+            assert name not in listed
+        assert index.others == ()
 
     def test_others_defaults_to_empty(self):
-        """The new field keeps old two-argument construction working."""
+        """The field keeps old two-argument construction working."""
         index = core.WorkspaceIndex(root="/tmp", groups={})
         assert index.others == ()
 
@@ -1185,7 +1175,7 @@ class TestScanWorkspace:
         index = core.scan_workspace(tmp_path / "does_not_exist")
         assert index.others == ()
 
-    def test_per_directory_cap_covers_both_buckets(self, tmp_path, monkeypatch):
+    def test_per_directory_cap_counts_indexed_files(self, tmp_path, monkeypatch):
         monkeypatch.setattr(core, "MAX_FILES_PER_DIR", 2)
         root = tmp_path / "cap"
         root.mkdir()
@@ -1194,18 +1184,23 @@ class TestScanWorkspace:
             (root / f"o{index}.dat").write_text("x", encoding="utf-8")
         scanned = core.scan_workspace(root)
         total = sum(len(entries) for entries in scanned.groups.values())
-        total += len(scanned.others)
         assert total == 2
+        assert scanned.others == ()
 
-    def test_picker_files_cover_all_five_kinds(self, workspace):
+    def test_picker_files_cover_the_two_kinds(self, workspace):
         index = core.scan_workspace(workspace)
         picked = core.picker_files(index)
         kinds = {item["kind"] for item in picked}
-        assert kinds == {"xvg", "xpm", "ndx", "gro", "other"}
+        assert kinds == {"xvg", "xpm"}
         names = {item["name"] for item in picked}
-        assert "note.dat" in names
         assert "a.xvg" in names
-        assert "sub/nested.dat" in names
+        assert "b.xpm" in names
+        assert "sub/g.xvg" in names
+        assert "sub/deep/matrix.xpm" in names
+        assert "note.dat" not in names
+        assert "c.ndx" not in names
+        assert "d.gro" not in names
+        assert "sub/nested.dat" not in names
 
     def test_picker_files_are_sorted_and_unique(self, workspace):
         index = core.scan_workspace(workspace)
@@ -1242,10 +1237,14 @@ class TestScanWorkspace:
             for entry in entries:
                 assert not os.path.isabs(entry.path)
                 assert "\\" not in entry.path
-        paths = {entry.path for entry in index.groups["xvg"]}
-        assert paths == {"a.xvg", "sub/g.xvg"}
-        ndx_paths = {entry.path for entry in index.groups["ndx"]}
-        assert ndx_paths == {"c.ndx", "sub/deep/h.ndx"}
+        assert {entry.path for entry in index.groups["xvg"]} == {
+            "a.xvg",
+            "sub/g.xvg",
+        }
+        assert {entry.path for entry in index.groups["xpm"]} == {
+            "b.xpm",
+            "sub/deep/matrix.xpm",
+        }
 
     def test_entries_carry_size_and_mtime(self, workspace):
         index = core.scan_workspace(workspace)
@@ -1276,115 +1275,75 @@ class TestScanWorkspace:
         index = core.scan_workspace(FIXTURES)
         assert index.groups["xvg"]
         assert index.groups["xpm"]
-        assert index.groups["ndx"]
-        assert index.groups["gro"]
-        # the two ascii dumps of dssp / dccm_ascii live here, not in the groups
-        assert {entry.name for entry in index.others} == {
-            "2023dssp.dat",
-            "covapic.dat",
-        }
+        assert set(index.groups) == {"xvg", "xpm"}
+        assert index.others == ()
         names = {item["name"] for item in core.picker_files(index)}
-        assert "dssp/2023dssp.dat" in names
-        assert "dccm/covapic.dat" in names
         assert "xvg/gyrate.xvg" in names
+        assert "xpm/gibbs.xpm" in names
+        # the fixtures of the removed commands are not offered any more
+        assert "dssp/2023dssp.dat" not in names
+        assert not any(name.endswith(".ndx") for name in names)
 
 
 # ============================================================================
-# file_metadata()
+# The parsing helpers are gone
 # ============================================================================
 
 
-class TestFileMetadata:
-    """Metadata comes from DIT's own parsers, and failures are values, not raises."""
+class TestParsingHelpersAreGone:
+    """The interface never parses a file, so the parsing helpers are gone.
 
-    def test_xvg_metadata(self):
-        info = core.file_metadata(_fixture("xvg", "gyrate.xvg"))
-        assert info["ok"] is True
-        assert info["kind"] == "xvg"
-        assert info["name"] == "gyrate.xvg"
-        assert info["size"] > 0
-        assert info["mtime_ns"] > 0
-        assert info["summary"]
-        assert _detail(info, "rows") > 100
-        assert len(_detail(info, "columns")) == _detail(info, "column_num")
-        assert _detail(info, "columns")[0]
+    These assertions are the tombstone: a well meaning patch that brings a
+    parser, a prefill or a recent workspace store back into ``core`` has to
+    delete them first, which is exactly the moment to ask why.
+    """
 
-    def test_xpm_metadata(self):
-        info = core.file_metadata(_fixture("xpm", "gibbs.xpm"))
-        assert info["ok"] is True
-        assert info["kind"] == "xpm"
-        assert _detail(info, "type") == "Continuous"
-        assert _detail(info, "width") == _detail(info, "height") > 0
-        low, high = _detail(info, "value_range")
-        assert low <= high
-        assert _detail(info, "legend")
+    REMOVED = (
+        "file_metadata",
+        "columns_for",
+        "prefill_labels",
+        "recent_workspaces",
+        "remember_workspace",
+        "_parse_metadata",
+        "_metadata_failure",
+        "_dit_silence",
+        "_ListHandler",
+        "_extract_error",
+        "_cache_dir",
+        "_recent_file",
+        "RECENT_WORKSPACES_LIMIT",
+        "CACHE_DIR_ENV",
+        "_ANSI_RE",
+    )
 
-    def test_ndx_metadata(self):
-        info = core.file_metadata(_fixture("ndx", "hbond.ndx"))
-        assert info["ok"] is True
-        assert info["kind"] == "ndx"
-        group_num = _detail(info, "group_num")
-        assert group_num == len(_detail(info, "groups"))
-        assert group_num == len(_detail(info, "atom_counts"))
-        assert group_num > 0
-        assert all(count > 0 for count in _detail(info, "atom_counts"))
+    @pytest.mark.parametrize("name", REMOVED)
+    def test_the_symbol_is_not_defined(self, name):
+        assert hasattr(core, name) is False, name
 
-    def test_gro_metadata(self):
-        info = core.file_metadata(_fixture("gro", "test.gro"))
-        assert info["ok"] is True
-        assert info["kind"] == "gro"
-        assert _detail(info, "atom_number") > 0
-        assert _detail(info, "frame_num") >= 1
+    def test_no_param_carries_a_meta_key(self):
+        """Nothing is prefilled, so a parameter has no header key to prefill from."""
+        fields = {field.name for field in dataclasses.fields(core.ParamSpec)}
+        assert "meta_key" not in fields
 
-    def test_missing_file_returns_an_error(self, tmp_path):
-        info = core.file_metadata(tmp_path / "nope.xvg")
-        assert info["ok"] is False
-        assert info["error"]
-        assert info["name"] == "nope.xvg"
+    def test_core_names_no_cache_or_home_directory(self):
+        """Every write the web layer makes is inside the runs root."""
+        source = _read(CORE_PATH)
+        for needle in (
+            ".cache",
+            "Path.home",
+            "expanduser",
+            "file_metadata",
+            "prefill_labels",
+            "recent_workspaces",
+        ):
+            assert needle not in source, needle
 
-    def test_unsupported_suffix_returns_an_error(self):
-        info = core.file_metadata(_fixture("gro", "test.pdb"))
-        assert info["ok"] is False
-        assert "不支持" in info["error"]
+    def test_every_param_keeps_its_tier(self):
+        """``tier`` survives the deletion: the panel still groups the fields."""
+        for name, spec in core.COMMANDS.items():
+            for param in spec.params:
+                assert param.tier in PARAM_TIERS, (name, param.name)
 
-    def test_directory_returns_an_error(self, tmp_path):
-        info = core.file_metadata(tmp_path / "folder.xvg")
-        assert info["ok"] is False
-        assert info["error"]
-
-    def test_parse_error_does_not_escape_system_exit(self, tmp_path):
-        """DIT's parsers call sys.exit() on bad input; that must become a value."""
-        broken = tmp_path / "broken.xvg"
-        broken.write_text(
-            '@title "broken"\n@ xaxis label "t"\n0 1\n0 1 2\n', encoding="utf-8"
-        )
-        info = core.file_metadata(broken)
-        assert info["ok"] is False
-        assert info["error"]
-        # the captured message is DIT's own text, not the generic fallback
-        assert "columns" in info["error"].lower()
-
-    def test_empty_file_returns_an_error(self, tmp_path):
-        empty = tmp_path / "empty.xvg"
-        empty.write_text("", encoding="utf-8")
-        info = core.file_metadata(empty)
-        assert info["ok"] is False
-        assert info["error"]
-
-    def test_garbage_xpm_returns_an_error(self, tmp_path):
-        garbage = tmp_path / "garbage.xpm"
-        garbage.write_text("this is not an xpm\n", encoding="utf-8")
-        info = core.file_metadata(garbage)
-        assert info["ok"] is False
-        assert info["error"]
-
-    def test_metadata_never_writes_into_the_source_directory(self):
-        """INV-5/INV-6: reading metadata must not touch the file it reads."""
-        path = _fixture("xvg", "rmsd.xvg")
-        before = os.stat(path)
-        core.file_metadata(path)
-        after = os.stat(path)
-        assert (before.st_size, before.st_mtime_ns) == (after.st_size, after.st_mtime_ns)
 
 
 # ============================================================================
@@ -1453,70 +1412,3 @@ class TestScanArtifacts:
     def test_missing_run_dir_yields_nothing(self, tmp_path):
         assert core.scan_artifacts(tmp_path / "missing") == []
 
-
-# ============================================================================
-# recent_workspaces() / remember_workspace()
-# ============================================================================
-
-
-class TestRecentWorkspaces:
-    """The recent workspace store stays small and survives a corrupt file."""
-
-    @pytest.fixture(autouse=True)
-    def cache_dir(self, tmp_path, monkeypatch):
-        target = tmp_path / "cache"
-        monkeypatch.setenv(core.CACHE_DIR_ENV, str(target))
-        return target
-
-    def test_empty_when_missing(self):
-        assert core.recent_workspaces() == []
-
-    def test_remember_puts_the_latest_first(self, tmp_path):
-        first = tmp_path / "a"
-        second = tmp_path / "b"
-        core.remember_workspace(first)
-        core.remember_workspace(second)
-        stored = core.recent_workspaces()
-        assert stored[0] == os.path.realpath(str(second))
-        assert stored[1] == os.path.realpath(str(first))
-
-    def test_remember_deduplicates(self, tmp_path):
-        root = tmp_path / "a"
-        core.remember_workspace(root)
-        core.remember_workspace(root)
-        assert core.recent_workspaces() == [os.path.realpath(str(root))]
-
-    def test_remember_is_capped(self, tmp_path):
-        for index in range(core.RECENT_WORKSPACES_LIMIT + 5):
-            core.remember_workspace(tmp_path / f"ws{index}")
-        stored = core.recent_workspaces()
-        assert len(stored) == core.RECENT_WORKSPACES_LIMIT
-        assert stored[0] == os.path.realpath(
-            str(tmp_path / f"ws{core.RECENT_WORKSPACES_LIMIT + 4}")
-        )
-
-    def test_corrupt_store_is_read_as_empty(self, cache_dir):
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        (cache_dir / "web_recent.json").write_text("{not json", encoding="utf-8")
-        assert core.recent_workspaces() == []
-
-    def test_corrupt_store_is_rebuilt_on_the_next_remember(self, cache_dir, tmp_path):
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        (cache_dir / "web_recent.json").write_text("{not json", encoding="utf-8")
-        root = tmp_path / "ws"
-        core.remember_workspace(root)
-        assert core.recent_workspaces() == [os.path.realpath(str(root))]
-
-    def test_non_list_payload_is_read_as_empty(self, cache_dir):
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        (cache_dir / "web_recent.json").write_text(
-            json.dumps({"root": "/x"}), encoding="utf-8"
-        )
-        assert core.recent_workspaces() == []
-
-    def test_store_keeps_only_strings(self, cache_dir):
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        (cache_dir / "web_recent.json").write_text(
-            json.dumps(["/a", 3, None, "  ", "/b"]), encoding="utf-8"
-        )
-        assert core.recent_workspaces() == ["/a", "/b"]
