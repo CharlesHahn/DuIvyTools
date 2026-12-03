@@ -11,9 +11,9 @@ the right column the parameters of the selected command.
 
 Every parameter declares a *tier*: ``data`` options define what the figure is,
 ``label`` options only annotate it, and ``advanced`` options are micro tuning the
-form keeps collapsed. Nothing here reads a file to fill a form: the web layer
-never parses an input, so the command line is the only thing that knows what a
-file contains.
+form keeps collapsed. Nothing here reads a file: ``inspect.py`` reads only the
+header of an input to pre-fill the form, and the command line stays the only
+thing that parses one.
 
 Only commands that end in a matplotlib figure are exposed here. The rest of the
 CLI — the commands that merely print numbers or write a converted file — is
@@ -147,8 +147,10 @@ class ParamSpec:
     web command needs one any more (the plotting commands take a variable list),
     so the field is always empty; ``validate`` still enforces it when set.
 
-    ``default`` is only a form hint; ``None`` leaves the value to the CLI
-    defaults so that the generated argv stays free of redundant options.
+    ``default`` mirrors the ``default=`` of the matching argparse option in
+    ``utils.Parameters`` and only pre-fills the form; ``None`` means the CLI
+    declares no default. ``build_argv`` still skips empty values, so a default is
+    never passed to the CLI unless the form really carries it.
 
     ``tier`` says which layer of the form the option belongs to. ``"data"``
     options define what the figure *is* (the selected columns, the mode, the
@@ -308,7 +310,8 @@ _FLAG_SPECS: tuple[ParamSpec, ...] = (
           "specify the index for beginning (include)"),
     _flag("end", "-e", "--end", "int",
           "specify the index for ending (not include)"),
-    _flag("dt", "-dt", "--dt", "int", "specify the index step, default to 1"),
+    _flag("dt", "-dt", "--dt", "int", "specify the index step, default to 1",
+          default=1),
     _flag("xlabel", "-x", "--xlabel", "text",
           "specify the xlabel of figure or data", tier="label"),
     _flag("ylabel", "-y", "--ylabel", "text",
@@ -336,17 +339,17 @@ _FLAG_SPECS: tuple[ParamSpec, ...] = (
     _flag("z_precision", "--z_precision", "--z_precision", "int",
           "specify the precision of Z values for visualization"),
     _flag("xshrink", "-xs", "--xshrink", "float",
-          "modify X values by multipling xshrink, default to 1.0"),
+          "modify X values by multipling xshrink, default to 1.0", default=1.0),
     _flag("yshrink", "-ys", "--yshrink", "float",
-          "modify Y values by multipling yshrink, default to 1.0"),
+          "modify Y values by multipling yshrink, default to 1.0", default=1.0),
     _flag("zshrink", "-zs", "--zshrink", "float",
-          "modify Z values by multipling zshrink, default to 1.0"),
+          "modify Z values by multipling zshrink, default to 1.0", default=1.0),
     _flag("xplus", "-xp", "--xplus", "float",
-          "modify X values by plusing xplus, default to 0.0"),
+          "modify X values by plusing xplus, default to 0.0", default=0.0),
     _flag("yplus", "-yp", "--yplus", "float",
-          "modify Y values by plusing yplus, default to 0.0"),
+          "modify Y values by plusing yplus, default to 0.0", default=0.0),
     _flag("zplus", "-zp", "--zplus", "float",
-          "modify Z values by plusing zplus, default to 0.0"),
+          "modify Z values by plusing zplus, default to 0.0", default=0.0),
     _flag("x_numticks", "--x_numticks", "--x_numticks", "int",
           "specify the xtick number for visualization"),
     _flag("y_numticks", "--y_numticks", "--y_numticks", "int",
@@ -357,17 +360,19 @@ _FLAG_SPECS: tuple[ParamSpec, ...] = (
           "whether to show moving averages of data, default is no; if -smv is"
           " set, the original data will be shown as background; 'CI' for showing"
           " the moving averages with confidence interval",
-          choices=("origin", "CI"), nargs="?"),
+          choices=("origin", "CI"), nargs="?", default=""),
     _flag("windowsize", "-ws", "--windowsize", "int",
-          "window size for moving average calculation, default to 50"),
+          "window size for moving average calculation, default to 50", default=50),
     _flag("confidence", "-cf", "--confidence", "float",
-          "confidence for confidence interval calculation, default to 0.95"),
+          "confidence for confidence interval calculation, default to 0.95",
+          default=0.95),
     _flag("alpha", "--alpha", "--alpha", "float", "the alpha of figure items"),
     _flag("csv", "-csv", "--csv", "text", "store data into csv file"),
     _flag("engine", "-eg", "--engine", "choice",
           "specify the engine for plotting: 'matplotlib', 'plotext', 'plotly',"
           " 'gnuplot'",
-          choices=("matplotlib", "plotext", "plotly", "gnuplot")),
+          choices=("matplotlib", "plotext", "plotly", "gnuplot"),
+          default="matplotlib"),
     _flag("colormap", "-cmap", "--colormap", "text",
           "specify the colormap applied for figures, available for 'matplotlib'"
           " and 'plotly' engine", tier="data"),
@@ -383,7 +388,7 @@ _FLAG_SPECS: tuple[ParamSpec, ...] = (
           choices=("inside", "outside")),
     _flag("legend_ncol", "--legend_ncol", "--legend_ncol", "int",
           "the number of columns of legend, default to 1, available for"
-          " 'matplotlib'"),
+          " 'matplotlib'", default=1),
     _flag("mode", "-m", "--mode", "choice",
           "additional parameter: 'withoutScatter' will NOT show scatter plot for"
           " 'xvg_box_compare'; 'imshow', 'pcolormesh', '3d', 'contour' were used"
@@ -397,7 +402,7 @@ _FLAG_SPECS: tuple[ParamSpec, ...] = (
     _flag("interpolation", "-ip", "--interpolation", "text",
           "specify the interpolation method, default to None"),
     _flag("interpolation_fold", "-ipf", "--interpolation_fold", "int",
-          "specify the interpolation fold, default to 10"),
+          "specify the interpolation fold, default to 10", default=10),
 )
 
 _FLAGS: dict[str, ParamSpec] = {spec.name: spec for spec in _FLAG_SPECS}
@@ -987,14 +992,14 @@ def resolve_input(raw: str, accepts: tuple[str, ...]) -> str:
     """
     text = os.path.expanduser(str(raw).strip())
     if not text:
-        raise ValueError("路径不能为空")
+        raise ValueError("path is empty")
     candidate = Path(text)
     if not candidate.is_absolute():
         candidate = Path(os.getcwd()) / candidate
     if accepts and candidate.suffix.lower() not in _lowered(accepts):
-        raise ValueError("文件类型必须是：" + " ".join(accepts))
+        raise ValueError("file type must be: " + " ".join(accepts))
     if not candidate.is_file():
-        raise ValueError(f"文件不存在：{candidate}")
+        raise ValueError(f"file not found: {candidate}")
     return os.path.realpath(candidate)
 
 
@@ -1060,7 +1065,7 @@ def _validate_param(param: ParamSpec, value: object) -> FieldError | None:
     """Validate a single field; return at most one error so the UI stays readable."""
     if _is_empty(value):
         if param.required:
-            return FieldError(param.name, "必填项")
+            return FieldError(param.name, "required")
         return None
     if param.kind == "flag":
         return None
@@ -1068,18 +1073,18 @@ def _validate_param(param: ParamSpec, value: object) -> FieldError | None:
         try:
             _coerce_int(value)
         except (TypeError, ValueError):
-            return FieldError(param.name, "必须是整数")
+            return FieldError(param.name, "must be an integer")
         return None
     if param.kind == "float":
         try:
             _coerce_float(value)
         except (TypeError, ValueError):
-            return FieldError(param.name, "必须是数字")
+            return FieldError(param.name, "must be a number")
         return None
     if param.kind == "choice":
         if str(value) not in param.choices:
             return FieldError(
-                param.name, "可选值：" + " / ".join(param.choices)
+                param.name, "choose one of: " + " / ".join(param.choices)
             )
         return None
     if param.kind in ("file", "file_multi"):
@@ -1087,7 +1092,9 @@ def _validate_param(param: ParamSpec, value: object) -> FieldError | None:
     if param.kind == "multi_text":
         items = _as_sequence(value)
         if isinstance(param.nargs, int) and len(items) != param.nargs:
-            return FieldError(param.name, f"必须提供 {param.nargs} 个值")
+            return FieldError(
+                param.name, f"exactly {param.nargs} values are required"
+            )
         return None
     return None
 
@@ -1096,21 +1103,22 @@ def _validate_files(param: ParamSpec, value: object) -> FieldError | None:
     """Validate a file (or fixed-slot file list) field."""
     tokens = _as_sequence(value)
     if param.kind == "file" and len(tokens) != 1:
-        return FieldError(param.name, "只接受一个文件")
+        return FieldError(param.name, "only one file is accepted")
     if param.slots and len(tokens) != len(param.slots):
         return FieldError(
             param.name,
-            f"必须按顺序提供 {len(param.slots)} 个文件：" + "、".join(param.slots),
+            f"{len(param.slots)} files are required, in this order: "
+            + ", ".join(param.slots),
         )
     for token in tokens:
         for candidate in _split_file_token(token):
             suffix = os.path.splitext(candidate)[1].lower()
             if param.accepts and suffix not in param.accepts:
                 return FieldError(
-                    param.name, "文件类型必须是：" + " ".join(param.accepts)
+                    param.name, "file type must be: " + " ".join(param.accepts)
                 )
             if not os.path.isfile(candidate):
-                return FieldError(param.name, f"文件不存在：{candidate}")
+                return FieldError(param.name, f"file not found: {candidate}")
     return None
 
 
@@ -1278,15 +1286,15 @@ def confine(
     root_path = Path(os.path.realpath(str(root)))
     text = str(raw).strip()
     if not text:
-        raise OutOfRoot("路径不能为空")
+        raise OutOfRoot("path is empty")
     if _has_parent_reference(text):
-        raise OutOfRoot(f"路径不得包含 '..'：{text}")
+        raise OutOfRoot(f"path must not contain '..': {text}")
     candidate = Path(text)
     if not candidate.is_absolute():
         candidate = root_path / candidate
     resolved = Path(os.path.realpath(candidate))
     if not _is_within(resolved, root_path):
-        raise OutOfRoot(f"路径不在工作区内：{text}")
+        raise OutOfRoot(f"path is outside the allowed root: {text}")
     return resolved
 
 

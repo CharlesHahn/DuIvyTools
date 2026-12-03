@@ -1,16 +1,17 @@
-{# 服务端目录浏览弹窗：仅 browse_mode=server 时由 app.js 打开；
-   列表里的文件可多选，「使用选中」把选中的绝对路径一次性回填到路径行。 #}
+{# Server side directory browser: opened by app.js only when browse_mode=server.
+   Files can be multi selected; "Use selected" fills their absolute paths into the
+   path rows in one go. #}
 <div class="filepick-modal" id="filepickModal" data-mode="{{ browse_mode }}" data-start="{{ browse_start or '' }}" hidden>
   <div class="filepick-panel" role="dialog" aria-modal="true" aria-labelledby="filepickTitle">
     <div class="filepick-head">
-      <h2 class="filepick-title" id="filepickTitle">选择 .{{ input_kind }} 文件</h2>
-      <button class="btn btn-sm filepick-close" type="button" id="filepickClose" aria-label="关闭">✕</button>
+      <h2 class="filepick-title" id="filepickTitle">Choose .{{ input_kind }} files</h2>
+      <button class="btn btn-sm filepick-close" type="button" id="filepickClose" aria-label="Close">✕</button>
     </div>
     <div class="filepick-body">
       <div class="filepick-path-row">
-        <button class="btn btn-sm filepick-up" type="button" id="filepickUp">↑ 上级</button>
-        <input type="text" class="filepick-path-input" id="filepickPath" placeholder="目录绝对路径" autocomplete="off" spellcheck="false">
-        <button class="btn btn-sm filepick-go" type="button" id="filepickGo">前往</button>
+        <button class="btn btn-sm filepick-up" type="button" id="filepickUp">↑ Up</button>
+        <input type="text" class="filepick-path-input" id="filepickPath" placeholder="Absolute directory path" autocomplete="off" spellcheck="false">
+        <button class="btn btn-sm filepick-go" type="button" id="filepickGo">Go</button>
       </div>
       <p class="filepick-current" id="filepickCurrent"></p>
       <div class="filepick-list" id="filepickList"></div>
@@ -18,8 +19,8 @@
       <p class="filepick-error" id="filepickError" hidden></p>
     </div>
     <div class="filepick-foot">
-      <button class="btn btn-sm btn-primary" type="button" id="filepickUse" disabled>使用选中</button>
-      <button class="btn btn-sm" type="button" id="filepickCancel">取消</button>
+      <button class="btn btn-sm btn-primary" type="button" id="filepickUse" disabled>Use selected</button>
+      <button class="btn btn-sm" type="button" id="filepickCancel">Cancel</button>
     </div>
   </div>
 </div>

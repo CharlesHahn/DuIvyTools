@@ -3,8 +3,8 @@
 {% block main %}
 <div class="error-box">
   <p class="error-code">{{ code | default(500) }}</p>
-  <h1>{{ message | default(detail | default("请求无法完成")) }}</h1>
-  <p>可以返回首页重新挂载工作区，或检查地址后重试。</p>
-  <a class="btn btn-primary" href="/">返回首页</a>
+  <h1>{{ message | default(detail | default("The request could not be completed")) }}</h1>
+  <p>Go back to the workbench, or check the address and try again.</p>
+  <a class="btn btn-primary" href="/">Back to the workbench</a>
 </div>
 {% endblock %}

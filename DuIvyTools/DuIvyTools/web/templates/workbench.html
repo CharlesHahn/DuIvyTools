@@ -2,16 +2,31 @@
 {% block title %}{{ spec.name }} · DuIvyTools{% endblock %}
 {% block main_class %}workbench{% endblock %}
 
-{% macro widget(param, value, placeholder, single_row) -%}
+{% macro widget(param, value, placeholder) -%}
 <div class="field" data-param="{{ param.name }}">
   <div class="field-label">
     <span class="field-flag">{{ param.flag }}</span>
     <span class="field-name">{{ param.name }}</span>
     {% if param.required %}<span class="req">*</span>{% endif %}
   </div>
-  {% if param.kind == "choice" -%}
+  {% if param.kind == "choice" and param.choices and param.choices|length <= 4 -%}
+  <div class="choice-group" role="radiogroup" aria-label="{{ param.name }}">
+    {% if not param.required and (value == "" or value is none) %}
+    <label class="choice" for="f_{{ param.name }}_default">
+      <input type="radio" id="f_{{ param.name }}_default" name="{{ param.name }}" value="" data-kind="choice" checked>
+      <span>Default</span>
+    </label>
+    {% endif %}
+    {% for choice in param.choices %}
+    <label class="choice" for="f_{{ param.name }}_{{ loop.index0 }}">
+      <input type="radio" id="f_{{ param.name }}_{{ loop.index0 }}" name="{{ param.name }}" value="{{ choice }}" data-kind="choice"{% if value == choice %} checked{% endif %}>
+      <span>{{ choice }}</span>
+    </label>
+    {% endfor %}
+  </div>
+  {% elif param.kind == "choice" -%}
   <select id="f_{{ param.name }}" name="{{ param.name }}" data-kind="choice"{% if param.required %} required{% endif %}>
-    <option value="">（默认）</option>
+    <option value="">Default</option>
     {% for choice in param.choices %}
     <option value="{{ choice }}"{% if value == choice %} selected{% endif %}>{{ choice }}</option>
     {% endfor %}
@@ -19,40 +34,43 @@
   {% elif param.kind == "int" or param.kind == "float" -%}
   <input type="number" id="f_{{ param.name }}" name="{{ param.name }}" value="{{ value if value is not none else '' }}" step="{{ 'any' if param.kind == 'float' else '1' }}" data-kind="{{ param.kind }}"{% if param.required %} required{% endif %}>
   {% elif param.kind == "flag" -%}
-  <label class="switch"><input type="checkbox" id="f_{{ param.name }}" name="{{ param.name }}" value="1" data-kind="flag"{% if value %} checked{% endif %}><span>启用</span></label>
+  <label class="switch"><input type="checkbox" id="f_{{ param.name }}" name="{{ param.name }}" value="1" data-kind="flag"{% if value %} checked{% endif %}><span>On</span></label>
   {% elif param.kind == "multi_text" -%}
   {% set items = value if (value is sequence and not (value is string)) else [] %}
   {% set rows = items if items else [""] %}
   <div class="rows" id="rows_{{ param.name }}">
-    {% for item in (rows[:1] if single_row else rows) %}
+    {% for item in rows %}
     <div class="row">
       <input type="text" id="f_{{ param.name }}_{{ loop.index0 }}" name="{{ param.name }}" value="{{ item }}" data-multi="1" data-kind="multi_text"{% if placeholder %} placeholder="{{ placeholder }}"{% endif %} autocomplete="off" spellcheck="false">
-      <button type="button" class="btn btn-ghost btn-sm row-del" aria-label="删除该行">✕</button>
+      <button type="button" class="btn btn-ghost btn-sm row-del" aria-label="Remove row">✕</button>
     </div>
     {% endfor %}
   </div>
-  {% if not single_row %}
-  <button type="button" class="btn btn-sm row-add" data-rows="rows_{{ param.name }}">+ 添加</button>
-  {% endif %}
+  <button type="button" class="btn btn-sm row-add" data-rows="rows_{{ param.name }}">Add row</button>
   {% else -%}
   <input type="text" id="f_{{ param.name }}" name="{{ param.name }}" value="{{ value if value is not none else '' }}" data-kind="text"{% if placeholder %} placeholder="{{ placeholder }}"{% endif %} autocomplete="off" spellcheck="false"{% if param.required %} required{% endif %}>
   {% endif %}
   <p class="help" title="{{ param.help }}">{{ param.help }}</p>
-  {% if param.name == "columns" %}<p class="help">{{ columns_hint }}</p>{% endif %}
   <p class="field-error" data-error-for="{{ param.name }}" hidden></p>
 </div>
 {%- endmacro %}
 
 {% block main %}
+{% set colns = namespace(has_columns=false) %}
+{% for p in spec.params %}
+{% if p.name == "columns" %}{% set colns.has_columns = true %}{% endif %}
+{% endfor %}
+
 <aside class="column column-commands">
-  <p class="col-head">功能</p>
+  <p class="col-head">Commands</p>
   <nav class="cmd-list">
     {% for item in commands %}
     <a class="cmd-item{% if item.active %} active{% endif %}"
        href="/?command={{ item.name }}"
-       data-command="{{ item.name }}"{% if item.active %} aria-current="page"{% endif %}>
+       data-command="{{ item.name }}"
+       data-summary="{{ item.summary }}"
+       data-example="{{ item.example }}"{% if item.active %} aria-current="page"{% endif %}>
       <span class="cmd-name">{{ item.name }}</span>
-      <span class="cmd-label">{{ item.label }}</span>
     </a>
     {% endfor %}
   </nav>
@@ -62,25 +80,32 @@
          data-command="{{ spec.name }}">
   {% if error %}<div class="banner">{{ error }}</div>{% endif %}
 
-  <div class="path-panel" id="pathPanel" data-kind="{{ input_kind }}">
-    <div class="path-head"><h2>文件</h2><span class="muted mono">{{ input_kind }}</span></div>
+  <div class="dropzone is-empty" id="dropzone" data-kind="{{ input_kind }}">
+    <div class="dropzone-head">
+      <span class="dropzone-title">Files</span>
+      <span class="dropzone-hint">Drop .{{ input_kind }} files here, or</span>
+      <button type="button" class="btn btn-sm" id="browseAll">Browse…</button>
+      <button type="button" class="btn btn-sm btn-ghost path-add" id="pathAdd">Add row</button>
+    </div>
     <div class="path-rows" id="pathRows">
       <div class="path-row">
-        <input type="text" class="path-input" name="file" placeholder="绝对路径，或点「浏览…」" autocomplete="off" spellcheck="false">
-        <button type="button" class="btn btn-sm path-browse">浏览…</button>
-        <button type="button" class="btn btn-ghost btn-sm path-del" aria-label="删除该行">✕</button>
+        <input type="text" class="path-input" name="file" placeholder="Absolute path, or use Browse…" autocomplete="off" spellcheck="false">
+        <button type="button" class="btn btn-sm path-browse">Browse…</button>
+        <button type="button" class="btn btn-ghost btn-sm path-del" aria-label="Remove row">✕</button>
       </div>
     </div>
-    <button type="button" class="btn btn-sm path-add" id="pathAdd">+ 添加</button>
-    <div class="dropzone" id="dropzone">把 .{{ input_kind }} 文件拖到这里</div>
+    <button type="button" class="dropzone-empty" id="dropzoneEmpty">
+      <span class="dropzone-empty-title">Drop .{{ input_kind }} files here</span>
+      <span class="dropzone-empty-hint">or click Browse… to choose files</span>
+    </button>
     <p class="field-error" id="pathError" hidden></p>
   </div>
 
   <div class="chart-card" id="chartCard">
-    <p class="chart-empty" id="chartEmpty">选好文件与参数后，点右下角「绘制」</p>
-    <img class="chart-img" id="chartImg" alt="{{ spec.name }} 图表" hidden>
+    <p class="chart-empty" id="chartEmpty">Choose files, then press Draw.</p>
+    <img class="chart-img" id="chartImg" alt="{{ spec.name }} figure" hidden>
     <div class="chart-overlay" id="chartOverlay" hidden>
-      <span class="spinner"></span><span>绘制中…</span>
+      <span class="spinner"></span><span>Drawing…</span>
     </div>
   </div>
   <div class="chart-error" id="chartError" hidden></div>
@@ -93,31 +118,51 @@
 
 <aside class="column column-params" id="params" data-command="{{ spec.name }}">
   <div class="params-head">
-    <h2>参数</h2>
+    <h2>Parameters</h2>
     <span class="tag mono">{{ spec.name }}</span>
   </div>
   <div class="params-body">
+    <section class="columns-panel" id="columnsPanel" data-supported="{{ '1' if colns.has_columns else '0' }}" data-shared="{{ '1' if columns_shared else '0' }}"{% if not colns.has_columns %} hidden{% endif %}>
+      <div class="columns-head">
+        <h3 class="columns-title">Columns</h3>
+        <span class="tag mono" title="{{ columns_hint }}">-c</span>
+      </div>
+      <p class="columns-hint" id="columnsHint">Choose files to pick columns</p>
+      <div class="columns-body" id="columnsBody"></div>
+      <p class="field-error" id="columnsError" data-error-for="columns" hidden></p>
+    </section>
+
     {% for param in visible_params %}
-    {{ widget(param, values.get(param.name), placeholders.get(param.name, ""), param.name == "columns" and columns_shared) }}
+    {% if param.name != "columns" %}
+    {{ widget(param, values.get(param.name), placeholders.get(param.name, "")) }}
+    {% endif %}
     {% endfor %}
 
     {% if advanced_params %}
     <details class="advanced">
-      <summary>高级参数</summary>
+      <summary>Advanced</summary>
       {% for param in advanced_params %}
-      {{ widget(param, values.get(param.name), placeholders.get(param.name, ""), param.name == "columns" and columns_shared) }}
+      {% if param.name != "columns" %}
+      {{ widget(param, values.get(param.name), placeholders.get(param.name, "")) }}
+      {% endif %}
       {% endfor %}
     </details>
     {% endif %}
 
     {% if not visible_params and not advanced_params %}
-    <p class="muted">该命令没有可调参数</p>
+    <p class="muted">No options for this command.</p>
     {% endif %}
   </div>
   <div class="params-foot">
-    <button class="btn btn-primary" type="submit" id="renderBtn" data-label="绘制">绘制</button>
+    <button class="btn btn-primary" type="submit" id="renderBtn" data-label="Draw">Draw</button>
   </div>
 </aside>
+
+<div class="cmd-tip" id="cmdTip" role="tooltip" hidden>
+  <p class="cmd-tip-summary" id="cmdTipSummary"></p>
+  <p class="cmd-tip-example" id="cmdTipExample"></p>
+  <p class="cmd-tip-hint" id="cmdTipHint"></p>
+</div>
 
 {% include "_filepick.html" %}
 {% endblock %}

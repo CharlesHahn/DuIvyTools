@@ -73,7 +73,7 @@ def list_directory(
         dirs = _subdirs(directory)
         files = _files(directory, suffix)
     except OSError:
-        raise ValueError(f"无权限读取：{path or directory}") from None
+        raise ValueError(f"cannot read directory: {path or directory}") from None
     kept_dirs = dirs[: max(cap, 0)]
     kept_files = files[: max(cap - len(kept_dirs), 0)]
     return {
@@ -100,9 +100,9 @@ def _require_directory(directory: Path, raw: str) -> None:
     """Refuse a path that is missing or is not a directory (a 400 in the route)."""
     label = raw or str(directory)
     if not directory.exists():
-        raise ValueError(f"路径不存在：{label}")
+        raise ValueError(f"path not found: {label}")
     if not directory.is_dir():
-        raise ValueError(f"不是目录：{label}")
+        raise ValueError(f"not a directory: {label}")
 
 
 def _parent(directory: Path) -> Optional[str]:

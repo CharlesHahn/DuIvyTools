@@ -4,15 +4,16 @@ Test cases for web/app.py, the transport layer of the DIT web interface.
 The interface is a three column workbench, so the tests here pin down the
 contract of that shape:
 
-* the left column lists the nine plotting commands flat, each with its label;
-* the middle column is a list of absolute paths the user browsed, dropped or
-  typed; the page starts with exactly one empty row and keeps no server side
+* the left column lists the nine plotting commands flat; each entry carries its
+  summary and example for the hover tip instead of a caption under the name;
+* the middle column is one dropzone of absolute paths the user browsed, dropped
+  or typed; it starts empty (the big hint, no path row) and keeps no server side
   file state -- the web layer never parses an input file;
 * the right column renders the visible tiers only, keeps the advanced ones
-  collapsed, prefills nothing, and renders ``-c`` as ordinary text rows (one row
-  per file, a single row for ``xvg_ave_bar``);
-* drawing is explicit: the page carries one 绘制 button, and no GET ever starts a
-  job -- ``POST /api/render`` resolves the absolute paths, validates through
+  collapsed, starts on the argparse defaults, and picks ``-c`` in a dedicated
+  panel of one checkbox group per file (one shared group for ``xvg_ave_bar``);
+* drawing is explicit: the page carries one Draw button, and no GET ever starts
+  a job -- ``POST /api/render`` resolves the absolute paths, validates through
   ``core`` and starts one job with ``replace=True``; ``GET /chart/{id}`` serves
   that job's first image with ``no-store``;
 * ``DIT_web_run`` lives in the directory ``dit web`` was started in, is cleared on
@@ -95,8 +96,9 @@ SECURITY_HEADER_EXPECTATIONS = {
 }
 
 CMD_ITEM = re.compile(r'<a class="cmd-item[^"]*"[^>]*data-command="([^"]+)"')
-CMD_LABEL = re.compile(r'<span class="cmd-label">([^<]*)</span>')
+CMD_ITEM_TAG = re.compile(r'<a class="cmd-item[^"]*"[^>]*>')
 WIDGET = re.compile(r"<(?:input|select|textarea)\b")
+CJK = re.compile(r"[\u4e00-\u9fff]")
 
 
 # --------------------------------------------------------------------------- #
@@ -294,16 +296,48 @@ def _commands(html):
     return CMD_ITEM.findall(html)
 
 
-def _labels(html):
-    """The Chinese caption under every command name."""
-    return CMD_LABEL.findall(html)
-
-
 def _panel(html):
     """The right column markup of a rendered page."""
     marker = 'id="params"'
     assert marker in html, "the parameter panel is missing"
     return html.split(marker, 1)[1]
+
+
+def _field(panel, name):
+    """The markup of one ``.field`` block, up to the next field."""
+    marker = f'data-param="{name}"'
+    assert marker in panel, name
+    return panel.split(marker, 1)[1].split('data-param="', 1)[0]
+
+
+def _input_value(panel, name):
+    """The ``value`` attribute of the widget carrying ``id="f_<name>"``."""
+    tag = re.search(rf'<input[^>]*id="f_{name}"[^>]*>', panel)
+    assert tag, name
+    value = re.search(r'value="([^"]*)"', tag.group(0))
+    assert value, name
+    return value.group(1)
+
+
+def _css_rule(css, selector):
+    """The declaration block of one CSS rule, matched by its exact selector."""
+    start = css.index(selector + " {")
+    return css[start:css.index("}", start)]
+
+
+def _function_body(script, name):
+    """The body of one JS function, found by brace matching (indent agnostic)."""
+    start = script.index(f"function {name}(")
+    opening = script.index("{", start)
+    depth = 0
+    for index in range(opening, len(script)):
+        if script[index] == "{":
+            depth += 1
+        elif script[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return script[opening + 1:index]
+    raise AssertionError(f"unbalanced function: {name}")
 
 
 def _visible_panel(html):
@@ -379,14 +413,19 @@ def test_index_lists_the_nine_commands_flat(mounted):
     assert set(_commands(html)) == set(core.COMMANDS)
 
 
-def test_index_shows_a_chinese_label_under_every_command(mounted):
-    """Every command is rendered as name plus ``CommandSpec.label``."""
+def test_every_command_exposes_its_summary_and_example_for_the_hover_tip(mounted):
+    """The caption is gone: each command carries both hover strings instead."""
     html = mounted.page().text
-    labels = _labels(html)
+    tags = CMD_ITEM_TAG.findall(html)
 
-    assert len(labels) == len(COMMAND_ORDER)
-    for name in COMMAND_ORDER:
-        assert core.COMMANDS[name].label in labels, name
+    assert len(tags) == len(COMMAND_ORDER)
+    for tag in tags:
+        name = re.search(r'data-command="([^"]+)"', tag).group(1)
+        summary = re.search(r'data-summary="([^"]*)"', tag)
+        example = re.search(r'data-example="([^"]*)"', tag)
+        assert summary and summary.group(1).strip(), name
+        assert example and example.group(1).strip(), name
+    assert 'class="cmd-label"' not in html
 
 
 def test_index_marks_the_selected_command(mounted):
@@ -404,25 +443,33 @@ def test_index_defaults_to_xvg_show(mounted):
     assert re.search(r'class="cmd-item active"[^>]*data-command="xvg_show"', html)
 
 
+def test_the_workbench_page_is_entirely_in_english(mounted):
+    """Every rendered page is English: the interface dropped its captions."""
+    assert len(core.COMMANDS) == 9
+    for name in core.COMMANDS:
+        html = mounted.page(f"?command={name}").text
+        assert not CJK.search(html), name
+
+
 def test_index_rejects_an_unknown_command(mounted):
     """A name outside ``core.COMMANDS`` is refused, not silently ignored."""
     response = mounted.client.get("/?command=rm_the_workspace")
 
     assert response.status_code == 404
     assert "text/html" in response.headers["content-type"]
-    assert "未知命令" in response.text
+    assert "unknown command" in response.text
+    assert "rm_the_workspace" in response.text
 
 
-def test_the_file_area_is_one_empty_path_row(mounted):
-    """The file area is a path list: one empty row, no server side listing."""
+def test_the_dropzone_starts_empty_with_one_big_hint(mounted):
+    """The file area is one dropzone card: no path row, no server listing."""
     html = mounted.page().text
 
-    assert 'id="pathPanel"' in html
+    assert 'class="dropzone is-empty" id="dropzone"' in html
     assert 'id="pathRows"' in html
-    assert html.count('<div class="path-row">') == 1
-    inputs = re.findall(r'<input[^>]*class="path-input"[^>]*>', html)
-    assert len(inputs) == 1
-    assert "value=" not in inputs[0]
+    assert 'id="dropzoneEmpty"' in html
+    assert "Drop .xvg files here" in html
+    assert "or click Browse" in html
     assert 'id="fileList"' not in html
 
 
@@ -435,7 +482,7 @@ def test_the_empty_chart_area_invites_a_selection(harness):
     """The figure area is a hint, never a run: no image is requested."""
     html = harness.page().text
 
-    assert "点右下角「绘制」" in html
+    assert "Choose files, then press Draw." in html
     assert '<img class="chart-img"' in html
     assert 'src="/chart/' not in html
 
@@ -446,13 +493,14 @@ def test_the_empty_chart_area_invites_a_selection(harness):
 
 
 def test_the_page_has_one_explicit_draw_button(mounted):
-    """The only way to start a run is the 绘制 button in the parameter panel."""
+    """The only way to start a run is the Draw button in the parameter panel."""
     html = mounted.page("?command=xvg_show").text
     panel = _panel(html)
 
     assert 'id="renderBtn"' in panel
     assert re.search(r'<button class="btn btn-primary" type="submit" id="renderBtn"', panel)
-    assert "绘制" in panel
+    assert 'data-label="Draw"' in panel
+    assert ">Draw</button>" in panel
     assert panel.count('id="renderBtn"') == 1
 
 
@@ -483,11 +531,11 @@ def test_advanced_parameters_are_collapsed(mounted):
     panel = _panel(html)
     advanced = panel.split('<details class="advanced">', 1)[1]
 
-    assert '<summary>高级参数</summary>' in advanced
+    assert '<summary>Advanced</summary>' in advanced
     assert 'data-param="x_precision"' in advanced
     assert 'data-param="begin"' in advanced
     # ``hidden`` and ``open`` are what a browser uses; the block starts closed.
-    head = panel.split("<summary>高级参数</summary>", 1)[0].rsplit("<details", 1)[1]
+    head = panel.split("<summary>Advanced</summary>", 1)[0].rsplit("<details", 1)[1]
     assert "open" not in head.split(">", 1)[0]
 
 
@@ -513,56 +561,80 @@ def test_data_tier_comes_before_the_label_tier(mounted):
     )
 
 
-def test_columns_are_plain_text_rows(mounted):
-    """``-c`` is a text field again: no column names are parsed or ticked."""
+def test_columns_are_chosen_in_a_dedicated_panel(mounted):
+    """``-c`` moved out of the fields into the checkbox panel above them."""
     html = mounted.page("?command=xvg_compare").text
     panel = _panel(html)
 
-    assert 'data-param="columns"' in panel
-    assert 'id="f_columns_0"' in panel
-    assert 'data-multi="1"' in panel
-    assert "data-column-group" not in panel
-    assert 'id="f_columns_1"' not in panel
-    assert "每行对应一个文件，多列用逗号，如 1,2、3" in panel
-    help_text = next(
-        param.help
-        for param in core.COMMANDS["xvg_compare"].params
-        if param.name == "columns"
-    )
-    assert help_text in panel
+    assert 'id="columnsPanel"' in panel
+    assert re.search(r'<section class="columns-panel"[^>]*data-supported="1"', panel)
+    assert 'name="columns"' not in panel
+    assert 'id="f_columns_0"' not in panel
 
 
-def test_xvg_ave_bar_renders_a_single_column_row(mounted):
-    """``xvg_ave_bar`` reads ``columns[0]``: one row, no add button."""
-    html = mounted.page("?command=xvg_ave_bar").text
+def test_xvg_ave_bar_shares_one_column_panel(mounted):
+    """``xvg_ave_bar`` reads ``columns[0]``: one shared group for all files."""
+    panel = _panel(mounted.page("?command=xvg_ave_bar").text)
+    tag = re.search(r'<section class="columns-panel"[^>]*>', panel)
 
-    assert 'id="f_columns_0"' in html
-    assert 'id="f_columns_1"' not in html
-    assert 'data-rows="rows_columns"' not in html
-    assert "每行对应一个文件" in html
+    assert tag
+    assert 'data-supported="1"' in tag.group(0)
+    assert 'data-shared="1"' in tag.group(0)
+    assert 'name="columns"' not in panel
 
 
-def test_commands_without_columns_have_no_column_field(mounted):
-    """Only the commands declaring ``-c`` get the column rows."""
+def test_commands_without_columns_have_no_column_panel(mounted):
+    """Only the commands declaring ``-c`` show the column panel."""
     for command in ("xvg_show", "xvg_rama", "xpm_show"):
-        html = mounted.page(f"?command={command}").text
-        panel = _panel(html)
-        assert 'data-param="columns"' not in panel, command
-        assert "每行对应一个文件" not in panel, command
+        panel = _panel(mounted.page(f"?command={command}").text)
+        tag = re.search(r'<section class="columns-panel"[^>]*>', panel)
+        assert tag, command
+        assert 'data-supported="0"' in tag.group(0), command
+        assert "hidden" in tag.group(0), command
+
+
+def test_the_parameter_panel_renders_the_argparse_defaults(mounted):
+    """Fields start on the CLI defaults, not on blanks."""
+    panel = _panel(mounted.page("?command=xvg_compare").text)
+
+    assert _input_value(panel, "windowsize") == "50"
+    assert _input_value(panel, "confidence") == "0.95"
+    assert _input_value(panel, "dt") == "1"
 
 
 def test_parameters_are_rendered_as_the_declared_widgets(mounted):
-    """Choice -> select, text -> input, multi text -> rows."""
-    scatter = mounted.page("?command=xvg_show_scatter").text
-    distribution = mounted.page("?command=xvg_show_distribution").text
-    xpm = mounted.page("?command=xpm_show").text
+    """A choice of at most four options is a radio group; more stays a select."""
+    distribution = _panel(mounted.page("?command=xvg_show_distribution").text)
+    scatter = _panel(mounted.page("?command=xvg_show_scatter").text)
+    xpm = _panel(mounted.page("?command=xpm_show").text)
 
-    assert '<select id="f_mode"' in distribution
-    assert 'data-multi="1"' in distribution
-    assert 'id="f_colormap"' in scatter
-    assert 'name="colormap"' in scatter
-    assert '<select id="f_mode"' in xpm
-    assert '<option value="contour">' in xpm
+    mode = _field(distribution, "mode")
+    assert 'type="radio"' in mode
+    assert 'value="pdf"' in mode
+    assert "<select" not in mode
+
+    xpm_mode = _field(xpm, "mode")
+    assert 'type="radio"' in xpm_mode
+    assert 'value="contour"' in xpm_mode
+    assert "<select" not in xpm_mode
+
+    assert 'type="radio"' in _field(scatter, "colorbar_location")
+    assert '<input type="text"' in _field(scatter, "colormap")
+    assert 'data-multi="1"' in _field(distribution, "additional_list")
+
+    for command, spec in core.COMMANDS.items():
+        panel = _panel(mounted.page(f"?command={command}").text)
+        for param in spec.params:
+            if param.kind != "choice" or not param.choices:
+                continue
+            if param.name in app_module.HIDDEN_PARAMS:
+                continue
+            widget = _field(panel, param.name)
+            if len(param.choices) <= 4:
+                assert 'type="radio"' in widget, (command, param.name)
+                assert "<select" not in widget, (command, param.name)
+            else:
+                assert "<select" in widget, (command, param.name)
 
 
 # --------------------------------------------------------------------------- #
@@ -575,6 +647,83 @@ def test_the_params_fragment_route_is_gone(mounted):
     response = mounted.client.get("/x/params?command=xvg_show")
 
     assert response.status_code == 404
+
+
+# --------------------------------------------------------------------------- #
+# POST /api/inspect
+# --------------------------------------------------------------------------- #
+
+
+def _inspect(harness, command, files):
+    """Post one inspect request without raising on a 4xx."""
+    return harness.client.post(
+        "/api/inspect", json={"command": command, "files": list(files)}
+    )
+
+
+def test_inspect_reports_the_series_columns_of_xvg_compare(mounted):
+    """One y column per file: ``-c`` starts as ``[["1"], ["1"]]``."""
+    files = [_fixture("xvg", "gyrate.xvg"), _fixture("xvg", "rmsd.xvg")]
+
+    response = _inspect(mounted, "xvg_compare", files)
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["kind"] == "xvg"
+    assert payload["columns_mode"] == "series"
+    assert payload["errors"] == []
+    assert [entry["path"] for entry in payload["files"]] == files
+    assert len(payload["files"]) == 2
+    assert payload["defaults"]["columns"] == [["1"], ["1"]]
+    for entry in payload["files"]:
+        first = entry["columns"][0]
+        assert first["index"] == 1
+        assert first["label"]
+
+
+def test_inspect_reports_the_xy_column_pair(mounted):
+    """``xvg_show_scatter`` ticks the first two y columns as one token."""
+    response = _inspect(
+        mounted, "xvg_show_scatter", [_fixture("xvg", "gyrate.xvg")]
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["columns_mode"] == "xy"
+    assert payload["defaults"]["columns"] == [["1,2"]]
+
+
+def test_inspect_drops_columns_for_a_command_without_them(mounted):
+    """A command with no ``-c`` gets no column member at all."""
+    response = _inspect(mounted, "xvg_show", [_fixture("xvg", "gyrate.xvg")])
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["columns_mode"] == "none"
+    assert "columns" not in payload["defaults"]
+
+
+def test_inspect_keeps_the_readable_files_when_one_path_is_bad(mounted):
+    """A bad row lands in ``errors`` with a 200; the good file is still read."""
+    readable = _fixture("xvg", "gyrate.xvg")
+    missing = _fixture("xvg", "absent.xvg")
+
+    response = _inspect(mounted, "xvg_compare", [readable, missing])
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert [entry["path"] for entry in payload["files"]] == [readable]
+    assert len(payload["errors"]) == 1
+    assert payload["errors"][0]["path"] == missing
+    assert payload["errors"][0]["message"]
+
+
+def test_inspect_rejects_an_unknown_command(mounted):
+    """A command outside ``core.COMMANDS`` is a 400 on the JSON channel."""
+    response = _inspect(mounted, "nope", [])
+
+    assert response.status_code == 400
+    assert "unknown command" in response.json()["error"]
 
 
 # --------------------------------------------------------------------------- #
@@ -623,7 +772,7 @@ def test_render_rejects_a_missing_file(mounted):
 
     assert response.status_code == 400
     assert response.json()["errors"][0]["field"] == "input"
-    assert "不存在" in response.json()["errors"][0]["message"]
+    assert "file not found" in response.json()["errors"][0]["message"]
     assert mounted.spawn.calls == []
 
 
@@ -1256,7 +1405,18 @@ def test_stylesheet_keeps_the_design_tokens():
         "--surface-2: #fbfbfd",
     ):
         assert token in css, token
-    assert "grid-template-columns: 180px minmax(0, 1fr) 300px" in css
+    assert "grid-template-columns: 170px minmax(0, 1fr) 320px" in css
+
+
+def test_the_chart_image_fits_inside_a_fixed_height_card():
+    """A large figure scales down instead of stretching the page."""
+    css = (app_module.STATIC_DIR / "app.css").read_text(encoding="utf-8")
+    image = _css_rule(css, ".chart-img")
+    card = _css_rule(css, ".chart-card")
+
+    assert "max-height" in image
+    assert "object-fit: contain" in image
+    assert "height: clamp(" in card
 
 
 def test_stylesheet_falls_back_to_one_column_on_narrow_screens():
@@ -1268,22 +1428,19 @@ def test_stylesheet_falls_back_to_one_column_on_narrow_screens():
 
 
 def test_script_draws_only_on_click():
-    """The client has no debounce, no queue and no render on page load."""
+    """The client has no queue and no render on page load."""
     script = (app_module.STATIC_DIR / "app.js").read_text(encoding="utf-8")
 
     assert "function draw" in script
     assert "renderBtn" in script
-    assert "addEventListener('click', draw)" in script
+    assert re.search(r"button\.addEventListener\('click', draw\)", script)
     assert "/api/render" in script
     assert "/api/job/" in script
     assert "/chart/" in script
-    # the auto redraw machinery is gone, not merely disabled
-    assert "DEBOUNCE" not in script
-    assert "queued" not in script
-    assert "function schedule" not in script
     assert "/x/params" not in script
-    boot_body = script.split("function boot()", 1)[1].split("  }", 1)[0]
-    assert "draw" not in boot_body
+    # the inspect debounce is not a redraw timer: loading the page never draws.
+    assert "setTimeout(draw" not in script
+    assert "draw(" not in _function_body(script, "boot")
 
 
 # --------------------------------------------------------------------------- #
@@ -1376,7 +1533,7 @@ def test_shutdown_removes_the_whole_runs_tree(tmp_path, monkeypatch):
 def test_start_up_fails_when_the_directory_cannot_be_written(
     tmp_path, monkeypatch
 ):
-    """Not writable is reported at start up, not when the user clicks 绘制."""
+    """Not writable is reported at start up, not when the user clicks Draw."""
     start = tmp_path / "start"
     start.mkdir()
     monkeypatch.chdir(start)

@@ -1,14 +1,14 @@
-/* DIT Web — 轻量设计系统（无外部依赖、无构建链）
+/* DIT Web - lightweight design system (no external dependency, no build step)
  * design system adapted from DuIvyInteractions (same author, GPLv3)
  *
- * 结构：
- *   令牌     沿用参考项目（--bg / --accent / --radius / 三级阴影 / 系统字体栈）
- *   骨架     顶栏 56px 毛玻璃 + 三栏工作台 180px / flex / 300px
- *   左栏     9 个命令平铺（命令名 mono 13px + 中文说明 12px）
- *   中栏     路径区（多行路径 + 浏览 + 拖拽）、图表卡片、命令回显
- *   弹窗     server 模式下的目录浏览与多选（filepick-*）
- *   右栏     参数（data 层在前，label 层在后，高级参数折叠）
- *   窄屏     ≤1100px 退化为单列纵向堆叠（不做抽屉）
+ * Layout:
+ *   tokens      shared with the reference project (--bg / --accent / --radius)
+ *   shell       sticky 56px top bar + three column workbench 170px / flex / 320px
+ *   left        command names only; details live in a floating hover tooltip
+ *   centre      drop zone card, fixed height chart card, command echo
+ *   right       column picker, parameters, advanced parameters
+ *   file picker server mode directory browser modal
+ *   narrow      <=1100px collapses to a single vertical stack
  */
 
 :root {
@@ -58,7 +58,7 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 .mono { font-family: var(--mono); font-size: 12px; }
 .muted { color: var(--muted); }
 
-/* ---------- 顶栏 ---------- */
+/* ---------- Top bar ---------- */
 
 .topbar {
   position: sticky;
@@ -113,11 +113,11 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 
 .topbar-spacer { flex: 1; }
 
-/* ---------- 三栏工作台 ---------- */
+/* ---------- Workbench shell ---------- */
 
 .workbench {
   display: grid;
-  grid-template-columns: 180px minmax(0, 1fr) 300px;
+  grid-template-columns: 170px minmax(0, 1fr) 320px;
   align-items: stretch;
 }
 
@@ -129,7 +129,7 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 }
 
 .column-commands {
-  padding: 12px 8px;
+  padding: 12px 6px;
   background: var(--surface-2);
   border-right: 1px solid var(--border);
 }
@@ -157,19 +157,20 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
   color: var(--muted);
 }
 
-/* ---------- 左栏：命令平铺 ---------- */
+/* ---------- Left column: command names + hover tooltip ---------- */
 
 .cmd-list { display: flex; flex-direction: column; gap: 1px; }
 
 .cmd-item {
   display: block;
-  padding: 6px 9px 7px;
+  padding: 6px 6px;
   border-left: 2px solid transparent;
   border-radius: 0 8px 8px 0;
   color: var(--text-2);
   transition: background .12s ease, color .12s ease;
 }
 .cmd-item:hover { background: #eef0f4; color: var(--text); text-decoration: none; }
+.cmd-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cmd-item.active {
   background: var(--accent-soft);
   border-left-color: var(--accent);
@@ -178,104 +179,244 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 
 .cmd-name {
   display: block;
+  overflow: hidden;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 11.5px;
   line-height: 1.35;
+  letter-spacing: -.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.cmd-label {
-  display: block;
-  margin-top: 1px;
-  font-size: 12px;
-  line-height: 1.35;
-  color: var(--muted);
-}
-.cmd-item.active .cmd-label { color: var(--accent); opacity: .85; }
-
-/* ---------- 中栏：路径区 ---------- */
-
-.path-panel {
-  min-width: 0;
-  padding: 10px 12px 12px;
-  background: var(--surface);
+.cmd-tip {
+  position: fixed;
+  z-index: 80;
+  max-width: 340px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  pointer-events: none;
+}
+.cmd-tip::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 5px);
+  left: -6px;
+  width: 10px;
+  height: 10px;
+  border-bottom: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  transform: rotate(45deg);
+}
+.cmd-tip.flip::before {
+  left: auto;
+  right: -6px;
+  border-bottom: 0;
+  border-left: 0;
+  border-top: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+.cmd-tip p { margin: 0; }
+.cmd-tip-summary {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.cmd-tip-example {
+  margin-top: 4px !important;
+  font: 11.5px/1.5 var(--mono);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.cmd-tip-hint {
+  margin-top: 6px !important;
+  font: 10.5px/1.4 var(--mono);
+  color: var(--muted);
+}
+
+/* ---------- Centre: drop zone card ---------- */
+
+.dropzone {
+  position: relative;
+  min-width: 0;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
   box-shadow: var(--shadow-sm);
+  transition: background .14s ease, border-color .14s ease, box-shadow .14s ease;
 }
+.dropzone.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, .14);
+}
+.dropzone.active .dropzone-empty { border-color: var(--accent); }
 
-.path-head {
+.dropzone-head {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 8px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
 }
-.path-head .mono { font-size: 11px; }
 
-.path-rows { display: flex; flex-direction: column; gap: 6px; }
+.dropzone-title {
+  flex: none;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.dropzone-hint {
+  flex: 1 1 120px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.dropzone.is-empty .dropzone-hint { display: none; }
+
+.path-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+.dropzone.is-empty .path-rows { display: none; }
 
 .path-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
+  padding: 3px 5px 3px 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  transition: background .12s ease, border-color .12s ease, box-shadow .12s ease;
+}
+.path-row:hover,
+.path-row:focus-within {
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+.path-row:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(79, 70, 229, .14);
 }
 
-.path-input {
-  flex: 1 1 180px;
+.path-row .path-input {
+  flex: 1 1 160px;
   min-width: 0;
   width: auto;
-  font-family: var(--mono);
-  font-size: 12px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font: 12px var(--mono);
+  color: var(--text);
+}
+.path-row .path-input:focus {
+  outline: none;
+  border: 0;
+  box-shadow: none;
 }
 
 .path-browse { flex: none; }
 
 .path-del {
   flex: none;
-  padding: 2px 7px;
+  padding: 2px 8px;
   font-size: 11px;
   line-height: 1.3;
+  opacity: 0;
+  transition: opacity .12s ease;
+}
+.path-row:hover .path-del,
+.path-row:focus-within .path-del { opacity: 1; }
+
+@media (hover: none) {
+  .path-del { opacity: 1; }
 }
 
-.path-add { margin-top: 8px; }
-
-.dropzone {
+.dropzone-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
   margin-top: 10px;
-  padding: 14px 12px;
-  border: 1px dashed var(--border-strong);
-  border-radius: 9px;
+  padding: 30px 18px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 12px;
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 12px;
+  font: inherit;
   text-align: center;
-  transition: background .12s ease, border-color .12s ease, color .12s ease;
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease, color .14s ease;
 }
-.dropzone.active {
+.dropzone-empty:hover,
+.dropzone-empty:focus-visible {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
 }
+.dropzone-empty:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* ---------- 图表 ---------- */
+.dropzone-empty-title {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.dropzone-empty:hover .dropzone-empty-title { color: var(--accent); }
+
+.dropzone-empty-hint { font-size: 12px; }
+
+.dropzone:not(.is-empty) .dropzone-empty { display: none; }
+
+/* ---------- Centre: chart ---------- */
 
 .chart-card {
   position: relative;
+  flex: none;
   display: grid;
   place-items: center;
-  min-height: 300px;
-  padding: 14px;
+  height: clamp(320px, 52vh, 720px);
+  padding: 12px;
+  overflow: hidden;
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
 
-.chart-empty { margin: 0; font-size: 13px; color: var(--muted); }
+.chart-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 16px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
 
 .chart-img {
   display: block;
-  max-width: 100%;
+  width: auto;
   height: auto;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
   border-radius: 8px;
   cursor: zoom-in;
 }
@@ -283,6 +424,7 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 .chart-overlay {
   position: absolute;
   inset: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -326,7 +468,7 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
   overflow-wrap: anywhere;
 }
 
-/* ---------- 命令回显 ---------- */
+/* ---------- Command echo ---------- */
 
 .echo { min-width: 0; }
 .echo > summary {
@@ -363,7 +505,7 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
   tab-size: 4;
 }
 
-/* ---------- 右栏：参数 ---------- */
+/* ---------- Right column: parameters ---------- */
 
 .params-head {
   display: flex;
@@ -376,6 +518,123 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 }
 
 .params-body { min-width: 0; }
+
+/* Column picker: checkboxes for series, three selects for xy */
+
+.columns-panel {
+  margin-bottom: 16px;
+  padding: 10px 11px 11px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-sm);
+}
+
+.columns-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.columns-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.columns-hint {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.columns-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 300px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.columns-group { min-width: 0; }
+
+.columns-group-title {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+  font: 11.5px/1.4 var(--mono);
+  color: var(--text-2);
+}
+
+.columns-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.column-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 5px;
+  border-radius: 7px;
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.column-check:hover { background: #f2f4f7; color: var(--text); }
+
+.column-check input[type="checkbox"] {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.column-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.column-index {
+  flex: none;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.column-empty {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.columns-selects {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.columns-select-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.columns-select-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+/* One parameter field */
 
 .field { margin-bottom: 12px; min-width: 0; }
 
@@ -416,7 +675,12 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
   overflow: hidden;
 }
 
-.field-error { margin: 4px 0 0; font-size: 11.5px; color: var(--danger); }
+.field-error {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
 
 input[type="text"],
 input[type="number"],
@@ -439,10 +703,61 @@ select:focus {
 }
 input.mono { font-family: var(--mono); font-size: 12px; }
 
-.switch { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
-.switch input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--accent); cursor: pointer; }
+/* Choice group: up to four options become a pill radio group */
 
-/* 可增删的多值行 */
+.choice-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background .12s ease, border-color .12s ease, color .12s ease;
+}
+.choice:hover { border-color: var(--accent); color: var(--text); }
+.choice input[type="radio"] {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.choice:has(input:checked) {
+  background: var(--accent-soft);
+  border-color: #c7d2fe;
+  color: var(--accent);
+}
+.choice:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.switch input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* Repeatable multi value rows */
 
 .rows { display: flex; flex-direction: column; gap: 5px; }
 .row { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -450,7 +765,7 @@ input.mono { font-family: var(--mono); font-size: 12px; }
 .row .row-del { flex: none; padding: 2px 7px; font-size: 11px; line-height: 1.3; }
 .row-add { margin-top: 6px; }
 
-/* 绘制按钮：整个右栏唯一的动作入口 */
+/* Draw button: the only action entry of the right column */
 
 .params-foot {
   margin-top: 18px;
@@ -459,7 +774,7 @@ input.mono { font-family: var(--mono); font-size: 12px; }
 }
 .params-foot .btn { width: 100%; }
 
-/* 高级参数 */
+/* Advanced parameters */
 
 .advanced {
   margin-top: 12px;
@@ -485,7 +800,7 @@ input.mono { font-family: var(--mono); font-size: 12px; }
 }
 .advanced[open] > summary::before { transform: rotate(90deg); }
 
-/* ---------- 按钮 ---------- */
+/* ---------- Buttons ---------- */
 
 .btn {
   display: inline-flex;
@@ -523,7 +838,7 @@ input.mono { font-family: var(--mono); font-size: 12px; }
 
 .btn-sm { padding: 4px 9px; font-size: 11.5px; border-radius: 8px; }
 
-/* ---------- 服务端文件选择弹窗（browse_mode=server 时打开） ---------- */
+/* ---------- Server side file picker (browse_mode=server) ---------- */
 
 .filepick-modal {
   position: fixed;
@@ -691,7 +1006,7 @@ input.mono { font-family: var(--mono); font-size: 12px; }
   border-top: 1px solid var(--border);
 }
 
-/* ---------- 通用块 ---------- */
+/* ---------- Shared blocks ---------- */
 
 .banner {
   padding: 9px 13px;
@@ -713,7 +1028,7 @@ input.mono { font-family: var(--mono); font-size: 12px; }
   font-weight: 400;
 }
 
-/* ---------- 错误页 ---------- */
+/* ---------- Error page ---------- */
 
 .error-box {
   max-width: 560px;
@@ -737,7 +1052,7 @@ input.mono { font-family: var(--mono); font-size: 12px; }
 .error-box p { margin: 8px 0 0; font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
 .error-box .btn { margin-top: 22px; }
 
-/* ---------- 窄屏：单列纵向堆叠 ---------- */
+/* ---------- Narrow screens: single vertical stack ---------- */
 
 @media (max-width: 1100px) {
   .workbench { display: block; }
@@ -755,8 +1070,8 @@ input.mono { font-family: var(--mono); font-size: 12px; }
   }
   .cmd-item {
     flex: 1 1 180px;
-    border-left: none;
     border: 1px solid var(--border);
+    border-left: 1px solid var(--border);
     border-radius: 8px;
     background: var(--surface);
   }
@@ -764,11 +1079,14 @@ input.mono { font-family: var(--mono); font-size: 12px; }
   .column-workspace { padding: 16px; }
   .column-params { padding: 16px; }
   .path-row { flex-wrap: wrap; }
-  .path-input { flex: 1 1 200px; }
-  .chart-card { min-height: 220px; }
+  .path-row .path-input { flex: 1 1 200px; }
+  .chart-card { height: min(60vh, 420px); }
+  .columns-body { max-height: 320px; }
 }
 
 @media (max-width: 600px) {
   .filepick-modal { padding: 10px; }
   .filepick-panel { max-height: 88vh; }
+  .dropzone-head { align-items: flex-start; }
+  .dropzone-hint { flex-basis: 100%; order: 3; }
 }

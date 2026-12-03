@@ -1,19 +1,22 @@
-/* DIT Web — 无依赖交互脚本：三栏工作台 / 显式绘制 / 命令回显
+/* DIT Web - dependency free interaction script: three column workbench,
+ * explicit rendering and command echo.
  *
- * 一次交互只有一条路径：
+ * One interaction has exactly one path:
  *
- *   点「绘制」 ──▶ 本地校验 ──失败──▶ 字段红字（不发起渲染）
- *                    │通过
- *                    ▼
- *              POST /api/render ──400──▶ 字段红字 / 顶部错误条
- *                    │200 {job_id, argv}
- *                    ▼
- *              GET /api/job/{id}?since= 轮询
- *                    ├ done     → img.src=/chart/{id}?v=…，按钮恢复
- *                    ├ failed   → 红色错误块 + 日志末 10 行，按钮恢复
- *                    └ cancelled→ 按钮恢复
+ *   click Draw  -> local validation --fail--> inline field errors (no render)
+ *                        |pass
+ *                        v
+ *                  POST /api/render --400--> inline errors / top banner
+ *                        |200 {job_id, argv}
+ *                        v
+ *                  GET /api/job/{id}?since= polling
+ *                        | done    -> img.src=/chart/{id}?v=..., button reset
+ *                        | failed  -> red error block + last 10 log lines
+ *                        | cancelled -> button reset
  *
- * 页面加载、改路径、改参数都不会发起渲染：图只在用户点「绘制」之后出现。
+ * Loading the page, changing a path or changing a parameter never starts a
+ * render: the figure appears only after the user clicks Draw. Path changes do
+ * trigger a debounced /api/inspect call that reads column names and defaults.
  */
 (function () {
   'use strict';
@@ -21,6 +24,7 @@
   var POLL_MS = 350;
   var LOG_TAIL = 10;
   var MAX_POLL_ERRORS = 6;
+  var INSPECT_DEBOUNCE_MS = 400;
   var INT_RE = /^[+-]?\d+$/;
 
   var state = {
@@ -29,7 +33,14 @@
     cursor: 0,
     lines: [],
     poll: null,
-    pollErrors: 0
+    pollErrors: 0,
+    inspectTimer: null,
+    inspectSeq: 0,
+    columnsMode: 'none',
+    columnsFiles: [],
+    columnsSupported: false,
+    inspectedSignature: '',
+    showRows: false
   };
 
   function qs(selector, root) { return (root || document).querySelector(selector); }
@@ -49,11 +60,11 @@
     return region ? region.getAttribute('data-command') || '' : '';
   }
 
-  /* ---------- 提交载荷 ---------- */
+  /* ---------- Submitted payload ---------- */
 
   function valuesPayload() {
     var values = {};
-    qsa('#params [name]').forEach(function (input) {
+    qsa('#params .field [name]').forEach(function (input) {
       if (input.getAttribute('data-multi')) {
         if (!values[input.name]) { values[input.name] = []; }
         var item = String(input.value).trim();
@@ -64,8 +75,14 @@
         values[input.name] = input.checked;
         return;
       }
+      if (input.type === 'radio') {
+        if (input.checked) { values[input.name] = input.value; }
+        return;
+      }
       values[input.name] = input.value;
     });
+    var columns = columnsPayload();
+    if (columns && columns.length) { values.columns = columns; }
     return values;
   }
 
@@ -77,7 +94,7 @@
     };
   }
 
-  /* ---------- 就地校验（与 core.validate 同规则的最小子集） ---------- */
+  /* ---------- In place validation (minimum subset of core.validate) ---------- */
 
   function required(field) {
     return !!field.querySelector('.field-label .req');
@@ -91,31 +108,70 @@
       if (!inputs.length) { return; }
       var first = inputs[0];
       if (first.type === 'checkbox') { return; }
+      if (first.type === 'radio') {
+        var chosen = inputs.some(function (input) { return input.checked; });
+        if (!chosen && required(field)) {
+          errors.push({ field: name, message: 'Required' });
+        }
+        return;
+      }
       if (first.getAttribute('data-multi')) {
         var filled = inputs.some(function (input) {
           return String(input.value).trim() !== '';
         });
         if (!filled && required(field)) {
-          errors.push({ field: name, message: '必填项' });
+          errors.push({ field: name, message: 'Required' });
         }
         return;
       }
       var text = String(first.value).trim();
       if (text === '') {
-        if (required(field)) { errors.push({ field: name, message: '必填项' }); }
+        if (required(field)) { errors.push({ field: name, message: 'Required' }); }
         return;
       }
       var kind = first.getAttribute('data-kind');
       if (kind === 'int' && !INT_RE.test(text)) {
-        errors.push({ field: name, message: '必须是整数' });
+        errors.push({ field: name, message: 'Must be an integer' });
       } else if (kind === 'float' && !isFinite(Number(text))) {
-        errors.push({ field: name, message: '必须是数字' });
+        errors.push({ field: name, message: 'Must be a number' });
       }
     });
+    var columnError = validateColumns();
+    if (columnError) { errors.push(columnError); }
     if (!pathRows().length) {
-      errors.push({ field: 'input', message: '请至少填写一行文件路径' });
+      errors.push({ field: 'input', message: 'Add at least one input file' });
     }
     return errors;
+  }
+
+  /* Columns are a choice now, so an empty choice is a field error instead of a
+     server round trip that comes back as a column count mismatch. */
+  function validateColumns() {
+    var mode = state.columnsMode;
+    if (!mode || mode === 'none') { return null; }
+    if (mode === 'xy') {
+      var x = node('colX');
+      var y = node('colY');
+      if (!x || !y || x.value === '' || y.value === '') {
+        return { field: 'columns', message: 'Choose the X and Y columns' };
+      }
+      return null;
+    }
+    var panel = node('columnsPanel');
+    if (!panel) { return null; }
+    var shared = panel.getAttribute('data-shared') === '1';
+    var groups = qsa('.columns-group', panel);
+    var titles = qsa('.columns-group-title', panel);
+    for (var i = 0; i < groups.length; i++) {
+      if (checkedColumnIndices(groups[i]).length) { continue; }
+      var where = shared ? 'this command'
+        : (titles[i] ? titles[i].textContent : 'each file');
+      return {
+        field: 'columns',
+        message: 'Choose at least one column for ' + where
+      };
+    }
+    return null;
   }
 
   function slotFor(field) {
@@ -131,11 +187,7 @@
       slot.textContent = '';
       slot.hidden = true;
     });
-    var paths = node('pathError');
-    if (paths) {
-      paths.textContent = '';
-      paths.hidden = true;
-    }
+    clearPathError();
   }
 
   function showErrors(errors) {
@@ -144,13 +196,13 @@
       var slot = slotFor(error.field);
       if (!slot) { return; }
       slot.textContent = slot.textContent
-        ? slot.textContent + '；' + error.message
+        ? slot.textContent + '; ' + error.message
         : error.message;
       slot.hidden = false;
     });
   }
 
-  /* ---------- 绘制按钮 ---------- */
+  /* ---------- Draw button ---------- */
 
   function renderButton() { return node('renderBtn'); }
 
@@ -159,19 +211,19 @@
     var button = renderButton();
     if (!button) { return; }
     button.disabled = on;
-    button.textContent = on ? '绘制中…' : (button.getAttribute('data-label') || '绘制');
+    button.textContent = on ? 'Drawing…' : (button.getAttribute('data-label') || 'Draw');
     var overlay = node('chartOverlay');
     if (overlay) { overlay.hidden = !on; }
   }
 
-  /* ---------- 图表区 ---------- */
+  /* ---------- Chart area ---------- */
 
   function showChartError(message, lines) {
     var box = node('chartError');
     if (!box) { return; }
-    box.innerHTML = '';
+    clearNode(box);
     var head = document.createElement('div');
-    head.textContent = message || '绘制失败';
+    head.textContent = message || 'Render failed';
     box.appendChild(head);
     var tail = (lines || []).slice(-LOG_TAIL);
     if (tail.length) {
@@ -187,7 +239,7 @@
     var box = node('chartError');
     if (!box) { return; }
     box.hidden = true;
-    box.innerHTML = '';
+    clearNode(box);
   }
 
   function quoteArg(value) {
@@ -209,10 +261,27 @@
     if (details) { details.hidden = false; }
   }
 
-  /* ---------- 渲染：发起 / 轮询 / 收工 ---------- */
+  /* ---------- Render: start / poll / settle ---------- */
+
+  function needsInspection() {
+    if (!state.columnsSupported || !pathRows().length) { return false; }
+    return inspectSignature() !== state.inspectedSignature;
+  }
 
   function draw() {
     if (state.busy) { return; }
+    /* The columns of a command are read from the files, so a draw on a fresh
+       path must read them first; one automatic retry keeps a mid flight path
+       edit from looping. */
+    if (needsInspection()) {
+      if (state.autoDraw) { return; }
+      state.autoDraw = true;
+      inspect().then(function (read) {
+        state.autoDraw = false;
+        if (read && !needsInspection()) { draw(); }
+      });
+      return;
+    }
     var errors = validate();
     if (errors.length) {
       showErrors(errors);
@@ -242,13 +311,13 @@
         if (result.data && result.data.errors && result.data.errors.length) {
           showErrors(result.data.errors);
         } else {
-          showChartError((result.data && result.data.error) || '渲染请求失败');
+          showChartError((result.data && result.data.error) || 'Render request failed');
         }
         return;
       }
       if (!result.data || !result.data.job_id) {
         setBusy(false);
-        showChartError('渲染请求失败');
+        showChartError('Render request failed');
         return;
       }
       state.jobId = result.data.job_id;
@@ -256,7 +325,7 @@
       pollJob();
     }).catch(function () {
       setBusy(false);
-      showChartError('无法连接服务端');
+      showChartError('Could not reach the server');
     });
   }
 
@@ -282,7 +351,7 @@
         state.pollErrors += 1;
         if (state.pollErrors >= MAX_POLL_ERRORS) {
           setBusy(false);
-          showChartError('无法读取任务状态', state.lines);
+          showChartError('Could not read the job status', state.lines);
           return;
         }
         state.poll = window.setTimeout(pollJob, POLL_MS * 2);
@@ -301,7 +370,7 @@
       if (empty) { empty.hidden = true; }
       hideChartError();
     } else {
-      showChartError(error || '绘制失败', state.lines);
+      showChartError(error || 'Render failed', state.lines);
     }
     if (state.poll) {
       window.clearTimeout(state.poll);
@@ -309,7 +378,7 @@
     }
   }
 
-  /* ---------- 路径行：一行一个绝对路径 ---------- */
+  /* ---------- Path rows: one absolute path per row ---------- */
 
   function pathInputs() { return qsa('#pathRows .path-input'); }
 
@@ -322,8 +391,32 @@
   }
 
   function inputKind() {
-    var panel = node('pathPanel');
-    return panel ? panel.getAttribute('data-kind') || '' : '';
+    var zone = node('dropzone');
+    return zone ? zone.getAttribute('data-kind') || '' : '';
+  }
+
+  function syncDropzoneState() {
+    var zone = node('dropzone');
+    if (!zone) { return; }
+    var filled = pathRows().length > 0;
+    if (filled) { state.showRows = false; }
+    var empty = !filled && !state.showRows;
+    if (zone.classList.contains('is-empty') !== empty) {
+      zone.classList.toggle('is-empty', empty);
+    }
+  }
+
+  function showPathRows() {
+    var zone = node('dropzone');
+    var inputs = pathInputs();
+    if (zone && zone.classList.contains('is-empty')) {
+      state.showRows = true;
+      syncDropzoneState();
+      var first = inputs[0];
+      if (first) { first.focus(); }
+      return;
+    }
+    addPathRow('', true);
   }
 
   function addPathRow(value, focus) {
@@ -335,9 +428,11 @@
     var input = copy.querySelector('.path-input');
     if (input) {
       input.value = value || '';
+      input.removeAttribute('data-user-edited');
       if (focus !== false) { input.focus(); }
     }
     rows.appendChild(copy);
+    syncDropzoneState();
     return copy;
   }
 
@@ -346,9 +441,12 @@
     if (!rows || !row) { return; }
     if (rows.querySelectorAll('.path-row').length <= 1) {
       qsa('.path-input', row).forEach(function (input) { input.value = ''; });
-      return;
+      state.showRows = false;
+    } else {
+      rows.removeChild(row);
     }
-    rows.removeChild(row);
+    syncDropzoneState();
+    scheduleInspect();
   }
 
   function setRowValue(index, value) {
@@ -358,6 +456,8 @@
       target = row ? row.querySelector('.path-input') : null;
     }
     if (target) { target.value = value; }
+    syncDropzoneState();
+    scheduleInspect();
   }
 
   function emptyRowIndex() {
@@ -389,6 +489,8 @@
       last = row ? row.querySelector('.path-input') : last;
     }
     if (last) { last.focus(); }
+    syncDropzoneState();
+    scheduleInspect();
   }
 
   function showPathError(message) {
@@ -400,6 +502,13 @@
 
   function clearPathError() {
     var slot = node('pathError');
+    if (!slot) { return; }
+    slot.textContent = '';
+    slot.hidden = true;
+  }
+
+  function clearColumnsError() {
+    var slot = document.querySelector('[data-error-for="columns"]');
     if (!slot) { return; }
     slot.textContent = '';
     slot.hidden = true;
@@ -419,7 +528,428 @@
     });
   }
 
-  /* ---------- 浏览：picker 模式用系统对话框，server 模式用内置弹窗 ---------- */
+  /* ---------- Inspect: read column names and defaults after a path change ---------- */
+
+  function scheduleInspect() {
+    if (state.inspectTimer) { window.clearTimeout(state.inspectTimer); }
+    state.inspectTimer = window.setTimeout(function () {
+      state.inspectTimer = null;
+      inspect();
+    }, INSPECT_DEBOUNCE_MS);
+  }
+
+  function inspectSignature() {
+    return command() + '\n' + pathRows().join('\n');
+  }
+
+  function inspect() {
+    var files = pathRows();
+    var signature = inspectSignature();
+    var seq = state.inspectSeq + 1;
+    state.inspectSeq = seq;
+    if (!files.length) {
+      resetColumns();
+      state.inspectedSignature = '';
+      return Promise.resolve(false);
+    }
+    setColumnsMessage('Reading columns…');
+    return postJson('/api/inspect', { command: command(), files: files })
+      .then(function (result) {
+        if (seq !== state.inspectSeq) { return false; }
+        if (!result.ok) {
+          dropColumns();
+          showPathError('Could not read file columns');
+          return false;
+        }
+        var data = result.data || {};
+        state.columnsMode = data.columns_mode || 'none';
+        state.columnsFiles = data.files || [];
+        renderColumns(data);
+        applyDefaults(data.defaults || {});
+        state.inspectedSignature = signature;
+        clearColumnsError();
+        if (data.errors && data.errors.length) {
+          showPathError(inspectErrorText(data.errors));
+        } else {
+          clearPathError();
+        }
+        return true;
+      })
+      .catch(function () {
+        if (seq !== state.inspectSeq) { return false; }
+        dropColumns();
+        showPathError('Could not read file columns');
+        return false;
+      });
+  }
+
+  function inspectErrorText(errors) {
+    var first = errors && errors.length ? errors[0] : null;
+    if (!first) { return 'Could not read a file'; }
+    var name = first.name || first.path || 'file';
+    return name + ': ' + (first.message || 'Could not read this file');
+  }
+
+  function resetColumns() {
+    state.columnsMode = 'none';
+    state.columnsFiles = [];
+    var body = node('columnsBody');
+    if (body) { clearNode(body); }
+    clearColumnsError();
+    setColumnsMessage('Choose files to pick columns');
+    var panel = node('columnsPanel');
+    if (panel) { panel.hidden = !state.columnsSupported; }
+  }
+
+  function dropColumns() {
+    state.columnsMode = 'none';
+    state.columnsFiles = [];
+    var body = node('columnsBody');
+    if (body) { clearNode(body); }
+    clearColumnsError();
+    setColumnsMessage('Could not read file columns');
+    var panel = node('columnsPanel');
+    if (panel) { panel.hidden = !state.columnsSupported; }
+  }
+
+  function setColumnsMessage(text) {
+    var hint = node('columnsHint');
+    if (!hint) { return; }
+    hint.textContent = text || '';
+    hint.hidden = !text;
+  }
+
+  function renderColumns(data) {
+    var panel = node('columnsPanel');
+    var body = node('columnsBody');
+    if (!panel || !body) { return; }
+    var mode = data.columns_mode || 'none';
+    clearNode(body);
+    if (mode === 'none') {
+      state.columnsMode = 'none';
+      panel.hidden = true;
+      setColumnsMessage('Choose files to pick columns');
+      return;
+    }
+    panel.hidden = false;
+    var files = data.files || [];
+    if (!files.length) {
+      setColumnsMessage('Choose files to pick columns');
+      return;
+    }
+    setColumnsMessage('');
+    if (mode === 'series') {
+      renderSeriesColumns(body, data, files);
+    } else if (mode === 'xy') {
+      renderXyColumns(body, data, files);
+    } else {
+      panel.hidden = true;
+    }
+  }
+
+  function renderSeriesColumns(body, data, files) {
+    var panel = node('columnsPanel');
+    var shared = panel && panel.getAttribute('data-shared') === '1';
+    var groups = shared ? [files[0]] : files;
+    groups.forEach(function (file, groupIndex) {
+      if (!file) { return; }
+      var token = defaultColumnToken(data, groupIndex);
+      var selected = token ? indexSet(token) : null;
+      var group = document.createElement('div');
+      group.className = 'columns-group';
+      var title = document.createElement('p');
+      title.className = 'columns-group-title';
+      title.textContent = fileDisplayName(file);
+      title.title = file.path || title.textContent;
+      group.appendChild(title);
+      var columns = file.columns || [];
+      if (!columns.length) {
+        group.appendChild(textLine('column-empty', 'No columns available'));
+      } else {
+        var list = document.createElement('div');
+        list.className = 'columns-list';
+        columns.forEach(function (column) {
+          list.appendChild(columnCheck(
+            column,
+            selected ? !!selected[column.index] : !!column.selected
+          ));
+        });
+        group.appendChild(list);
+      }
+      body.appendChild(group);
+    });
+  }
+
+  function renderXyColumns(body, data, files) {
+    var columns = files[0] && files[0].columns ? files[0].columns : [];
+    if (!columns.length) {
+      body.appendChild(textLine('column-empty', 'No columns available'));
+      return;
+    }
+    var tokens = indexList(defaultColumnToken(data, 0));
+    var wraps = document.createElement('div');
+    wraps.className = 'columns-selects';
+    wraps.appendChild(selectRow('colX', 'X column', columns, true, tokens[0], false));
+    wraps.appendChild(selectRow('colY', 'Y column', columns, false, tokens[1], false));
+    wraps.appendChild(selectRow('colColor', 'Color column (optional)', columns, false, tokens[2], true));
+    body.appendChild(wraps);
+  }
+
+  function selectRow(id, labelText, columns, withTime, token, optional) {
+    var row = document.createElement('div');
+    row.className = 'columns-select-row';
+    var label = document.createElement('label');
+    label.className = 'columns-select-label';
+    label.setAttribute('for', id);
+    label.textContent = labelText;
+    row.appendChild(label);
+    var select = document.createElement('select');
+    select.id = id;
+    select.setAttribute('data-column-select', id);
+    if (optional) {
+      var none = document.createElement('option');
+      none.value = '';
+      none.textContent = 'None';
+      select.appendChild(none);
+    }
+    if (withTime) {
+      var time = document.createElement('option');
+      time.value = '0';
+      time.textContent = 'Time (0)';
+      select.appendChild(time);
+    }
+    columns.forEach(function (column) {
+      var option = document.createElement('option');
+      option.value = String(column.index);
+      option.textContent = columnName(column) + ' (' + column.index + ')';
+      select.appendChild(option);
+    });
+    if (token !== undefined && token !== null && token !== '') {
+      var found = qsa('option', select).some(function (option) {
+        return option.value === String(token);
+      });
+      if (found) { select.value = String(token); }
+    }
+    if (optional && !select.value) { select.value = ''; }
+    row.appendChild(select);
+    return row;
+  }
+
+  function columnCheck(column, checked) {
+    var label = document.createElement('label');
+    label.className = 'column-check';
+    label.title = columnName(column);
+    var input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = !!checked;
+    input.setAttribute('data-column-index', String(column.index));
+    label.appendChild(input);
+    var text = document.createElement('span');
+    text.className = 'column-label';
+    text.textContent = columnName(column);
+    label.appendChild(text);
+    var index = document.createElement('span');
+    index.className = 'column-index mono';
+    index.textContent = '#' + column.index;
+    label.appendChild(index);
+    return label;
+  }
+
+  function columnName(column) {
+    return column.label ? String(column.label) : 'Column ' + column.index;
+  }
+
+  function textLine(className, text) {
+    var line = document.createElement('p');
+    line.className = className;
+    line.textContent = text;
+    return line;
+  }
+
+  function defaultColumnToken(data, index) {
+    var value = data && data.defaults ? data.defaults.columns : null;
+    if (!value) { return ''; }
+    if (!Array.isArray(value)) { return String(value); }
+    var item = value[index];
+    if (Array.isArray(item)) { return item.join(','); }
+    if (item === undefined || item === null) { return ''; }
+    if (Array.isArray(value[0]) === false && value.length === 1) {
+      return String(value[0]);
+    }
+    return String(item);
+  }
+
+  function indexList(text) {
+    var out = [];
+    String(text || '').split(',').forEach(function (part) {
+      var value = part.trim();
+      if (/^\d+$/.test(value)) {
+        out.push(parseInt(value, 10));
+        return;
+      }
+      var range = /^(\d+)\s*-\s*(\d+)$/.exec(value);
+      if (!range) { return; }
+      var start = parseInt(range[1], 10);
+      var end = parseInt(range[2], 10);
+      if (start > end) {
+        var swap = start;
+        start = end;
+        end = swap;
+      }
+      if (end - start > 4096) { end = start + 4096; }
+      for (var i = start; i <= end; i += 1) { out.push(i); }
+    });
+    return out;
+  }
+
+  function indexSet(text) {
+    var set = {};
+    indexList(text).forEach(function (index) { set[index] = true; });
+    return set;
+  }
+
+  function checkedColumnIndices(group) {
+    var out = [];
+    qsa('input[type="checkbox"][data-column-index]', group).forEach(function (input) {
+      if (!input.checked) { return; }
+      var index = parseInt(input.getAttribute('data-column-index'), 10);
+      if (!isFinite(index)) { return; }
+      if (out.indexOf(index) < 0) { out.push(index); }
+    });
+    out.sort(function (a, b) { return a - b; });
+    return out;
+  }
+
+  function columnsPayload() {
+    var mode = state.columnsMode;
+    if (!mode || mode === 'none') { return null; }
+    if (mode === 'xy') {
+      var x = node('colX');
+      var y = node('colY');
+      var z = node('colColor');
+      if (!x || !y) { return null; }
+      if (x.value === '' || y.value === '') { return null; }
+      var parts = [x.value, y.value];
+      if (z && z.value !== '') { parts.push(z.value); }
+      return [parts.join(',')];
+    }
+    if (mode === 'series') {
+      var panel = node('columnsPanel');
+      if (!panel) { return null; }
+      var groups = qsa('.columns-group', panel);
+      if (!groups.length) { return null; }
+      if (panel.getAttribute('data-shared') === '1') {
+        var shared = checkedColumnIndices(groups[0]);
+        return shared.length ? [shared.join(',')] : null;
+      }
+      var rows = [];
+      groups.forEach(function (group) {
+        var indices = checkedColumnIndices(group);
+        if (indices.length) { rows.push(indices.join(',')); }
+      });
+      return rows.length ? rows : null;
+    }
+    return null;
+  }
+
+  function fileDisplayName(file) {
+    if (file.name) { return String(file.name); }
+    var path = String(file.path || '');
+    var parts = path.split(/[\\\/]/);
+    return parts[parts.length - 1] || path;
+  }
+
+  /* ---------- Defaults: fill only fields the user has not touched ---------- */
+
+  function applyDefaults(defaults) {
+    if (!defaults) { return; }
+    Object.keys(defaults).forEach(function (name) {
+      if (name === 'columns') { return; }
+      var field = qs('#params .field[data-param="' + name + '"]');
+      if (!field || fieldHasUserEdit(field)) { return; }
+      var value = defaults[name];
+      if (value === null || value === undefined) { return; }
+      if (field.querySelector('[data-multi]')) {
+        setMultiDefault(field, value);
+        return;
+      }
+      var first = field.querySelector('[name]');
+      if (!first) { return; }
+      if (first.type === 'checkbox') {
+        first.checked = !!value;
+        return;
+      }
+      if (first.type === 'radio') {
+        qsa('input[type="radio"]', field).forEach(function (radio) {
+          radio.checked = String(radio.value) === String(value);
+        });
+        return;
+      }
+      if (first.tagName === 'SELECT') {
+        var text = String(value);
+        var found = qsa('option', first).some(function (option) {
+          return option.value === text;
+        });
+        if (found) { first.value = text; }
+        return;
+      }
+      first.value = String(value);
+    });
+  }
+
+  function fieldHasUserEdit(field) {
+    return field.getAttribute('data-user-edited') === '1' ||
+      !!field.querySelector('[data-user-edited="1"]');
+  }
+
+  function setMultiDefault(field, value) {
+    var items = Array.isArray(value) ? value : [value];
+    items = items.filter(function (item) {
+      return item !== null && item !== undefined;
+    }).map(function (item) {
+      return String(item);
+    });
+    if (!items.length) { return; }
+    var host = field.querySelector('.rows');
+    if (!host) { return; }
+    var sample = host.querySelector('.row');
+    if (!sample) { return; }
+    var rows = qsa('.row', host);
+    while (rows.length < items.length) {
+      host.appendChild(cloneMultiRow(sample));
+      rows = qsa('.row', host);
+    }
+    rows.forEach(function (row, index) {
+      var input = row.querySelector('input');
+      if (input) { input.value = index < items.length ? items[index] : ''; }
+    });
+    for (var i = rows.length - 1; i >= items.length; i -= 1) {
+      host.removeChild(rows[i]);
+    }
+  }
+
+  function cloneMultiRow(sample) {
+    var copy = sample.cloneNode(true);
+    qsa('input', copy).forEach(function (input) {
+      input.value = '';
+      input.removeAttribute('data-user-edited');
+    });
+    return copy;
+  }
+
+  function markUserEdit(target) {
+    if (!target || !target.getAttribute) { return; }
+    var field = closest(target, '#params .field');
+    if (!field) { return; }
+    target.setAttribute('data-user-edited', '1');
+    field.setAttribute('data-user-edited', '1');
+  }
+
+  function markFieldEdited(field) {
+    if (field) { field.setAttribute('data-user-edited', '1'); }
+  }
+
+  /* ---------- Browse: picker mode uses the system dialog, server mode uses the modal ---------- */
 
   function browseMode() {
     var modal = node('filepickModal');
@@ -435,6 +965,10 @@
     pickNative(rowIndex);
   }
 
+  function browseAll() {
+    browse(emptyRowIndex());
+  }
+
   function pickNative(rowIndex) {
     clearPathError();
     postJson('/api/pick', { kind: inputKind() }).then(function (result) {
@@ -445,11 +979,11 @@
       if (!path) { return; }
       setRowValue(rowIndex, path);
     }).catch(function () {
-      showPathError('无法打开系统文件选择框，请手动填写路径');
+      showPathError('Could not open the system file dialog. Enter the path manually');
     });
   }
 
-  /* ---------- 服务端文件浏览器：目录导航 + 多选回填 ---------- */
+  /* ---------- Server file browser: directory navigation + multi select ---------- */
 
   var filepick = {
     rowIndex: 0,
@@ -485,7 +1019,7 @@
     filepick.loading = true;
     clearFilepickError();
     showFilepickNote('');
-    setFilepickListMessage('加载中…');
+    setFilepickListMessage('Loading…');
     syncFilepick();
     var url = '/api/list?path=' + encodeURIComponent(path || '') +
       '&kind=' + encodeURIComponent(inputKind());
@@ -498,16 +1032,16 @@
     }).then(function (result) {
       filepick.loading = false;
       if (!result.ok || !result.data) {
-        setFilepickListMessage('该目录读取失败');
-        showFilepickError('无法读取该目录');
+        setFilepickListMessage('Could not read this directory');
+        showFilepickError('Could not read this directory');
         syncFilepick();
         return;
       }
       applyListing(result.data);
     }).catch(function () {
       filepick.loading = false;
-      setFilepickListMessage('该目录读取失败');
-      showFilepickError('无法连接服务端');
+      setFilepickListMessage('Could not read this directory');
+      showFilepickError('Could not connect to the server');
       syncFilepick();
     });
   }
@@ -518,7 +1052,7 @@
     node('filepickPath').value = filepick.current;
     node('filepickCurrent').textContent = data.rel || filepick.current;
     renderListing(data);
-    showFilepickNote(data.truncated ? '文件过多，列表已截断' : '');
+    showFilepickNote(data.truncated ? 'Too many files; the list was truncated' : '');
     syncFilepick();
   }
 
@@ -545,7 +1079,7 @@
       list.appendChild(row);
     });
     if (!list.children.length) {
-      list.appendChild(filepickMessage('这里没有 .' + inputKind() + ' 文件'));
+      list.appendChild(filepickMessage('No .' + inputKind() + ' files in this folder'));
     }
   }
 
@@ -695,26 +1229,38 @@
     });
   }
 
-  /* ---------- 拖拽投放：本地 file:// 直接填行，否则上传 ---------- */
+  /* ---------- Drop zone: local file:// paths fill rows, anything else uploads ---------- */
 
   function initDropzone() {
     var zone = node('dropzone');
     if (!zone) { return; }
+    var depth = 0;
     zone.addEventListener('dragenter', function (event) {
       event.preventDefault();
+      depth += 1;
       zone.classList.add('active');
     });
     zone.addEventListener('dragover', function (event) {
       event.preventDefault();
+      if (event.dataTransfer) { event.dataTransfer.dropEffect = 'copy'; }
       zone.classList.add('active');
     });
     zone.addEventListener('dragleave', function () {
-      zone.classList.remove('active');
+      depth -= 1;
+      if (depth <= 0) {
+        depth = 0;
+        zone.classList.remove('active');
+      }
     });
     zone.addEventListener('drop', function (event) {
       event.preventDefault();
+      depth = 0;
       zone.classList.remove('active');
       handleDrop(event);
+    });
+    window.addEventListener('dragend', function () {
+      depth = 0;
+      zone.classList.remove('active');
     });
   }
 
@@ -731,7 +1277,7 @@
     }
     var dropped = transfer.files;
     if (!dropped || !dropped.length) {
-      showPathError('没有读到拖入的文件，请改用「浏览…」');
+      showPathError('No files were read. Try Browse…');
       return;
     }
     uploadDroppedFiles(dropped);
@@ -780,60 +1326,152 @@
       fillPaths(paths.map(String), emptyRowIndex());
     }).catch(function () {
       if (zone) { zone.classList.remove('active'); }
-      showPathError('上传失败，请改用「浏览…」');
+      showPathError('Upload failed. Try Browse…');
     });
   }
 
-  /* ---------- 事件绑定 ---------- */
+  /* ---------- Command tooltip: summary, example and CLI hint on hover ---------- */
+
+  function initCommandTips() {
+    qsa('.cmd-item').forEach(function (item) {
+      item.addEventListener('mouseenter', function () { showCommandTip(item); });
+      item.addEventListener('mouseleave', hideCommandTip);
+      item.addEventListener('focus', function () { showCommandTip(item); });
+      item.addEventListener('blur', hideCommandTip);
+    });
+    window.addEventListener('scroll', hideCommandTip, true);
+    window.addEventListener('resize', hideCommandTip);
+  }
+
+  function showCommandTip(item) {
+    var tip = node('cmdTip');
+    if (!tip) { return; }
+    var summary = item.getAttribute('data-summary') || '';
+    var example = item.getAttribute('data-example') || '';
+    var name = item.getAttribute('data-command') || '';
+    var summaryLine = node('cmdTipSummary');
+    var exampleLine = node('cmdTipExample');
+    var hintLine = node('cmdTipHint');
+    if (summaryLine) {
+      summaryLine.textContent = summary;
+      summaryLine.hidden = !summary;
+    }
+    if (exampleLine) {
+      exampleLine.textContent = example ? 'e.g. ' + example : '';
+      exampleLine.hidden = !example;
+    }
+    if (hintLine) {
+      hintLine.textContent = name ? 'dit ' + name + ' -h for details' : '';
+      hintLine.hidden = !name;
+    }
+    tip.hidden = false;
+    positionCommandTip(item, tip);
+  }
+
+  function positionCommandTip(item, tip) {
+    var rect = item.getBoundingClientRect();
+    var tipRect = tip.getBoundingClientRect();
+    var gap = 12;
+    var left = rect.right + gap;
+    var flip = false;
+    if (left + tipRect.width > window.innerWidth - 8) {
+      left = rect.left - gap - tipRect.width;
+      flip = true;
+    }
+    if (left < 8) { left = 8; }
+    var top = rect.top + rect.height / 2 - tipRect.height / 2;
+    top = Math.max(8, Math.min(top, window.innerHeight - tipRect.height - 8));
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+    if (tip.classList.contains('flip') !== flip) {
+      tip.classList.toggle('flip', flip);
+    }
+  }
+
+  function hideCommandTip() {
+    var tip = node('cmdTip');
+    if (tip) { tip.hidden = true; }
+  }
+
+  /* ---------- Event wiring ---------- */
 
   function addRow(rows) {
     var sample = rows.querySelector('.row');
     if (!sample) { return null; }
     var copy = sample.cloneNode(true);
-    qsa('input', copy).forEach(function (input) { input.value = ''; });
+    qsa('input', copy).forEach(function (input) {
+      input.value = '';
+      input.removeAttribute('data-user-edited');
+    });
     rows.appendChild(copy);
     return copy;
+  }
+
+  function handleClick(event) {
+    var addPath = closest(event.target, '.path-add');
+    if (addPath) { showPathRows(); return; }
+    var removePath = closest(event.target, '.path-del');
+    if (removePath) {
+      removePathRow(closest(removePath, '.path-row'));
+      return;
+    }
+    var browseButton = closest(event.target, '.path-browse');
+    if (browseButton) {
+      var pathRow = closest(browseButton, '.path-row');
+      browse(qsa('#pathRows .path-row').indexOf(pathRow));
+      return;
+    }
+    var add = closest(event.target, '.row-add');
+    if (add) {
+      var rows = document.getElementById(add.getAttribute('data-rows'));
+      markFieldEdited(closest(add, '.field'));
+      var row = rows ? addRow(rows) : null;
+      if (row) {
+        var first = row.querySelector('input');
+        if (first) { first.focus(); }
+      }
+      return;
+    }
+    var remove = closest(event.target, '.row-del');
+    if (!remove) { return; }
+    var host = closest(remove, '.row');
+    if (!host) { return; }
+    markFieldEdited(closest(host, '.field'));
+    var list = host.parentNode;
+    if (list.querySelectorAll('.row').length <= 1) {
+      qsa('input', host).forEach(function (input) { input.value = ''; });
+    } else {
+      list.removeChild(host);
+    }
+  }
+
+  function handleInputEvent(event) {
+    var target = event.target;
+    if (!target || !target.tagName) { return; }
+    if (closest(target, '#pathRows')) {
+      state.showRows = true;
+      syncDropzoneState();
+      scheduleInspect();
+      return;
+    }
+    if (closest(target, '#columnsBody')) {
+      clearColumnsError();
+    }
+    markUserEdit(target);
   }
 
   function initEvents() {
     var button = renderButton();
     if (button) { button.addEventListener('click', draw); }
 
-    document.addEventListener('click', function (event) {
-      var addPath = closest(event.target, '.path-add');
-      if (addPath) { addPathRow('', true); return; }
-      var removePath = closest(event.target, '.path-del');
-      if (removePath) {
-        removePathRow(closest(removePath, '.path-row'));
-        return;
-      }
-      var browseButton = closest(event.target, '.path-browse');
-      if (browseButton) {
-        var pathRow = closest(browseButton, '.path-row');
-        browse(qsa('#pathRows .path-row').indexOf(pathRow));
-        return;
-      }
-      var add = closest(event.target, '.row-add');
-      if (add) {
-        var rows = document.getElementById(add.getAttribute('data-rows'));
-        var row = rows ? addRow(rows) : null;
-        if (row) {
-          var first = row.querySelector('input');
-          if (first) { first.focus(); }
-        }
-        return;
-      }
-      var remove = closest(event.target, '.row-del');
-      if (!remove) { return; }
-      var host = closest(remove, '.row');
-      if (!host) { return; }
-      var list = host.parentNode;
-      if (list.querySelectorAll('.row').length <= 1) {
-        qsa('input', host).forEach(function (input) { input.value = ''; });
-      } else {
-        list.removeChild(host);
-      }
-    });
+    document.addEventListener('click', handleClick);
+    document.addEventListener('input', handleInputEvent);
+    document.addEventListener('change', handleInputEvent);
+
+    var browseAllButton = node('browseAll');
+    if (browseAllButton) { browseAllButton.addEventListener('click', browseAll); }
+    var emptyButton = node('dropzoneEmpty');
+    if (emptyButton) { emptyButton.addEventListener('click', browseAll); }
 
     var image = node('chartImg');
     if (image) {
@@ -843,12 +1481,18 @@
       });
     }
 
+    initCommandTips();
     initFilepick();
     initDropzone();
   }
 
   function boot() {
+    var panel = node('columnsPanel');
+    state.columnsSupported = panel
+      ? panel.getAttribute('data-supported') === '1'
+      : false;
     initEvents();
+    syncDropzoneState();
   }
 
   if (document.readyState === 'loading') {

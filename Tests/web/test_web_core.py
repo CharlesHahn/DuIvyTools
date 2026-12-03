@@ -824,7 +824,7 @@ class TestValidate:
             core.COMMANDS["xvg_show"], {"input": [os.path.join(FIXTURES, "nope.xvg")]}
         )
         assert [error.field for error in errors] == ["input"]
-        assert "不存在" in errors[0].message
+        assert "file not found" in errors[0].message
 
     def test_wrong_suffix_is_reported(self):
         errors = core.validate(

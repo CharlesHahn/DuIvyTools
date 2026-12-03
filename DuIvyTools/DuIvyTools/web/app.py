@@ -16,10 +16,12 @@ the user clicks that button. Nothing is drawn on page load: the user picks the
 command, the paths and the options first.
 
 It is deliberately thin glue. Everything the interface knows lives in ``core.py``
-(pure functions: schema, argv, validation and artifact scanning), the directory
-listing lives in ``fsbrowse.py`` and the native dialog in ``picker.py``, and
-every side effect lives in ``jobs.py`` (the subprocess runner). The web layer
-never parses an input file: the command line is the only thing that reads a file.
+(pure functions: schema, argv, validation and artifact scanning), the header
+reader that pre-fills the form lives in ``inspect.py``, the directory listing
+lives in ``fsbrowse.py`` and the native dialog in ``picker.py``, and every side
+effect lives in ``jobs.py`` (the subprocess runner). No request parses a whole
+input: ``POST /api/inspect`` reads file headers only, and the command line stays
+the only thing that reads a file completely.
 
 Two invariants are enforced here rather than in the templates:
 
@@ -40,8 +42,8 @@ the application shuts down.
 
 Template contract (variable names ``workbench.html`` relies on):
 
-* ``spec``, ``input_kind``, ``browse_mode``, ``browse_start``, ``values`` (all
-  blank: nothing is read from a file), ``placeholders``, ``columns_shared``;
+* ``spec``, ``input_kind``, ``browse_mode``, ``browse_start``, ``values`` (the
+  argparse defaults of the command), ``placeholders``, ``columns_shared``;
 * ``visible_params`` / ``advanced_params`` (``ParamSpec`` objects, data tier
   first);
 * ``commands`` (the nine left column entries), ``error``;
@@ -89,7 +91,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.templating import Jinja2Templates
 
-from . import core, fsbrowse
+from . import core, fsbrowse, inspect
 from .jobs import Job, JobManager, Spawn
 from .picker import pick_file, picker_available
 
@@ -118,7 +120,7 @@ RUNS_DIR_NAME = "DIT_web_run"
 RUN_MARKER_NAME = ".dit_web"
 
 #: Probe written (and removed again) to prove the runs root is really writable
-#: before anything else happens, instead of failing when the user clicks 绘制.
+#: before anything else happens, instead of failing when the user clicks Draw.
 RUN_PROBE_NAME = ".dit_web_probe"
 
 _LOGGER = logging.getLogger(__name__)
@@ -146,16 +148,16 @@ TIER_ORDER = {"data": 0, "label": 1}
 
 #: Placeholder hints for the free-text fields whose meaning is easy to miss.
 PLACEHOLDERS: dict[str, str] = {
-    "colormap": "留空使用默认色图",
-    "legends": "与所选列数一致",
-    "additional_list": "例如 200",
-    "interpolation": "例如 cubic",
+    "colormap": "leave empty for the default colormap",
+    "legends": "one legend per selected column",
+    "additional_list": "e.g. 200",
+    "interpolation": "e.g. cubic",
 }
 
 #: Hint rendered under ``-c``. It is a UI note, not a replacement for the help
-#: text: the web layer does not parse the input file any more, so the user has to
-#: type the column numbers the command line would have taken.
-COLUMNS_HINT = "每行对应一个文件，多列用逗号，如 1,2、3"
+#: text: the panel offers the columns of the inspected files, and this line only
+#: explains the spelling of a hand typed row.
+COLUMNS_HINT = "One row per file, comma separated, e.g. 1,2 or 3"
 
 #: Browse modes. ``picker`` shows the native dialog through ``picker.py``;
 #: ``server`` lists directories over ``GET /api/list`` and lets the page render
@@ -199,7 +201,7 @@ STATUS_UNPROCESSABLE = 422
 ELAPSED_DECIMALS = 1
 
 INTERNAL_ERROR = "internal error"
-JOB_NOT_FOUND = "任务不存在"
+JOB_NOT_FOUND = "job not found"
 TOKEN_REQUIRED = "token required"
 RUNS_NOT_WRITABLE = "current directory is not writable: {}"
 RUNS_NOT_A_DIRECTORY = "run directory is not a directory: {}"
@@ -208,18 +210,19 @@ RUNS_NOT_OURS = (
     " (marker {} is missing)"
 )
 DOWNLOAD_FALLBACK_NAME = "download"
-UNKNOWN_COMMAND = "未知命令：{}"
-MISSING_FILE = "文件不存在：{}"
-BAD_BODY = "请求体不是合法 JSON"
-BAD_FORM = "form 必须是对象"
-BAD_FILES = "files 必须是文件路径列表"
-NO_FILES = "请至少选择一个文件"
-NO_CHART = "该任务没有图片产物"
-COLUMN_MISMATCH = "必须为 {} 个文件各填一行列号"
-NO_UPLOAD = "没有收到文件"
-BAD_UPLOAD_NAME = "上传文件名无效"
-UPLOAD_TOO_LARGE = "文件超过 200 MB：{}"
-UPLOAD_FAILED = "无法保存上传文件：{}"
+UNKNOWN_COMMAND = "unknown command: {}"
+MISSING_FILE = "file not found: {}"
+BAD_BODY = "request body is not valid JSON"
+BAD_FORM = "form must be an object"
+BAD_FILES = "files must be a list of file paths"
+NO_FILES = "select at least one file"
+NO_CHART = "this job has no image artifact"
+COLUMN_MISMATCH = "fill one column row per file ({} files)"
+NO_UPLOAD = "no file was uploaded"
+BAD_UPLOAD_NAME = "invalid upload file name"
+UPLOAD_TOO_LARGE = "file exceeds 200 MB: {}"
+UPLOAD_FAILED = "cannot save the uploaded file: {}"
+UPLOAD_TYPE = "file type must be: {}"
 
 
 # --------------------------------------------------------------------------- #
@@ -474,6 +477,7 @@ def _register_routes(application: FastAPI) -> None:
     """Attach every route of the interface, in page / api order."""
     application.add_api_route("/", _index, methods=["GET"])
     application.add_api_route("/api/render", _api_render, methods=["POST"])
+    application.add_api_route("/api/inspect", _api_inspect, methods=["POST"])
     application.add_api_route("/api/list", _api_list, methods=["GET"])
     application.add_api_route("/api/pick", _api_pick, methods=["POST"])
     application.add_api_route("/api/upload", _api_upload, methods=["POST"])
@@ -529,7 +533,8 @@ def _command_rows(current: str) -> list[dict[str, Any]]:
 
     The href only carries the command: the input paths live in the form of the
     page, and switching command keeps whatever the user already typed, because
-    that is client side state.
+    that is client side state. ``summary`` and ``example`` feed the hover tip of
+    one entry; both are English help strings of the CLI.
     """
     rows: list[dict[str, Any]] = []
     for kind in core.SUPPORTED_INPUT_KINDS:
@@ -539,6 +544,8 @@ def _command_rows(current: str) -> list[dict[str, Any]]:
                 {
                     "name": name,
                     "label": spec.label,
+                    "summary": spec.summary,
+                    "example": spec.example,
                     "active": name == current,
                 }
             )
@@ -557,7 +564,7 @@ async def _api_render(request: Request) -> Response:
     ``core.resolve_inputs`` (absolute, existing, right suffix -- there is no
     workspace to confine it to any more), ``core.validate`` is the same rule set
     the panel repeats client side, and the run directory is minted here, never
-    supplied by the browser. Only a click on the 绘制 button reaches this route,
+    supplied by the browser. Only a click on the Draw button reaches this route,
     and ``replace=True`` retires a still running job, so repeated clicks cannot
     stack up runs.
     """
@@ -699,6 +706,74 @@ def _column_rows(value: object) -> list[str]:
     return [str(item).strip() for item in items if str(item).strip()]
 
 
+async def _api_inspect(request: Request) -> Response:
+    """Inspect the selected files and derive the defaults the form should show.
+
+    Paths are resolved exactly like a render request. A row that cannot be
+    resolved is reported in ``errors`` with a 200, so the browser can still show
+    the files that were readable; a command outside ``core.COMMANDS`` is a 400.
+    """
+    payload = await _json_body(request)
+    spec = _inspect_command(payload)
+    rows = _inspect_rows(payload)
+    paths, errors = _inspect_targets(spec, rows)
+    body = inspect.inspection_payload(
+        spec.name, paths, _param_defaults(spec), errors
+    )
+    return JSONResponse(body)
+
+
+def _inspect_command(payload: Mapping[str, object]) -> core.CommandSpec:
+    """Resolve the ``command`` member of one inspect body (400 when unknown)."""
+    name = str(payload.get("command") or "").strip()
+    spec = core.COMMANDS.get(name)
+    if spec is None:
+        raise HTTPException(status_code=400, detail=UNKNOWN_COMMAND.format(name))
+    return spec
+
+
+def _inspect_rows(payload: Mapping[str, object]) -> list[object]:
+    """The ``files`` member of one inspect body (400 unless it is a list)."""
+    rows = payload.get("files") or []
+    if not isinstance(rows, list):
+        raise HTTPException(status_code=400, detail=BAD_FILES)
+    return rows
+
+
+def _inspect_targets(
+    spec: core.CommandSpec, rows: Sequence[object]
+) -> tuple[list[str], list[dict[str, str]]]:
+    """Resolve the submitted rows, keeping the readable ones when some fail."""
+    accepts = _input_accepts(spec)
+    try:
+        return list(core.resolve_inputs(rows, accepts)), []
+    except ValueError:
+        return _resolve_rows(rows, accepts)
+
+
+def _resolve_rows(
+    rows: Sequence[object], accepts: tuple[str, ...]
+) -> tuple[list[str], list[dict[str, str]]]:
+    """Resolve one row at a time so one bad path cannot hide the other rows."""
+    paths: list[str] = []
+    errors: list[dict[str, str]] = []
+    for row in rows:
+        try:
+            paths.append(core.resolve_inputs([row], accepts)[0])
+        except ValueError as error:
+            label = "" if row is None else str(row)
+            errors.append({"path": label, "message": str(error)})
+    return paths, errors
+
+
+def _param_defaults(spec: core.CommandSpec) -> dict[str, str]:
+    """The argparse default of every declared parameter, '' when it has none."""
+    return {
+        param.name: "" if param.default is None else str(param.default)
+        for param in spec.params
+    }
+
+
 def _api_list(
     request: Request, path: str = "", kind: str = DEFAULT_BROWSE_KIND
 ) -> dict[str, Any]:
@@ -714,8 +789,27 @@ def _api_list(
     start = _context(request).browse_start
     try:
         return fsbrowse.list_directory(path, start=start, kind=browse_kind)
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from None
+    except ValueError:
+        raise HTTPException(
+            status_code=400, detail=_list_failure(path, start)
+        ) from None
+
+
+def _list_failure(path: str, start: str) -> str:
+    """Describe a listing failure in English, whatever fsbrowse reported.
+
+    ``fsbrowse`` is a pure function layer that predates this wording; the browser
+    only ever sees the messages chosen here, so the JSON channel stays English.
+    """
+    label = path or start
+    if not label:
+        return "cannot list the current directory"
+    target = Path(os.path.realpath(os.path.expanduser(label)))
+    if not target.exists():
+        return f"path not found: {label}"
+    if not target.is_dir():
+        return f"not a directory: {label}"
+    return f"cannot read directory: {label}"
 
 
 async def _api_pick(request: Request) -> Response:
@@ -833,7 +927,7 @@ def _check_uploads(uploads: Sequence[UploadFile], names: Sequence[str]) -> None:
     """Refuse the whole batch on a bad suffix or on an oversized file."""
     for upload, name in zip(uploads, names):
         if os.path.splitext(name)[1].lower() not in UPLOAD_SUFFIXES:
-            raise ValueError("文件类型必须是：" + " ".join(UPLOAD_SUFFIXES))
+            raise ValueError(UPLOAD_TYPE.format(" ".join(UPLOAD_SUFFIXES)))
         if _upload_size(upload) > MAX_UPLOAD_BYTES:
             raise ValueError(UPLOAD_TOO_LARGE.format(name))
 
@@ -1059,13 +1153,15 @@ def _page_context(context: _Context, request: Request) -> dict[str, Any]:
 def _workbench_model(spec: core.CommandSpec) -> dict[str, Any]:
     """Everything the parameter panel needs for one command.
 
-    The file area keeps no server side state any more: the input rows are a
-    client side list of paths, and the page starts them empty because nothing is
-    read until the user renders.
+    The file area keeps no server side state: the input rows are a client side
+    list of paths, and the page starts them empty because nothing is read until
+    the user renders. The parameter fields, by contrast, start on the argparse
+    defaults of the command, so the first render already shows what the CLI would
+    use.
     """
     visible, advanced = _param_layout(spec)
     return {
-        "values": _blank_values(spec),
+        "values": _default_values(spec),
         "visible_params": visible,
         "advanced_params": advanced,
         "placeholders": PLACEHOLDERS,
@@ -1073,16 +1169,23 @@ def _workbench_model(spec: core.CommandSpec) -> dict[str, Any]:
     }
 
 
-def _blank_values(spec: core.CommandSpec) -> dict[str, object]:
-    """Every field starts empty: no value is derived from a file any more."""
+def _default_values(spec: core.CommandSpec) -> dict[str, object]:
+    """Pre-fill every field with the argparse default of the matching option.
+
+    ``None`` means the CLI declares no default, so the field stays empty; a
+    multi-value field starts as ``[]`` (only one row is rendered) and a flag as
+    ``False``. The defaults are display only: ``build_argv`` still skips empties.
+    """
     values: dict[str, object] = {}
     for param in spec.params:
         if param.kind in ("multi_text", "file_multi"):
             values[param.name] = []
         elif param.kind == "flag":
             values[param.name] = False
-        else:
+        elif param.default is None:
             values[param.name] = ""
+        else:
+            values[param.name] = str(param.default)
     return values
 
 
@@ -1221,7 +1324,7 @@ def serve(argv: Sequence[str] | None = None) -> None:
         )
     except RuntimeError as error:
         # The runs root is checked before the server starts: a directory that
-        # cannot be written must fail here, not when the user clicks 绘制.
+        # cannot be written must fail here, not when the user clicks Draw.
         raise SystemExit(f"dit web: {error}") from None
     url = _start_url(arguments.host, port, token)
     print(f"DuIvyTools web interface: {url}")
