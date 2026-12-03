@@ -71,13 +71,39 @@
     return !!(box && box.checked);
   }
 
+  /* How many empty labels DIT needs before it stops indexing the list. The
+     number is per command, because -l means a different thing to each: one
+     label per drawn series (compare, distribution, box), per figure column
+     (stack), per file group (ave bar), per file (scatter) or per data column
+     (xvg_show). Too few labels is an IndexError inside DIT, so every branch
+     errs on the generous side. */
   function legendCount() {
-    var count = pathRows().length;
-    (state.columnsFiles || []).forEach(function (file) {
-      var columns = (file && file.columns) || [];
-      if (columns.length > count) { count = columns.length; }
+    var name = command();
+    var files = state.columnsFiles || [];
+    var total = 0;
+    var widest = 0;
+    groupsForLegendCount().forEach(function (group) {
+      total += group.labels.length;
+      if (group.labels.length > widest) { widest = group.labels.length; }
     });
-    return Math.max(count, 1);
+    if (name === 'xvg_ave_bar' || name === 'xvg_show_scatter') {
+      return Math.max(pathRows().length, 1);
+    }
+    if (name === 'xvg_show') {
+      files.forEach(function (file) {
+        var columns = (file && file.columns) || [];
+        if (columns.length > widest) { widest = columns.length; }
+      });
+      return Math.max(widest, 1);
+    }
+    if (name === 'xvg_show_stack') { return Math.max(widest, 1); }
+    if (name === 'xpm_show' || name === 'xvg_rama') { return 1; }
+    return Math.max(total, 1);
+  }
+
+  function groupsForLegendCount() {
+    if (state.columnsMode !== 'series') { return []; }
+    return selectedLabelsByGroup();
   }
 
   function syncLegendInputs() {
@@ -1608,40 +1634,66 @@
     return groups;
   }
 
-  function syncColumnDependentFields() {
-    var command = command();
-    if (state.columnsMode === 'xy') {
-      /* A scatter legend belongs to a file, not to a column: the prefilled
-         column labels would be the wrong list, so leave it to DIT. */
-      if (!hideLegendChecked()) { setMultiValues(fieldByParam('legends'), []); }
-      return;
-    }
-    if (state.columnsMode !== 'series') { return; }
-    var groups = selectedLabelsByGroup();
+  function columnLinkage(command, mode, groups) {
     var flat = [];
     groups.forEach(function (group) { flat = flat.concat(group.labels); });
-    if (!flat.length) { return; }
+    var out = { legends: null, additionalList: null, ylabel: null };
+    if (mode === 'xy') {
+      // A scatter legend belongs to a file, not to a column.
+      out.legends = [];
+      return out;
+    }
+    if (mode !== 'series' || !groups.length) { return out; }
     if (command === 'xvg_ave_bar') {
       // -l is one label per file group here, -al is one title per column.
-      setMultiValues(fieldByParam('additional_list'), groups[0] ? groups[0].labels : []);
-      if (!hideLegendChecked()) { setMultiValues(fieldByParam('legends'), []); }
-      return;
+      out.additionalList = groups[0] ? groups[0].labels.slice() : [];
+      out.legends = [];
+      return out;
     }
-    var legends = flat;
     if (command === 'xvg_box_compare') {
-      legends = [];
+      out.legends = [];
       groups.forEach(function (group) {
         var name = group.file && group.file.name ? String(group.file.name) : '';
         group.labels.forEach(function (label) {
-          legends.push(name ? label + ' - ' + name : label);
+          out.legends.push(name ? label + ' - ' + name : label);
         });
       });
     } else if (command === 'xvg_show_stack') {
+      // One list cannot describe figures whose column counts differ.
       var counts = groups.map(function (group) { return group.labels.length; });
       var same = counts.every(function (count) { return count === counts[0]; });
-      legends = same ? groups[0].labels.slice() : [];
+      out.legends = same ? groups[0].labels.slice() : [];
+    } else {
+      out.legends = flat.slice();
     }
-    if (!hideLegendChecked()) { setMultiValues(fieldByParam('legends'), legends); }
+    out.ylabel = flat.length === 1 ? flat[0] : null;
+    return out;
+  }
+
+  function syncColumnDependentFields() {
+    if (!state.columnsMode || state.columnsMode === 'none') { return; }
+    var groups = selectedLabelsByGroup();
+    var plan = columnLinkage(command(), state.columnsMode, groups);
+    if (plan.legends !== null && !hideLegendChecked()) {
+      setMultiValues(fieldByParam('legends'), plan.legends);
+    }
+    if (plan.additionalList !== null && !hideLegendChecked()) {
+      setMultiValues(fieldByParam('additional_list'), plan.additionalList);
+    }
+    if (plan.ylabel !== null) {
+      var field = fieldByParam('ylabel');
+      if (field && !fieldHasUserEdit(field)) {
+        var input = field.querySelector('input[name]');
+        if (input) { input.value = plan.ylabel; }
+      }
+    } else if (plan.legends !== null) {
+      var fallback = fieldByParam('ylabel');
+      var file = groups.length ? groups[0].file : null;
+      if (fallback && !fieldHasUserEdit(fallback) && file && file.ylabel) {
+        var box = fallback.querySelector('input[name]');
+        if (box) { box.value = file.ylabel; }
+      }
+    }
   }
 
   function handleInputEvent(event) {
