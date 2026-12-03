@@ -56,7 +56,7 @@ class XVG(log):
                         f"you must specify a file with suffix .xvg, instead of {xvgfile}"
                     )
                 with open(xvgfile, "r") as fo:
-                    lines = fo.readlines()
+                    lines = [line for line in fo.readlines() if line.strip()]
             else:
                 lines = xvgfile
             self.parse_xvg(lines)
