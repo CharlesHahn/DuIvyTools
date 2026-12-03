@@ -12,7 +12,10 @@ The tests pin down the things the web UI cannot get wrong:
   ``-eg matplotlib``, and no output path can leave the per-job run directory;
 * the file and column semantics of the CLI: which commands really draw one figure
   from a file list (``multi_file``) and how many ``-c`` lists they read
-  (``columns_scope``), both pinned per command against a hand written table.
+  (``columns_scope``), both pinned per command against a hand written table;
+* input resolution: a row is one path -- absolute, or resolved against the cwd --
+  that must exist and carry the suffix its command reads; there is no root
+  boundary to confine it to.
 
 They also cover validation, path confinement, workspace / artifact scanning, and
 the tombstone that keeps the parsing helpers out of the module: the web layer does
@@ -1100,6 +1103,52 @@ class TestConfine:
 
 
 # ============================================================================
+# resolve_input() / resolve_inputs()
+# ============================================================================
+
+
+class TestResolveInputs:
+    """A submitted row is one path: existing and of the suffix the command reads."""
+
+    @pytest.fixture
+    def tree(self, tmp_path):
+        root = tmp_path / "inputs"
+        (root / "xvg").mkdir(parents=True)
+        (root / "xvg" / "x.xvg").write_text('@title "x"\n0 1\n', encoding="utf-8")
+        (root / "y.xpm").write_text("/* xpm */\n", encoding="utf-8")
+        return root
+
+    def test_absolute_path_is_returned(self, tree):
+        target = tree / "xvg" / "x.xvg"
+        assert core.resolve_input(str(target), (".xvg",)) == os.path.realpath(target)
+
+    def test_relative_path_is_resolved_against_the_cwd(self, tree, monkeypatch):
+        monkeypatch.chdir(tree)
+        assert core.resolve_input("xvg/x.xvg", (".xvg",)) == os.path.realpath(
+            tree / "xvg" / "x.xvg"
+        )
+
+    def test_missing_file_raises(self, tree):
+        with pytest.raises(ValueError):
+            core.resolve_input(str(tree / "xvg" / "absent.xvg"), (".xvg",))
+
+    def test_wrong_suffix_raises(self, tree):
+        with pytest.raises(ValueError):
+            core.resolve_input(str(tree / "y.xpm"), (".xvg",))
+
+    def test_blank_path_raises(self):
+        with pytest.raises(ValueError):
+            core.resolve_input("   ", (".xvg",))
+
+    def test_home_is_expanded(self, tree, monkeypatch):
+        monkeypatch.setenv("HOME", str(tree))
+        monkeypatch.setenv("USERPROFILE", str(tree))
+        assert core.resolve_input("~/xvg/x.xvg", (".xvg",)) == os.path.realpath(
+            tree / "xvg" / "x.xvg"
+        )
+
+
+# ============================================================================
 # scan_workspace()
 # ============================================================================
 
@@ -1326,12 +1375,11 @@ class TestParsingHelpersAreGone:
         assert "meta_key" not in fields
 
     def test_core_names_no_cache_or_home_directory(self):
-        """Every write the web layer makes is inside the runs root."""
+        """Writes stay inside the runs root; only inputs may expand ``~``."""
         source = _read(CORE_PATH)
         for needle in (
             ".cache",
             "Path.home",
-            "expanduser",
             "file_metadata",
             "prefill_labels",
             "recent_workspaces",

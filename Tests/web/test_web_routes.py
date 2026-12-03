@@ -5,17 +5,16 @@ The interface is a three column workbench, so the tests here pin down the
 contract of that shape:
 
 * the left column lists the nine plotting commands flat, each with its label;
-* the middle column only offers files the selected command can read, ticks the
-  selection carried by the query string, and uses radios for single file
-  commands (``xvg_show`` is one of them: it saves one figure per file). A file row
-  is nothing but its name: the web layer never parses an input file;
+* the middle column is a list of absolute paths the user browsed, dropped or
+  typed; the page starts with exactly one empty row and keeps no server side
+  file state -- the web layer never parses an input file;
 * the right column renders the visible tiers only, keeps the advanced ones
   collapsed, prefills nothing, and renders ``-c`` as ordinary text rows (one row
   per file, a single row for ``xvg_ave_bar``);
 * drawing is explicit: the page carries one 绘制 button, and no GET ever starts a
-  job -- ``POST /api/render`` confines the files, validates through ``core`` and
-  starts one job with ``replace=True``; ``GET /chart/{id}`` serves that job's
-  first image with ``no-store``;
+  job -- ``POST /api/render`` resolves the absolute paths, validates through
+  ``core`` and starts one job with ``replace=True``; ``GET /chart/{id}`` serves
+  that job's first image with ``no-store``;
 * ``DIT_web_run`` lives in the directory ``dit web`` was started in, is cleared on
   start up, receives every run, and is removed again when the application shuts
   down; nothing else is written anywhere (no home directory, no workspace);
@@ -98,8 +97,6 @@ SECURITY_HEADER_EXPECTATIONS = {
 CMD_ITEM = re.compile(r'<a class="cmd-item[^"]*"[^>]*data-command="([^"]+)"')
 CMD_LABEL = re.compile(r'<span class="cmd-label">([^<]*)</span>')
 WIDGET = re.compile(r"<(?:input|select|textarea)\b")
-CLICKED = re.compile(r'<input type="(?:checkbox|radio)" name="file" value="([^"]+)" checked')
-FILE_META = re.compile(r'class="file-meta"')
 
 
 # --------------------------------------------------------------------------- #
@@ -181,10 +178,10 @@ class FakeSpawn:
 class Harness:
     """One application, one client and the stubbed process runner."""
 
-    def __init__(self, runs_dir=None, root=None, spawn=None):
+    def __init__(self, runs_dir=None, browse_start="", spawn=None):
         self.spawn = spawn or FakeSpawn()
         self.app = app_module.create_app(
-            root=root, runs_dir=runs_dir, spawn=self.spawn
+            runs_dir=runs_dir, browse_start=browse_start, spawn=self.spawn
         )
         self.client = TestClient(self.app)
 
@@ -204,14 +201,6 @@ class Harness:
     def runs_dir(self):
         """The scratch root every run directory is created under."""
         return self.app.state.runs_root
-
-    def mount(self, path):
-        """Mount a workspace through the route the workbench posts to."""
-        response = self.client.post(
-            "/workspace", data={"root": str(path)}, follow_redirects=False
-        )
-        assert response.status_code == 302, response.text
-        return response
 
     def page(self, query=""):
         """Get the workbench page and insist it rendered."""
@@ -254,21 +243,26 @@ def _fixture(*parts):
     return os.path.join(FIXTURES, *parts)
 
 
+#: The fixture tree every render payload points at. The rows are absolute paths
+#: now, so the tree is created once at import time; ``_xvg_render`` (defined
+#: below) resolves its relative defaults against it, and ``workspace`` only hands
+#: the same directory to the tests that snapshot it.
+_WORKSPACE = tempfile.mkdtemp(prefix="dit-web-routes-ws-")
+for _name in ("xvg", "xpm"):
+    os.makedirs(os.path.join(_WORKSPACE, _name), exist_ok=True)
+shutil.copy2(_fixture("xvg", "gyrate.xvg"), os.path.join(_WORKSPACE, "xvg", "gyrate.xvg"))
+shutil.copy2(_fixture("xvg", "rmsd.xvg"), os.path.join(_WORKSPACE, "xvg", "rmsd.xvg"))
+shutil.copy2(_fixture("xvg", "rama.xvg"), os.path.join(_WORKSPACE, "xvg", "rama.xvg"))
+shutil.copy2(_fixture("xpm", "gibbs.xpm"), os.path.join(_WORKSPACE, "xpm", "gibbs.xpm"))
+# Kinds no web command consumes any more: they stay in the tree, unlisted.
+shutil.copy2(_fixture("ndx", "hbond.ndx"), os.path.join(_WORKSPACE, "hbond.ndx"))
+shutil.copy2(_fixture("mdp", "test.mdp"), os.path.join(_WORKSPACE, "test.mdp"))
+
+
 @pytest.fixture(scope="module")
 def workspace():
-    """A workspace with one directory per kind, plus kinds nothing can read."""
-    root = tempfile.mkdtemp(prefix="dit-web-routes-ws-")
-    for name in ("xvg", "xpm"):
-        os.makedirs(os.path.join(root, name), exist_ok=True)
-    shutil.copy2(_fixture("xvg", "gyrate.xvg"), os.path.join(root, "xvg", "gyrate.xvg"))
-    shutil.copy2(_fixture("xvg", "rmsd.xvg"), os.path.join(root, "xvg", "rmsd.xvg"))
-    shutil.copy2(_fixture("xvg", "rama.xvg"), os.path.join(root, "xvg", "rama.xvg"))
-    shutil.copy2(_fixture("xpm", "gibbs.xpm"), os.path.join(root, "xpm", "gibbs.xpm"))
-    # Kinds no web command consumes any more: they must stay out of the file
-    # list of every command.
-    shutil.copy2(_fixture("ndx", "hbond.ndx"), os.path.join(root, "hbond.ndx"))
-    shutil.copy2(_fixture("mdp", "test.mdp"), os.path.join(root, "test.mdp"))
-    return root
+    """The module level fixture tree, addressed by absolute paths."""
+    return _WORKSPACE
 
 
 @pytest.fixture
@@ -279,15 +273,14 @@ def runs_dir():
 
 @pytest.fixture
 def harness(runs_dir):
-    """An application with no workspace mounted yet."""
+    """An application with its own throwaway runs root."""
     with Harness(runs_dir) as created:
         yield created
 
 
 @pytest.fixture
-def mounted(harness, workspace):
-    """The application with the fixture workspace mounted."""
-    harness.mount(workspace)
+def mounted(harness):
+    """The application: the file rows are absolute paths, nothing is mounted."""
     return harness
 
 
@@ -323,11 +316,6 @@ def _widget_count(fragment):
     return len(WIDGET.findall(fragment))
 
 
-def _checked_files(html):
-    """The file paths whose input is rendered as checked."""
-    return CLICKED.findall(html)
-
-
 def _tree_snapshot(root):
     """``{relative path: (size, mtime_ns)}`` for every entry below ``root``."""
     snapshot = {}
@@ -349,9 +337,13 @@ def _inside(path, parent):
         return False
 
 
-def _xvg_render(files=("xvg/gyrate.xvg",), command="xvg_show", **extra):
-    """A minimal valid render payload for an xvg command."""
-    payload = {"command": command, "files": list(files), "values": {}}
+def _xvg_render(files=("xvg/gyrate.xvg",), command="xvg_show", root=None, **extra):
+    """A minimal valid render payload; relative rows are made absolute."""
+    base = root or _WORKSPACE
+    resolved = [
+        item if os.path.isabs(item) else os.path.join(base, item) for item in files
+    ]
+    payload = {"command": command, "files": resolved, "values": {}}
     payload.update(extra)
     return payload
 
@@ -421,120 +413,22 @@ def test_index_rejects_an_unknown_command(mounted):
     assert "未知命令" in response.text
 
 
-def test_command_links_carry_the_current_selection(mounted):
-    """Switching command keeps the selected files (no JavaScript needed)."""
-    html = mounted.page("?command=xvg_show&file=xvg/gyrate.xvg").text
+def test_the_file_area_is_one_empty_path_row(mounted):
+    """The file area is a path list: one empty row, no server side listing."""
+    html = mounted.page().text
 
-    assert 'href="/?command=xvg_compare&amp;file=xvg/gyrate.xvg"' in html
+    assert 'id="pathPanel"' in html
+    assert 'id="pathRows"' in html
+    assert html.count('<div class="path-row">') == 1
+    inputs = re.findall(r'<input[^>]*class="path-input"[^>]*>', html)
+    assert len(inputs) == 1
+    assert "value=" not in inputs[0]
+    assert 'id="fileList"' not in html
 
 
 # --------------------------------------------------------------------------- #
-# The middle column: file selection
+# The chart area
 # --------------------------------------------------------------------------- #
-
-
-def test_file_list_only_offers_xvg_files_to_an_xvg_command(mounted):
-    """``xvg_show`` lists the xvg files and nothing else."""
-    html = mounted.page("?command=xvg_show").text
-
-    assert "xvg/gyrate.xvg" in html
-    assert "xvg/rmsd.xvg" in html
-    assert "gibbs.xpm" not in html
-    assert "hbond.ndx" not in html
-
-
-def test_file_list_only_offers_xpm_files_to_the_xpm_command(mounted):
-    """``xpm_show`` lists the xpm files and nothing else."""
-    html = mounted.page("?command=xpm_show").text
-
-    assert "xpm/gibbs.xpm" in html
-    assert "gyrate.xvg" not in html
-    assert "rmsd.xvg" not in html
-
-
-def _file_list(html):
-    """The middle column's file picker only (no command labels, no panel)."""
-    marker = 'id="fileList"'
-    assert marker in html, "the file list is missing"
-    return html.split(marker, 1)[1].split('id="chartCard"', 1)[0]
-
-
-def test_file_rows_show_the_name_and_nothing_else(mounted):
-    """No parse, no summary: a row is the file name, full stop."""
-    for query in ("?command=xvg_show", "?command=xpm_show"):
-        listed = _file_list(mounted.page(query).text)
-        assert "行 ×" not in listed, query
-        assert "矩阵" not in listed, query
-        assert "无法解析" not in listed, query
-        assert not FILE_META.findall(listed), query
-
-
-def test_selected_files_are_rendered_as_checked(mounted):
-    """``?file=`` decides the ticked rows of the file list."""
-    html = mounted.page("?command=xvg_show&file=xvg/gyrate.xvg").text
-
-    assert _checked_files(html) == ["xvg/gyrate.xvg"]
-
-
-def test_several_files_can_be_selected_for_a_multi_file_command(mounted):
-    """``xvg_compare`` draws one figure from the whole list, so checkboxes."""
-    html = mounted.page(
-        "?command=xvg_compare&file=xvg/gyrate.xvg&file=xvg/rmsd.xvg"
-    ).text
-
-    assert 'type="checkbox" name="file"' in html
-    assert set(_checked_files(html)) == {"xvg/gyrate.xvg", "xvg/rmsd.xvg"}
-
-
-def test_single_file_commands_use_radio_inputs(mounted):
-    """``xvg_show``, ``xvg_rama`` and ``xpm_show`` read one file: radios."""
-    for command in ("xvg_show", "xvg_rama", "xpm_show"):
-        html = mounted.page(f"?command={command}").text
-        assert 'type="radio" name="file"' in html, command
-        assert 'type="checkbox" name="file"' not in html, command
-
-
-def test_xvg_show_is_single_file_because_it_saves_one_figure_per_file(mounted):
-    """`xvg_show` loops over `-f`, so the second file would be an orphan figure."""
-    html = mounted.page(
-        "?command=xvg_show&file=xvg/gyrate.xvg&file=xvg/rmsd.xvg"
-    ).text
-
-    assert 'type="radio" name="file"' in html
-    assert _checked_files(html) == ["xvg/gyrate.xvg"]
-
-
-def test_single_file_command_keeps_only_the_first_selection(mounted):
-    """Ticking a second file replaces the first one instead of adding it."""
-    html = mounted.page(
-        "?command=xvg_rama&file=xvg/gyrate.xvg&file=xvg/rmsd.xvg"
-    ).text
-
-    assert _checked_files(html) == ["xvg/gyrate.xvg"]
-
-
-def test_a_file_of_another_kind_is_dropped_from_the_selection(mounted):
-    """An xvg carried over to ``xpm_show`` must not stay selected."""
-    html = mounted.page("?command=xpm_show&file=xvg/gyrate.xvg").text
-
-    assert _checked_files(html) == []
-
-
-def test_an_absolute_path_selects_the_same_row(mounted, workspace):
-    """A hand written absolute path resolves to its workspace relative row."""
-    absolute = os.path.join(workspace, "xvg", "gyrate.xvg")
-    html = mounted.page(f"?command=xvg_show&file={absolute}").text
-
-    assert _checked_files(html) == ["xvg/gyrate.xvg"]
-
-
-def test_mount_form_is_offered_without_a_workspace(harness):
-    """The middle column offers the mount form until a root exists."""
-    html = harness.page().text
-
-    assert 'action="/workspace"' in html
-    assert 'name="root"' in html
-    assert 'name="command" value="xvg_show"' in html
 
 
 def test_the_empty_chart_area_invites_a_selection(harness):
@@ -553,7 +447,7 @@ def test_the_empty_chart_area_invites_a_selection(harness):
 
 def test_the_page_has_one_explicit_draw_button(mounted):
     """The only way to start a run is the 绘制 button in the parameter panel."""
-    html = mounted.page("?command=xvg_show&file=xvg/gyrate.xvg").text
+    html = mounted.page("?command=xvg_show").text
     panel = _panel(html)
 
     assert 'id="renderBtn"' in panel
@@ -564,7 +458,7 @@ def test_the_page_has_one_explicit_draw_button(mounted):
 
 def test_visible_parameters_are_few_and_never_advanced(mounted):
     """``xvg_show`` keeps the panel short: four widgets, all visible tiers."""
-    html = mounted.page("?command=xvg_show&file=xvg/gyrate.xvg").text
+    html = mounted.page("?command=xvg_show").text
     visible = _visible_panel(html)
 
     assert _widget_count(visible) <= 6
@@ -585,7 +479,7 @@ def test_visible_parameters_are_few_and_never_advanced(mounted):
 
 def test_advanced_parameters_are_collapsed(mounted):
     """Micro tuning lives in a closed ``details`` element."""
-    html = mounted.page("?command=xvg_show&file=xvg/gyrate.xvg").text
+    html = mounted.page("?command=xvg_show").text
     panel = _panel(html)
     advanced = panel.split('<details class="advanced">', 1)[1]
 
@@ -598,8 +492,8 @@ def test_advanced_parameters_are_collapsed(mounted):
 
 
 def test_nothing_is_prefilled_from_the_file(mounted):
-    """The header of the selected file is never read into the form."""
-    html = mounted.page("?command=xvg_show&file=xvg/gyrate.xvg").text
+    """Nothing is prefilled: the page never reads an input file."""
+    html = mounted.page("?command=xvg_show").text
 
     assert 'value="Time (ps)"' not in html
     assert 'value="Rg (nm)"' not in html
@@ -611,7 +505,7 @@ def test_nothing_is_prefilled_from_the_file(mounted):
 
 def test_data_tier_comes_before_the_label_tier(mounted):
     """``-cmap`` (what the figure is) precedes ``-t`` (how it is annotated)."""
-    html = mounted.page("?command=xvg_show_scatter&file=xvg/gyrate.xvg").text
+    html = mounted.page("?command=xvg_show_scatter").text
     visible = _visible_panel(html)
 
     assert visible.index('data-param="colormap"') < visible.index(
@@ -621,9 +515,7 @@ def test_data_tier_comes_before_the_label_tier(mounted):
 
 def test_columns_are_plain_text_rows(mounted):
     """``-c`` is a text field again: no column names are parsed or ticked."""
-    html = mounted.page(
-        "?command=xvg_compare&file=xvg/gyrate.xvg&file=xvg/rmsd.xvg"
-    ).text
+    html = mounted.page("?command=xvg_compare").text
     panel = _panel(html)
 
     assert 'data-param="columns"' in panel
@@ -642,9 +534,7 @@ def test_columns_are_plain_text_rows(mounted):
 
 def test_xvg_ave_bar_renders_a_single_column_row(mounted):
     """``xvg_ave_bar`` reads ``columns[0]``: one row, no add button."""
-    html = mounted.page(
-        "?command=xvg_ave_bar&file=xvg/gyrate.xvg&file=xvg/rmsd.xvg"
-    ).text
+    html = mounted.page("?command=xvg_ave_bar").text
 
     assert 'id="f_columns_0"' in html
     assert 'id="f_columns_1"' not in html
@@ -655,9 +545,7 @@ def test_xvg_ave_bar_renders_a_single_column_row(mounted):
 def test_commands_without_columns_have_no_column_field(mounted):
     """Only the commands declaring ``-c`` get the column rows."""
     for command in ("xvg_show", "xvg_rama", "xpm_show"):
-        html = mounted.page(f"?command={command}&file=" + (
-            "xpm/gibbs.xpm" if command == "xpm_show" else "xvg/gyrate.xvg"
-        )).text
+        html = mounted.page(f"?command={command}").text
         panel = _panel(html)
         assert 'data-param="columns"' not in panel, command
         assert "每行对应一个文件" not in panel, command
@@ -665,11 +553,9 @@ def test_commands_without_columns_have_no_column_field(mounted):
 
 def test_parameters_are_rendered_as_the_declared_widgets(mounted):
     """Choice -> select, text -> input, multi text -> rows."""
-    scatter = mounted.page("?command=xvg_show_scatter&file=xvg/gyrate.xvg").text
-    distribution = mounted.page(
-        "?command=xvg_show_distribution&file=xvg/gyrate.xvg"
-    ).text
-    xpm = mounted.page("?command=xpm_show&file=xpm/gibbs.xpm").text
+    scatter = mounted.page("?command=xvg_show_scatter").text
+    distribution = mounted.page("?command=xvg_show_distribution").text
+    xpm = mounted.page("?command=xpm_show").text
 
     assert '<select id="f_mode"' in distribution
     assert 'data-multi="1"' in distribution
@@ -692,64 +578,6 @@ def test_the_params_fragment_route_is_gone(mounted):
 
 
 # --------------------------------------------------------------------------- #
-# POST /workspace
-# --------------------------------------------------------------------------- #
-
-
-def test_mount_redirects_to_the_current_command(harness, workspace):
-    """A successful mount returns to the workbench, same command."""
-    response = harness.client.post(
-        "/workspace",
-        data={"root": str(workspace), "command": "xpm_show"},
-        follow_redirects=False,
-    )
-
-    assert response.status_code == 302
-    assert response.headers["location"] == "/?command=xpm_show"
-    assert harness.store["root"] == os.path.realpath(workspace)
-
-
-def test_mount_failure_redirects_with_a_banner(harness):
-    """A missing directory comes back as ``?error=`` on the workbench."""
-    missing = os.path.join(tempfile.mkdtemp(prefix="dit-web-routes-x-"), "gone")
-
-    response = harness.client.post(
-        "/workspace", data={"root": missing}, follow_redirects=False
-    )
-
-    assert response.status_code == 302
-    location = response.headers["location"]
-    assert location.startswith("/?command=")
-    assert "error=" in location
-    page = harness.client.get(location)
-    assert page.status_code == 200
-    assert "目录不存在" in page.text
-
-
-def test_mount_requires_the_root_field(harness):
-    """An empty body is refused with the mounting message."""
-    response = harness.client.post(
-        "/workspace", data={}, follow_redirects=False
-    )
-
-    assert response.status_code == 302
-    assert "error=" in response.headers["location"]
-    page = harness.client.get(response.headers["location"])
-    assert "请填写工作区路径" in page.text
-
-
-def test_mount_rejects_a_command_outside_the_workbench(harness, workspace):
-    """Only a known command survives the redirect's query string."""
-    response = harness.client.post(
-        "/workspace",
-        data={"root": str(workspace), "command": "xvg_ave"},
-        follow_redirects=False,
-    )
-
-    assert response.headers["location"] == "/?command=xvg_show"
-
-
-# --------------------------------------------------------------------------- #
 # POST /api/render
 # --------------------------------------------------------------------------- #
 
@@ -767,24 +595,53 @@ def test_render_rejects_an_empty_file_list(mounted):
 def test_render_reports_a_missing_required_column(mounted):
     """``xvg_compare`` needs ``-c``; the error names the field."""
     response = mounted.render(
-        {
-            "command": "xvg_compare",
-            "files": ["xvg/gyrate.xvg"],
-            "values": {},
-        }
+        _xvg_render(files=("xvg/gyrate.xvg",), command="xvg_compare")
     )
 
     assert response.status_code == 400
     assert [error["field"] for error in response.json()["errors"]] == ["columns"]
 
 
-def test_render_rejects_a_path_outside_the_workspace(mounted):
-    """Confinement happens before anything is started."""
-    response = mounted.render(_xvg_render(files=("../outside.xvg",)))
+def test_render_accepts_a_path_outside_the_workspace(mounted, tmp_path):
+    """There is no root any more: any absolute path the user browsed is valid."""
+    outside = tmp_path / "outside.xvg"
+    outside.write_text('@title "outside"\n0 1\n', encoding="utf-8")
+    assert not _inside(outside, _WORKSPACE)
+
+    response = mounted.render(_xvg_render(files=(str(outside),)))
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["job_id"]
+    argv = payload["argv"]
+    assert argv[argv.index("-f") + 1] == os.path.realpath(outside)
+
+
+def test_render_rejects_a_missing_file(mounted):
+    """A resolved row must name an existing file; the error names ``input``."""
+    response = mounted.render(_xvg_render(files=("xvg/absent.xvg",)))
 
     assert response.status_code == 400
     assert response.json()["errors"][0]["field"] == "input"
+    assert "不存在" in response.json()["errors"][0]["message"]
     assert mounted.spawn.calls == []
+
+
+def test_render_resolves_a_relative_path_against_the_cwd(
+    mounted, tmp_path, monkeypatch
+):
+    """A hand typed relative path is resolved where ``dit web`` runs."""
+    target = tmp_path / "typed.xvg"
+    target.write_text('@title "typed"\n0 1\n', encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    response = mounted.render(
+        {"command": "xvg_show", "files": ["typed.xvg"], "values": {}}
+    )
+
+    assert response.status_code == 200, response.text
+    argv = response.json()["argv"]
+    assert argv[argv.index("-f") + 1] == os.path.realpath(target)
 
 
 def test_render_rejects_a_wrong_file_suffix(mounted):
@@ -792,6 +649,7 @@ def test_render_rejects_a_wrong_file_suffix(mounted):
     response = mounted.render(_xvg_render(files=("xpm/gibbs.xpm",)))
 
     assert response.status_code == 400
+    assert response.json()["errors"][0]["field"] == "input"
     assert ".xvg" in response.json()["errors"][0]["message"]
 
 
@@ -801,14 +659,6 @@ def test_render_rejects_an_unknown_command(mounted):
 
     assert response.status_code == 400
     assert response.json()["error"]
-
-
-def test_render_requires_a_mounted_workspace(harness):
-    """Without a root there is nothing to confine the files against."""
-    response = harness.render(_xvg_render())
-
-    assert response.status_code == 409
-    assert "error" in response.json()
 
 
 def test_render_rejects_a_non_json_body(mounted):
@@ -850,11 +700,11 @@ def test_render_starts_one_job_inside_the_run_root(mounted, runs_dir):
 def test_render_turns_the_rows_into_column_tokens(mounted):
     """``["1,2", "1"]`` reaches DIT as ``-c 1,2 1``."""
     response = mounted.render(
-        {
-            "command": "xvg_compare",
-            "files": ["xvg/gyrate.xvg", "xvg/rmsd.xvg"],
-            "values": {"columns": ["1,2", "1"]},
-        }
+        _xvg_render(
+            files=("xvg/gyrate.xvg", "xvg/rmsd.xvg"),
+            command="xvg_compare",
+            values={"columns": ["1,2", "1"]},
+        )
     )
 
     assert response.status_code == 200, response.text
@@ -866,11 +716,11 @@ def test_render_turns_the_rows_into_column_tokens(mounted):
 def test_render_keeps_a_column_token_verbatim(mounted):
     """``2-7`` is a valid DIT column list and must not be normalised away."""
     response = mounted.render(
-        {
-            "command": "xvg_show_stack",
-            "files": ["xvg/gyrate.xvg"],
-            "values": {"columns": ["2-7"]},
-        }
+        _xvg_render(
+            files=("xvg/gyrate.xvg",),
+            command="xvg_show_stack",
+            values={"columns": ["2-7"]},
+        )
     )
 
     assert response.status_code == 200, response.text
@@ -881,11 +731,11 @@ def test_render_keeps_a_column_token_verbatim(mounted):
 def test_render_refuses_a_missing_column_row(mounted):
     """The rows must match the file list, or DIT would fail later."""
     response = mounted.render(
-        {
-            "command": "xvg_compare",
-            "files": ["xvg/gyrate.xvg", "xvg/rmsd.xvg"],
-            "values": {"columns": ["1"]},
-        }
+        _xvg_render(
+            files=("xvg/gyrate.xvg", "xvg/rmsd.xvg"),
+            command="xvg_compare",
+            values={"columns": ["1"]},
+        )
     )
 
     assert response.status_code == 400
@@ -896,11 +746,11 @@ def test_render_refuses_a_missing_column_row(mounted):
 def test_render_sends_one_shared_column_list(mounted, columns):
     """``xvg_ave_bar`` reads only ``columns[0]``, so ``-c`` carries one value."""
     response = mounted.render(
-        {
-            "command": "xvg_ave_bar",
-            "files": ["xvg/gyrate.xvg", "xvg/rmsd.xvg"],
-            "values": {"columns": columns},
-        }
+        _xvg_render(
+            files=("xvg/gyrate.xvg", "xvg/rmsd.xvg"),
+            command="xvg_ave_bar",
+            values={"columns": columns},
+        )
     )
 
     assert response.status_code == 200, response.text
@@ -963,6 +813,134 @@ def test_render_supersedes_the_running_job(mounted):
         "failed",
     )
     mounted.spawn.processes[1].release()
+
+
+# --------------------------------------------------------------------------- #
+# GET /api/list, POST /api/pick, POST /api/upload
+# --------------------------------------------------------------------------- #
+
+
+def _browse_tree(tmp_path):
+    """One directory with a subdirectory and one file per browse kind."""
+    root = tmp_path / "browse"
+    (root / "a").mkdir(parents=True)
+    (root / "b.xvg").write_text("@title \"b\"\n0 1\n", encoding="utf-8")
+    (root / "c.xpm").write_text("/* xpm */\n", encoding="utf-8")
+    return root
+
+
+def test_api_list_shows_only_the_requested_kind(mounted, tmp_path):
+    """``kind`` selects the file suffix; directories are always listed."""
+    root = _browse_tree(tmp_path)
+
+    xvg = mounted.client.get(
+        "/api/list", params={"path": str(root), "kind": "xvg"}
+    ).json()
+    xpm = mounted.client.get(
+        "/api/list", params={"path": str(root), "kind": "xpm"}
+    ).json()
+
+    assert set(xvg) == {
+        "path",
+        "parent",
+        "root",
+        "rel",
+        "dirs",
+        "files",
+        "truncated",
+    }
+    assert xvg["path"] == os.path.realpath(root)
+    assert xvg["parent"] == os.path.dirname(os.path.realpath(root))
+    assert xvg["root"] == ""
+    assert xvg["rel"] == "."
+    assert xvg["dirs"] == ["a"]
+    assert [item["name"] for item in xvg["files"]] == ["b.xvg"]
+    assert [item["name"] for item in xpm["files"]] == ["c.xpm"]
+
+
+def test_api_list_rejects_an_unknown_kind(mounted, tmp_path):
+    """A kind outside the two suffixes is a 400 on the JSON channel."""
+    root = _browse_tree(tmp_path)
+
+    response = mounted.client.get(
+        "/api/list", params={"path": str(root), "kind": "pdf"}
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]
+
+
+def test_api_list_rejects_a_missing_directory(mounted, tmp_path):
+    """A path that is not a directory is refused before any listing."""
+    response = mounted.client.get(
+        "/api/list", params={"path": str(tmp_path / "gone"), "kind": "xvg"}
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]
+
+
+def test_api_pick_returns_the_chosen_path(mounted, tmp_path, monkeypatch):
+    """The native dialog answers with one real absolute path."""
+    chosen = tmp_path / "picked.xvg"
+    chosen.write_text("@title \"picked\"\n0 1\n", encoding="utf-8")
+    monkeypatch.setattr(app_module, "pick_file", lambda kind: str(chosen))
+
+    response = mounted.client.post("/api/pick", json={"kind": "xvg"})
+
+    assert response.status_code == 200
+    assert response.json() == {"path": os.path.realpath(chosen)}
+
+
+def test_api_pick_reports_a_failed_dialog(mounted, monkeypatch):
+    """A headless host is a 400 on the JSON channel, not a hung request."""
+
+    def unavailable(kind):
+        raise RuntimeError("no display")
+
+    monkeypatch.setattr(app_module, "pick_file", unavailable)
+
+    response = mounted.client.post("/api/pick", json={"kind": "xvg"})
+
+    assert response.status_code == 400
+    assert response.json()["error"] == "no display"
+
+
+def test_upload_stores_a_copy_below_the_runs_root(mounted):
+    """The uploaded bytes land under ``<runs>/uploads`` and come back absolute."""
+    response = mounted.client.post(
+        "/api/upload", files={"file": ("a.xvg", b"@title\n0 1\n", "text/plain")}
+    )
+
+    assert response.status_code == 200, response.text
+    uploaded = response.json()["paths"][0]
+    assert _inside(uploaded, Path(mounted.runs_dir) / app_module.UPLOAD_DIR_NAME)
+    assert Path(uploaded).read_bytes() == b"@title\n0 1\n"
+
+
+def test_upload_rejects_an_unsupported_suffix(mounted):
+    """Only the two suffixes a plotting command reads are accepted."""
+    response = mounted.client.post(
+        "/api/upload", files={"file": ("a.txt", b"x", "text/plain")}
+    )
+
+    assert response.status_code == 400
+    assert ".xvg" in response.json()["error"]
+
+
+def test_uploaded_copies_disappear_with_the_runs_root(runs_dir):
+    """The upload directory is inside the tree the lifespan removes."""
+    with Harness(runs_dir) as harness:
+        response = harness.client.post(
+            "/api/upload", files={"file": ("a.xvg", b"x", "text/plain")}
+        )
+        uploaded = response.json()["paths"][0]
+        runs = Path(harness.runs_dir)
+        assert _inside(uploaded, runs / app_module.UPLOAD_DIR_NAME)
+        assert Path(uploaded).is_file()
+
+    assert not Path(uploaded).exists()
+    assert not runs.exists()
 
 
 # --------------------------------------------------------------------------- #
@@ -1050,10 +1028,9 @@ def test_job_api_unknown_job_is_json(mounted):
     assert response.json()["error"]
 
 
-def test_cancel_stops_the_running_job(runs_dir, workspace):
+def test_cancel_stops_the_running_job(runs_dir):
     """The cancel route still retires an active job (the UI has no button)."""
     with Harness(runs_dir, spawn=FakeSpawn(BlockingProcess)) as harness:
-        harness.mount(workspace)
         job_id = harness.render(_xvg_render()).json()["job_id"]
         process = harness.spawn.processes[0]
 
@@ -1187,9 +1164,9 @@ def test_get_pages_start_no_process_and_write_nothing(mounted, workspace):
     before = _tree_snapshot(workspace)
     pages = (
         "/",
-        "/?command=xvg_show&file=xvg/gyrate.xvg",
-        "/?command=xpm_show&file=xpm/gibbs.xpm",
-        "/?command=xvg_compare&file=xvg/gyrate.xvg&file=xvg/rmsd.xvg",
+        "/?command=xvg_show",
+        "/?command=xpm_show",
+        "/?command=xvg_compare",
         "/static/app.css",
         "/static/app.js",
     )
@@ -1202,14 +1179,14 @@ def test_get_pages_start_no_process_and_write_nothing(mounted, workspace):
 
 
 def test_a_page_load_never_draws_anything(mounted):
-    """Picking a file is not a request to draw: only the button draws."""
+    """Switching command is not a request to draw: only the button draws."""
     before = _tree_snapshot(str(mounted.runs_dir))
 
     for query in (
-        "?command=xvg_show&file=xvg/gyrate.xvg",
-        "?command=xvg_compare&file=xvg/gyrate.xvg&file=xvg/rmsd.xvg",
-        "?command=xvg_ave_bar&file=xvg/gyrate.xvg",
-        "?command=xpm_show&file=xpm/gibbs.xpm",
+        "?command=xvg_show",
+        "?command=xvg_compare",
+        "?command=xvg_ave_bar",
+        "?command=xpm_show",
     ):
         assert mounted.page(query).status_code == 200, query
 
@@ -1322,7 +1299,7 @@ def test_runs_root_lives_in_the_start_up_directory(tmp_path, monkeypatch):
     work.mkdir()
     monkeypatch.chdir(start)
 
-    application = app_module.create_app(root=str(work), spawn=FakeSpawn())
+    application = app_module.create_app(browse_start=str(work), spawn=FakeSpawn())
 
     runs = Path(application.state.runs_root)
     assert runs == Path(os.path.realpath(str(start / app_module.RUNS_DIR_NAME)))
@@ -1456,7 +1433,7 @@ def test_nothing_is_written_outside_the_runs_root(tmp_path, monkeypatch, workspa
     before_home = _tree_snapshot(home)
     before_workspace = _tree_snapshot(workspace)
 
-    with Harness(None, root=workspace) as harness:
+    with Harness(None, browse_start=workspace) as harness:
         runs = Path(harness.runs_dir)
         assert runs == Path(
             os.path.realpath(str(start / app_module.RUNS_DIR_NAME))
@@ -1477,10 +1454,9 @@ def test_nothing_is_written_outside_the_runs_root(tmp_path, monkeypatch, workspa
 # --------------------------------------------------------------------------- #
 
 
-def test_lifespan_stops_a_running_job(runs_dir, workspace):
+def test_lifespan_stops_a_running_job(runs_dir):
     """Leaving the application context terminates the active job."""
     with Harness(runs_dir, spawn=FakeSpawn(BlockingProcess)) as harness:
-        harness.mount(workspace)
         job_id = harness.render(_xvg_render()).json()["job_id"]
         process = harness.spawn.processes[0]
 

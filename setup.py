@@ -9,7 +9,15 @@ INSTALL_REQUIRES = ["matplotlib", "plotly", "numpy", "pandas", "scipy", "argpars
 
 #: Optional dependencies of `dit web`. They stay out of INSTALL_REQUIRES so that
 #: the CLI keeps installing with no web stack at all.
-VIZ_REQUIRES = ["fastapi>=0.100", "uvicorn>=0.20", "jinja2>=3.0", "httpx>=0.24"]
+VIZ_REQUIRES = [
+    "fastapi>=0.100",
+    "uvicorn>=0.20",
+    "jinja2>=3.0",
+    "httpx>=0.24",
+    # Starlette parses multipart bodies through this package; POST /api/upload
+    # reads it, so a drag and drop would answer 500 without it.
+    "python-multipart>=0.0.6",
+]
 
 TEST_REQUIRES = [
     # testing and coverage

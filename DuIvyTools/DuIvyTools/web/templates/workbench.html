@@ -49,7 +49,7 @@
   <nav class="cmd-list">
     {% for item in commands %}
     <a class="cmd-item{% if item.active %} active{% endif %}"
-       href="/?command={{ item.name }}{% for path in item.selection %}&amp;file={{ path | urlencode }}{% endfor %}"
+       href="/?command={{ item.name }}"
        data-command="{{ item.name }}"{% if item.active %} aria-current="page"{% endif %}>
       <span class="cmd-name">{{ item.name }}</span>
       <span class="cmd-label">{{ item.label }}</span>
@@ -59,47 +59,21 @@
 </aside>
 
 <section class="column column-workspace" id="workspace"
-         data-command="{{ spec.name }}" data-multi="{{ '1' if multi else '0' }}">
+         data-command="{{ spec.name }}">
   {% if error %}<div class="banner">{{ error }}</div>{% endif %}
 
-  <div class="ws-bar">
-    {% if root %}
-    <code class="ws-path" title="{{ root }}">{{ root }}</code>
-    <details class="ws-switch">
-      <summary class="btn btn-sm">切换</summary>
-      <form class="ws-form" method="post" action="/workspace">
-        <input type="hidden" name="command" value="{{ spec.name }}">
-        <input type="text" name="root" placeholder="工作区绝对路径" autocomplete="off" spellcheck="false" required>
-        <button class="btn btn-sm btn-primary" type="submit">挂载</button>
-      </form>
-    </details>
-    {% else %}
-    <form class="ws-form" method="post" action="/workspace">
-      <input type="hidden" name="command" value="{{ spec.name }}">
-      <input type="text" name="root" placeholder="工作区绝对路径，例如 D:\MD\analysis" autocomplete="off" spellcheck="false" required>
-      <button class="btn btn-sm btn-primary" type="submit">挂载</button>
-    </form>
-    {% endif %}
-  </div>
-
-  <div class="files" id="fileList">
-    <div class="files-head">
-      <h2>文件</h2>
-      <span class="muted mono">{{ input_kind }} · {{ files | length }}</span>
+  <div class="path-panel" id="pathPanel" data-kind="{{ input_kind }}">
+    <div class="path-head"><h2>文件</h2><span class="muted mono">{{ input_kind }}</span></div>
+    <div class="path-rows" id="pathRows">
+      <div class="path-row">
+        <input type="text" class="path-input" name="file" placeholder="绝对路径，或点「浏览…」" autocomplete="off" spellcheck="false">
+        <button type="button" class="btn btn-sm path-browse">浏览…</button>
+        <button type="button" class="btn btn-ghost btn-sm path-del" aria-label="删除该行">✕</button>
+      </div>
     </div>
-    {% if files %}
-    <div class="file-rows">
-      {% for row in files %}
-      <label class="file-row{% if row.path in selection %} selected{% endif %}">
-        <input type="{{ 'checkbox' if multi else 'radio' }}" name="file" value="{{ row.path }}"{% if row.path in selection %} checked{% endif %}>
-        <span class="file-name mono" title="{{ row.path }}">{{ row.path }}</span>
-      </label>
-      {% endfor %}
-    </div>
-    {% else %}
-    <p class="muted">{% if root %}工作区里没有 {{ input_kind }} 文件{% else %}先挂载一个工作区{% endif %}</p>
-    {% endif %}
-    <p class="field-error" id="fileError" hidden></p>
+    <button type="button" class="btn btn-sm path-add" id="pathAdd">+ 添加</button>
+    <div class="dropzone" id="dropzone">把 .{{ input_kind }} 文件拖到这里</div>
+    <p class="field-error" id="pathError" hidden></p>
   </div>
 
   <div class="chart-card" id="chartCard">
@@ -144,4 +118,6 @@
     <button class="btn btn-primary" type="submit" id="renderBtn" data-label="绘制">绘制</button>
   </div>
 </aside>
+
+{% include "_filepick.html" %}
 {% endblock %}

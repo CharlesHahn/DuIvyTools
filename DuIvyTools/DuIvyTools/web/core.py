@@ -1,13 +1,13 @@
 """
 core module is part of DuIvyTools. This module provides the pure functions that
 back the local web interface: the declarative schema of the 9 plotting commands,
-the tiered parameters of their forms, argv assembly and validation, and read-only
-workspace / artifact scanning.
+the tiered parameters of their forms, argv assembly and validation, input path
+resolution, and read-only artifact scanning.
 
 The left column lists DIT commands themselves, each with a one line Chinese label
 underneath: a command *is* the feature the user picks, so the interface never
-invents a second name for it. The middle column is the workspace, the right
-column the parameters of the selected command.
+invents a second name for it. The file area is a list of absolute input paths,
+the right column the parameters of the selected command.
 
 Every parameter declares a *tier*: ``data`` options define what the figure is,
 ``label`` options only annotate it, and ``advanced`` options are micro tuning the
@@ -156,7 +156,7 @@ class ParamSpec:
     ``"advanced"`` is micro tuning that the form keeps collapsed.
 
     ``-f`` is a ``"data"`` option like the others, but the parameter panel never
-    renders it: the file selection area of the middle column owns it.
+    renders it: the input path rows of the file area own it.
     """
 
     name: str
@@ -293,7 +293,7 @@ def _flag(
 
 
 _FLAG_SPECS: tuple[ParamSpec, ...] = (
-    # The file picker of the middle column renders -f, not the parameter panel;
+    # The input rows of the file area render -f, not the parameter panel;
     # it still counts as a data option because it decides what the figure shows.
     _flag("input", "-f", "--input", "file_multi",
           "specify the input file or files", nargs="+", tier="data"),
@@ -840,10 +840,10 @@ def default_command(input_kind: str) -> str:
 
 
 def input_kind_of(spec: CommandSpec) -> str:
-    """Return the workspace file kind a command consumes (``"xvg"`` or ``"xpm"``).
+    """Return the file kind a command consumes (``"xvg"`` or ``"xpm"``).
 
-    The left column lists the commands themselves, and the middle column must
-    only offer files the selected command can read; the app asks this instead of
+    The left column lists the commands themselves, and the file area must only
+    accept files the selected command can read; the app asks this instead of
     deriving the kind from the flags.
 
     Args:
@@ -956,6 +956,77 @@ def _split_file_token(token: object) -> list[str]:
     """
     text = str(token).strip()
     return [part.strip() for part in text.split(",") if part.strip()]
+
+
+# --------------------------------------------------------------------------- #
+# Input resolution
+# --------------------------------------------------------------------------- #
+
+
+def resolve_input(raw: str, accepts: tuple[str, ...]) -> str:
+    """Resolve one user supplied input path to an existing absolute file.
+
+    The path driven page hands over the absolute path it browsed, dropped or had
+    typed. A relative path is resolved against ``os.getcwd()`` -- the directory
+    ``dit web`` was started in -- and ``~`` is expanded, so a hand typed
+    ``~/data.xvg`` works too. The suffix is checked before the filesystem so the
+    message names the type the command wants, and the check is case insensitive
+    because the filesystem is. No root restriction is applied here: the tool is
+    local and single user, and the render route is the only caller.
+
+    Args:
+        raw (str): the submitted path.
+        accepts (tuple[str, ...]): suffixes the command reads; empty means any.
+
+    Returns:
+        str: the real absolute path of the file.
+
+    Raises:
+        ValueError: the path is blank, has a disallowed suffix, or does not name
+            an existing regular file.
+    """
+    text = os.path.expanduser(str(raw).strip())
+    if not text:
+        raise ValueError("路径不能为空")
+    candidate = Path(text)
+    if not candidate.is_absolute():
+        candidate = Path(os.getcwd()) / candidate
+    if accepts and candidate.suffix.lower() not in _lowered(accepts):
+        raise ValueError("文件类型必须是：" + " ".join(accepts))
+    if not candidate.is_file():
+        raise ValueError(f"文件不存在：{candidate}")
+    return os.path.realpath(candidate)
+
+
+def resolve_inputs(
+    raw_values: Sequence[object], accepts: tuple[str, ...]
+) -> list[str]:
+    """Resolve every input row of one render request, in submission order.
+
+    The file area is a list of paths now, so ``POST /api/render`` resolves each
+    row before it builds the form. Order is preserved because DIT pairs the input
+    list with ``-l`` legends and ``-c`` column rows; duplicate paths are kept
+    because drawing the same file twice is a legitimate choice.
+
+    Args:
+        raw_values (Sequence[object]): submitted rows, one path per row.
+        accepts (tuple[str, ...]): suffixes the command reads.
+
+    Returns:
+        list[str]: real absolute paths, one per row.
+
+    Raises:
+        ValueError: the first row that cannot be resolved.
+    """
+    return [
+        resolve_input("" if value is None else str(value), accepts)
+        for value in raw_values
+    ]
+
+
+def _lowered(accepts: tuple[str, ...]) -> frozenset[str]:
+    """The accepted suffixes as a lowercase set for a case insensitive match."""
+    return frozenset(suffix.lower() for suffix in accepts)
 
 
 # --------------------------------------------------------------------------- #

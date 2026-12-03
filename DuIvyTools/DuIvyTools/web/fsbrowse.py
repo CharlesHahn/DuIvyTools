@@ -1,0 +1,150 @@
+# -*- coding: utf-8 -*-
+"""Server side directory listing for the path driven file area (stdlib only).
+
+The page owns no workspace any more: every input row is one absolute path the
+user browsed, dropped or typed. This module is the pure function layer of that
+model. It never imports FastAPI and never touches a request, so the route stays a
+thin adapter and the listing rules can be exercised directly.
+
+There is deliberately no root boundary: DuIvyTools is a single user local tool,
+and the user may keep inputs anywhere on the machine. Confinement stays where it
+belongs, on the output side inside the per job run directory.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+#: Hard upper bound of entries of one listing, so a pathological directory
+#: cannot freeze the request thread or flood the dialog.
+LIST_LIMIT = 500
+
+HIDDEN_PREFIX = "."
+BYTES_PER_KB = 1024
+SIZE_DECIMALS = 1
+
+#: The contract keeps these two fields for the browser dialog; there is no root
+#: boundary to report any more, so ``root`` is always empty and ``rel`` is ".".
+EMPTY_ROOT = ""
+RELATIVE_SELF = "."
+
+#: Browse kind -> the single suffix its file list shows.
+KIND_SUFFIXES: Dict[str, str] = {"xvg": ".xvg", "xpm": ".xpm"}
+
+
+def list_directory(
+    path: str = "",
+    *,
+    start: str = "",
+    kind: str = "xvg",
+    limit: Optional[int] = None,
+) -> Dict[str, Any]:
+    """List the direct children of one directory for the browse dialog.
+
+    An empty ``path`` falls back to ``start`` (the browse directory chosen at
+    start up) and then to the process working directory, so the dialog can open
+    even when the page has never seen a path. Directories come before files and
+    the total is capped by ``limit``; ``truncated`` says whether entries were
+    dropped, so the UI can tell the user to narrow the directory instead of
+    silently showing a partial list.
+
+    Args:
+        path (str): directory to list; empty means ``start`` then the cwd.
+        start (str): default directory of the application.
+        kind (str): ``"xvg"`` or ``"xpm"``; selects the file suffix.
+        limit (Optional[int]): maximum number of entries returned; ``None``
+            means ``LIST_LIMIT`` (read late, so tests can lower the cap).
+
+    Returns:
+        Dict[str, Any]: ``path``, ``parent``, ``root``, ``rel``, ``dirs``,
+        ``files`` (``name`` + ``size_kb``) and ``truncated``.
+
+    Raises:
+        ValueError: the path is missing, is not a directory, cannot be read, or
+            the kind is unknown.
+    """
+    suffix = _suffix_of(kind)
+    directory = _resolve(path or start)
+    _require_directory(directory, path)
+    cap = LIST_LIMIT if limit is None else limit
+    try:
+        dirs = _subdirs(directory)
+        files = _files(directory, suffix)
+    except OSError:
+        raise ValueError(f"无权限读取：{path or directory}") from None
+    kept_dirs = dirs[: max(cap, 0)]
+    kept_files = files[: max(cap - len(kept_dirs), 0)]
+    return {
+        "path": str(directory),
+        "parent": _parent(directory),
+        "root": EMPTY_ROOT,
+        "rel": RELATIVE_SELF,
+        "dirs": kept_dirs,
+        "files": kept_files,
+        "truncated": len(dirs) + len(files) > cap,
+    }
+
+
+def _resolve(raw: str) -> Path:
+    """Turn one submitted path into a real absolute path (cwd for relative)."""
+    text = os.path.expanduser(str(raw or "").strip())
+    candidate = Path(text) if text else Path.cwd()
+    if not candidate.is_absolute():
+        candidate = Path.cwd() / candidate
+    return Path(os.path.realpath(candidate))
+
+
+def _require_directory(directory: Path, raw: str) -> None:
+    """Refuse a path that is missing or is not a directory (a 400 in the route)."""
+    label = raw or str(directory)
+    if not directory.exists():
+        raise ValueError(f"路径不存在：{label}")
+    if not directory.is_dir():
+        raise ValueError(f"不是目录：{label}")
+
+
+def _parent(directory: Path) -> Optional[str]:
+    """Parent path, or ``None`` at the filesystem root (there is no boundary)."""
+    return None if directory.parent == directory else str(directory.parent)
+
+
+def _subdirs(directory: Path) -> List[str]:
+    """Non hidden direct subdirectory names, sorted by lower-cased name."""
+    names = [entry.name for entry in directory.iterdir() if _visible_dir(entry)]
+    return sorted(names, key=str.lower)
+
+
+def _visible_dir(entry: Path) -> bool:
+    """Whether one entry is a non hidden directory (a symlink is followed)."""
+    return not entry.name.startswith(HIDDEN_PREFIX) and entry.is_dir()
+
+
+def _files(directory: Path, suffix: str) -> List[Dict[str, Any]]:
+    """Direct files of ``suffix`` with their size; unreadable ones are skipped."""
+    rows: List[Dict[str, Any]] = []
+    ordered = sorted(directory.iterdir(), key=lambda item: item.name)
+    for entry in ordered:
+        if entry.suffix.lower() != suffix or not entry.is_file():
+            continue
+        size = _size_kb(entry)
+        if size is not None:
+            rows.append({"name": entry.name, "size_kb": size})
+    return rows
+
+
+def _size_kb(entry: Path) -> Optional[float]:
+    """File size in KB rounded to one decimal; ``None`` when stat fails."""
+    try:
+        return round(entry.stat().st_size / BYTES_PER_KB, SIZE_DECIMALS)
+    except OSError:
+        return None
+
+
+def _suffix_of(kind: str) -> str:
+    """The single suffix one browse kind filters for (an unknown kind is a bug)."""
+    try:
+        return KIND_SUFFIXES[kind]
+    except KeyError:
+        raise ValueError(f"unsupported kind: {kind}") from None
