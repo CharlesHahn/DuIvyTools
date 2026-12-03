@@ -64,6 +64,12 @@
   {% else -%}
   <input type="text" id="f_{{ param.name }}" name="{{ param.name }}" value="{{ value if value is not none else '' }}" data-kind="text"{% if ph %} placeholder="{{ ph }}"{% endif %} autocomplete="off" spellcheck="false"{% if param.required %} required{% endif %}>
   {% endif %}
+  {% if param.name == "colormap" %}
+  <div class="cmap-field">
+    <button type="button" class="cmap-current" id="cmapCurrent" aria-label="Show every colormap"></button>
+    <div class="cmap-grid" id="cmapGrid" hidden></div>
+  </div>
+  {% endif %}
   <p class="help" title="{{ param.help }}">{{ param.help }}</p>
   <p class="field-error" data-error-for="{{ param.name }}" hidden></p>
 </div>

@@ -1696,6 +1696,70 @@
     }
   }
 
+  /* ---------- Colormap strip: the real gradient, drawn by matplotlib ---------- */
+
+  function cmapSelect() {
+    return qs('#params select[name="colormap"]');
+  }
+
+  function cmapUrl(name) {
+    return '/api/colormap/' + encodeURIComponent(name) + '.png';
+  }
+
+  function syncCmapPreview() {
+    var select = cmapSelect();
+    var current = node('cmapCurrent');
+    if (!select || !current) { return; }
+    var name = select.value || 'coolwarm';
+    current.style.backgroundImage = 'url("' + cmapUrl(name) + '")';
+    current.title = name;
+  }
+
+  function buildCmapGrid() {
+    var select = cmapSelect();
+    var grid = node('cmapGrid');
+    if (!select || !grid) { return; }
+    clearNode(grid);
+    qsa('option', select).forEach(function (option) {
+      var name = option.value;
+      if (!name) { return; }
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'cmap-swatch';
+      button.title = name;
+      button.setAttribute('aria-label', name);
+      button.style.backgroundImage = 'url("' + cmapUrl(name) + '")';
+      button.addEventListener('click', function () { chooseCmap(name); });
+      grid.appendChild(button);
+    });
+  }
+
+  function chooseCmap(name) {
+    var select = cmapSelect();
+    var grid = node('cmapGrid');
+    if (!select) { return; }
+    select.value = name;
+    /* A pick made with the swatches must survive the defaults of a later file. */
+    var field = closest(select, '.field') || select.parentNode;
+    if (field && field.setAttribute) { field.setAttribute('data-user-edited', '1'); }
+    syncCmapPreview();
+    if (grid) { grid.hidden = true; }
+  }
+
+  function toggleCmapGrid() {
+    var grid = node('cmapGrid');
+    if (!grid) { return; }
+    grid.hidden = !grid.hidden;
+  }
+
+  function initCmap() {
+    var current = node('cmapCurrent');
+    if (!current) { return; }
+    buildCmapGrid();
+    syncCmapPreview();
+    current.addEventListener('click', toggleCmapGrid);
+  }
+
   function handleInputEvent(event) {
     var target = event.target;
     if (!target || !target.tagName) { return; }
@@ -1716,6 +1780,9 @@
     if (target.getAttribute('data-column-select')) {
       syncScatterLabels();
       return;
+    }
+    if (target.id === 'colormap' || target.name === 'colormap') {
+      syncCmapPreview();
     }
     markUserEdit(target);
   }
@@ -1753,6 +1820,7 @@
       ? panel.getAttribute('data-supported') === '1'
       : false;
     initEvents();
+    initCmap();
     syncDropzoneState();
   }
 

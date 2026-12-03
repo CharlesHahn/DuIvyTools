@@ -1200,3 +1200,44 @@ input.mono { font-family: var(--mono); font-size: 12px; }
   font-size: 12px;
   color: var(--text-2);
 }
+
+/* Colormap picker: the strip is the real gradient rendered by matplotlib, and
+   clicking it opens the whole palette so a map can be chosen by eye. */
+.cmap-field { margin-top: 6px; }
+
+.cmap-current {
+  display: block;
+  width: 100%;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: var(--surface-2);
+  background-size: 100% 100%;
+  cursor: pointer;
+}
+
+.cmap-current:hover { border-color: var(--accent); }
+
+.cmap-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.cmap-swatch {
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background-color: var(--surface-2);
+  background-size: 100% 100%;
+  cursor: pointer;
+}
+
+.cmap-swatch:hover,
+.cmap-swatch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

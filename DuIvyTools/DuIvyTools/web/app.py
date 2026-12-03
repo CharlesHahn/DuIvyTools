@@ -59,6 +59,7 @@ Written by DuIvy and provided to you by GPLv3 license.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import logging
 import mimetypes
@@ -147,6 +148,8 @@ HIDDEN_PARAMS = frozenset({"input", "output"})
 TIER_ORDER = {"data": 0, "label": 1}
 
 #: Placeholder hints for the free-text fields whose meaning is easy to miss.
+_COLORMAP_CACHE: dict[str, bytes] = {}
+
 PLACEHOLDERS: dict[str, str] = {
     "colormap": "leave empty for the default colormap",
     "legends": "one legend per selected column",
@@ -183,6 +186,12 @@ STATIC_PREFIX = "/static/"
 STATIC_CACHE_CONTROL = "no-cache"
 PAGE_CACHE_CONTROL = "no-store"
 ARTIFACT_CACHE_CONTROL = "private, max-age=31536000, immutable"
+
+#: The colour strips are a pure function of the name, so they never change.
+COLORMAP_PREFIX = "/api/colormap/"
+COLORMAP_STEPS = 256
+COLORMAP_HEIGHT = 8
+UNKNOWN_COLORMAP = "unknown colormap: {}"
 
 #: Sandboxing headers every response carries (set without overriding handlers).
 SECURITY_HEADERS: dict[str, str] = {
@@ -481,6 +490,9 @@ def _register_routes(application: FastAPI) -> None:
     application.add_api_route("/api/list", _api_list, methods=["GET"])
     application.add_api_route("/api/pick", _api_pick, methods=["POST"])
     application.add_api_route("/api/upload", _api_upload, methods=["POST"])
+    application.add_api_route(
+        COLORMAP_PREFIX + "{name}.png", _api_colormap, methods=["GET"]
+    )
     application.add_api_route("/api/job/{job_id}", _api_job, methods=["GET"])
     application.add_api_route(
         "/api/job/{job_id}/cancel", _api_cancel, methods=["POST"]
@@ -772,6 +784,60 @@ def _param_defaults(spec: core.CommandSpec) -> dict[str, str]:
         param.name: "" if param.default is None else str(param.default)
         for param in spec.params
     }
+
+
+def _api_colormap(name: str) -> Response:
+    """Serve one matplotlib colormap as a flat strip, for the form preview.
+
+    The strip is generated on demand and cached in memory: a colour map is a
+    pure function of its name, so the bytes never change. ``matplotlib`` is
+    imported lazily -- the web process never plots anything itself, and a run
+    that never opens the colormap selector should not pay for the import.
+    """
+    if not _colormap_name_ok(name):
+        raise HTTPException(status_code=404, detail=UNKNOWN_COLORMAP.format(name))
+    try:
+        content = _colormap_png(name)
+    except KeyError:
+        raise HTTPException(
+            status_code=404, detail=UNKNOWN_COLORMAP.format(name)
+        ) from None
+    return Response(
+        content=content,
+        media_type="image/png",
+        headers={"Cache-Control": ARTIFACT_CACHE_CONTROL},
+    )
+
+
+def _colormap_name_ok(name: str) -> bool:
+    """Refuse anything that is not a plain matplotlib colormap name."""
+    return bool(name) and name.replace("_", "").isalnum()
+
+
+def _colormap_png(name: str) -> bytes:
+    """Render one colormap as a horizontal strip (cached per name)."""
+    cached = _COLORMAP_CACHE.get(name)
+    if cached is not None:
+        return cached
+    content = _render_colormap(name)
+    _COLORMAP_CACHE[name] = content
+    return content
+
+
+def _render_colormap(name: str) -> bytes:
+    """Draw the strip with matplotlib itself, so it matches the figure."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    from matplotlib import image as mpl_image
+    import numpy as np
+
+    colormap = matplotlib.colormaps[name]
+    gradient = np.linspace(0.0, 1.0, COLORMAP_STEPS)
+    strip = np.tile(gradient, (COLORMAP_HEIGHT, 1))
+    buffer = io.BytesIO()
+    mpl_image.imsave(buffer, strip, cmap=colormap, format="png")
+    return buffer.getvalue()
 
 
 def _api_list(

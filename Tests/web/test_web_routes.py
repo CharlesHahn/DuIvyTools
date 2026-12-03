@@ -662,7 +662,11 @@ def test_parameters_are_rendered_as_the_declared_widgets(mounted):
     assert "<select" not in xpm_mode
 
     assert 'type="radio"' in _field(scatter, "colorbar_location")
-    assert '<input type="text"' in _field(scatter, "colormap")
+    # The colormap is a closed list now, with a strip showing the real gradient.
+    cmap = _field(scatter, "colormap")
+    assert "<select" in cmap
+    assert 'value="coolwarm"' in cmap
+    assert 'id="cmapCurrent"' in scatter
     assert 'data-multi="1"' in _field(distribution, "additional_list")
 
     for command, spec in core.COMMANDS.items():

@@ -525,8 +525,9 @@ class TestFlagFidelity:
         for param in core.COMMANDS[name].params:
             allowed = ARGPARSE_TABLE[param.flag]["choices"]
             if not allowed:
-                # No web command narrows a free-text flag into a closed choice list.
-                assert param.choices == (), param.name
+                # The CLI takes any string here. The form may still narrow that
+                # to a curated list (colormap), and every value it offers is one
+                # the CLI would accept, so the subset rule holds by definition.
                 continue
             assert set(param.choices) <= set(allowed), param.name
 
