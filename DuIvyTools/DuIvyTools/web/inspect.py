@@ -511,12 +511,12 @@ def _inspect_all(
         selected = _selected_indices(command, mode, header, len(headers))
         headers.append(header)
         selections.append(selected)
-        files.append(_file_payload(path, header, selected))
+        files.append(_file_payload(path, header, selected, mode))
     return headers, selections, files, failures
 
 
 def _file_payload(
-    path: str, header: FileHeader, selected: tuple[int, ...]
+    path: str, header: FileHeader, selected: tuple[int, ...], mode: str = "series"
 ) -> dict[str, Any]:
     """Build one entry of the ``files`` array.
 
@@ -535,12 +535,12 @@ def _file_payload(
         "xlabel": header.xlabel,
         "ylabel": header.ylabel,
         "rows": header.rows,
-        "columns": _columns_payload(header, selected),
+        "columns": _columns_payload(header, selected, mode),
     }
 
 
 def _columns_payload(
-    header: FileHeader, selected: tuple[int, ...]
+    header: FileHeader, selected: tuple[int, ...], mode: str = "series"
 ) -> list[dict[str, Any]]:
     """Build the tickable y columns of one file, in column order.
 
@@ -552,11 +552,12 @@ def _columns_payload(
         list[dict[str, Any]]: ``index`` (0-based, x is 0), ``label`` and
         ``selected`` entries; empty when the file has no y column.
     """
-    indices = range(FIRST_COLUMN_INDEX, header.column_count)
+    first = 0 if mode == "xy" else FIRST_COLUMN_INDEX
+    indices = range(first, header.column_count)
     labels = _unique_labels([_column_label(header, index) for index in indices])
     return [
-        {"index": index, "label": labels[index - 1], "selected": index in selected}
-        for index in range(FIRST_COLUMN_INDEX, header.column_count)
+        {"index": index, "label": labels[index - first], "selected": index in selected}
+        for index in indices
     ]
 
 
@@ -579,6 +580,10 @@ def _column_label(header: FileHeader, index: int) -> str:
     Returns:
         str: the legend, the y axis label, or ``Column <index + 1>``.
     """
+    if index == 0:
+        # The scatter form may pick the x column itself, and the file already
+        # names it in the x axis label.
+        return header.xlabel.strip() or "Column 0"
     position = index - FIRST_COLUMN_INDEX
     legend = header.legends[position].strip() if position < len(header.legends) else ""
     if legend:

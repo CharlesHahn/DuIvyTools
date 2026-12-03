@@ -734,6 +734,11 @@ def test_inspect_reports_the_xy_column_pair(mounted):
     payload = response.json()
     assert payload["columns_mode"] == "xy"
     assert payload["defaults"]["columns"] == [["1,2"]]
+    # A scatter may plot the x column itself, so column 0 is offered too and is
+    # named after the file's x axis label.
+    columns = payload["files"][0]["columns"]
+    assert columns[0]["index"] == 0
+    assert columns[0]["label"] == "Time (ps)"
 
 
 def test_inspect_drops_columns_for_a_command_without_them(mounted):

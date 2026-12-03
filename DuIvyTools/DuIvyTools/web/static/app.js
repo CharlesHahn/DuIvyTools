@@ -610,6 +610,8 @@
         state.columnsFiles = data.files || [];
         renderColumns(data);
         applyDefaults(data.defaults || {});
+        if (state.columnsMode === 'xy') { syncScatterLabels(); }
+        else { syncColumnDependentFields(); }
         state.inspectedSignature = signature;
         clearColumnsError();
         if (data.errors && data.errors.length) {
@@ -733,10 +735,28 @@
     var tokens = indexList(defaultColumnToken(data, 0));
     var wraps = document.createElement('div');
     wraps.className = 'columns-selects';
-    wraps.appendChild(selectRow('colX', 'X column', columns, true, tokens[0], false));
+    wraps.appendChild(selectRow('colX', 'X column', columns, false, tokens[0], false));
     wraps.appendChild(selectRow('colY', 'Y column', columns, false, tokens[1], false));
     wraps.appendChild(selectRow('colColor', 'Color column (optional)', columns, false, tokens[2], true));
     body.appendChild(wraps);
+  }
+
+  /* Picking an x/y/color column changes which quantity the axis shows, so the
+     axis labels follow the selection until the user types their own. */
+  function syncScatterLabels() {
+    var files = state.columnsFiles || [];
+    var columns = (files[0] && files[0].columns) || [];
+    var byIndex = {};
+    columns.forEach(function (column) { byIndex[String(column.index)] = columnName(column); });
+    [['colX', 'xlabel'], ['colY', 'ylabel'], ['colColor', 'zlabel']].forEach(function (pair) {
+      var select = node(pair[0]);
+      if (!select) { return; }
+      var field = qs('#params .field[data-param="' + pair[1] + '"]');
+      if (!field || fieldHasUserEdit(field)) { return; }
+      var input = field.querySelector('input[name]');
+      if (!input) { return; }
+      input.value = select.value === '' ? '' : (byIndex[select.value] || '');
+    });
   }
 
   function selectRow(id, labelText, columns, withTime, token, optional) {
@@ -1536,22 +1556,92 @@
     }
   }
 
-  /* The prefilled legends were counted for the default column choice. Once the
-     user ticks another column the count no longer matches what DIT draws, and
-     DIT answers a short legend list with an IndexError. Clearing the field
-     instead lets DIT fall back to the legends the file itself carries, which is
-     the same text at the right count. A legends field the user typed into is
-     left alone: a space there means "hide the legend" and must survive. */
-  function resetLegends() {
-    var field = qs('#params .field[data-param="legends"]');
+  /* Which fields follow the column choice differs per command, because DIT
+     reads -l differently: a legend per drawn series (compare, distribution,
+     box), a legend per file (ave_bar, scatter) or a legend per selected column
+     inside one figure (stack). -al on xvg_ave_bar is the x tick title, one per
+     column. Everything below rebuilds those fields from the current ticks so a
+     form never carries a list counted for the previous selection. */
+  function fieldByParam(name) {
+    return qs('#params .field[data-param="' + name + '"]');
+  }
+
+  function setMultiValues(field, values) {
     if (!field || fieldHasUserEdit(field)) { return; }
     var host = field.querySelector('.rows');
     var sample = host ? host.querySelector('.row') : null;
     if (!sample) { return; }
     var rows = qsa('.row', host);
-    while (rows.length > 1) { host.removeChild(rows.pop()); }
-    var input = rows[0] ? rows[0].querySelector('input') : null;
-    if (input) { input.value = ''; }
+    while (rows.length < values.length) {
+      host.appendChild(cloneMultiRow(sample));
+      rows = qsa('.row', host);
+    }
+    while (rows.length > values.length) { host.removeChild(rows[rows.length - 1]); rows = qsa('.row', host); }
+    if (!rows.length) { host.appendChild(cloneMultiRow(sample)); rows = qsa('.row', host); }
+    rows.forEach(function (row, index) {
+      var input = row.querySelector('input');
+      if (input) { input.value = values[index] === undefined ? '' : values[index]; }
+    });
+  }
+
+  function selectedLabelsByGroup() {
+    var panel = node('columnsPanel');
+    if (!panel) { return []; }
+    var shared = panel.getAttribute('data-shared') === '1';
+    var files = state.columnsFiles || [];
+    var groups = [];
+    qsa('.columns-group', panel).forEach(function (group, index) {
+      if (shared && index > 0) { return; }
+      var file = files[index] || files[0] || null;
+      var byIndex = {};
+      ((file && file.columns) || []).forEach(function (column) {
+        byIndex[String(column.index)] = columnName(column);
+      });
+      var labels = [];
+      qsa('input[type="checkbox"]', group).forEach(function (box) {
+        if (!box.checked) { return; }
+        var key = String(box.getAttribute('data-column-index'));
+        labels.push(byIndex[key] || ('Column ' + key));
+      });
+      groups.push({ file: file, labels: labels });
+    });
+    return groups;
+  }
+
+  function syncColumnDependentFields() {
+    var command = command();
+    if (state.columnsMode === 'xy') {
+      /* A scatter legend belongs to a file, not to a column: the prefilled
+         column labels would be the wrong list, so leave it to DIT. */
+      if (!hideLegendChecked()) { setMultiValues(fieldByParam('legends'), []); }
+      return;
+    }
+    if (state.columnsMode !== 'series') { return; }
+    var groups = selectedLabelsByGroup();
+    var flat = [];
+    groups.forEach(function (group) { flat = flat.concat(group.labels); });
+    if (!flat.length) { return; }
+    if (command === 'xvg_ave_bar') {
+      // -l is one label per file group here, -al is one title per column.
+      setMultiValues(fieldByParam('additional_list'), groups[0] ? groups[0].labels : []);
+      if (!hideLegendChecked()) { setMultiValues(fieldByParam('legends'), []); }
+      return;
+    }
+    var legends = flat;
+    if (command === 'xvg_box_compare') {
+      legends = [];
+      groups.forEach(function (group) {
+        var name = group.file && group.file.name ? String(group.file.name) : '';
+        group.labels.forEach(function (label) {
+          legends.push(name ? label + ' - ' + name : label);
+        });
+      });
+    } else if (command === 'xvg_show_stack') {
+      var counts = groups.map(function (group) { return group.labels.length; });
+      var same = counts.every(function (count) { return count === counts[0]; });
+      legends = same ? groups[0].labels.slice() : [];
+    }
+    if (!hideLegendChecked()) { setMultiValues(fieldByParam('legends'), legends); }
   }
 
   function handleInputEvent(event) {
@@ -1565,10 +1655,14 @@
     }
     if (closest(target, '#columnsBody')) {
       clearColumnsError();
-      resetLegends();
+      syncColumnDependentFields();
     }
     if (target.id === 'hideLegend') {
       syncLegendInputs();
+      return;
+    }
+    if (target.getAttribute('data-column-select')) {
+      syncScatterLabels();
       return;
     }
     markUserEdit(target);
