@@ -609,6 +609,16 @@ def test_the_empty_chart_area_invites_a_selection(harness):
     assert 'src="/chart/' not in html
 
 
+def test_the_chart_area_carries_the_gallery_strip(harness):
+    """The hidden strip is where the client puts the thumbnails of a run."""
+    html = harness.page().text
+
+    assert (
+        '<div class="chart-gallery" id="chartGallery" hidden '
+        'aria-label="All figures of this run"></div>'
+    ) in html
+
+
 # --------------------------------------------------------------------------- #
 # The right column: parameters
 # --------------------------------------------------------------------------- #
@@ -1499,6 +1509,74 @@ def test_chart_ignores_text_artifacts(mounted):
     (job.run_dir / "xvg_show.csv").write_text("a,b\n", encoding="utf-8")
 
     assert mounted.client.get(f"/chart/{job.id}").status_code == 404
+
+
+def test_chart_serves_the_first_of_several_images(mounted):
+    """Without ``name`` the first image in path order stays the default."""
+    job = mounted.render_and_wait(_xvg_render())
+    first = _write_png(job)
+    _write_png(job, "xvg_show_2.png", b"\x89PNG\r\n\x1a\nsecond")
+
+    response = mounted.client.get(f"/chart/{job.id}")
+
+    assert response.status_code == 200
+    assert response.content == first.read_bytes()
+    assert response.headers["content-type"] == "image/png"
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_chart_serves_an_image_by_its_relative_path(mounted):
+    """``?name=`` serves exactly the named image of this job."""
+    job = mounted.render_and_wait(_xvg_render())
+    _write_png(job)
+    second = b"\x89PNG\r\n\x1a\nsecond"
+    _write_png(job, "xvg_show_2.png", second)
+
+    response = mounted.client.get(
+        f"/chart/{job.id}", params={"name": "xvg_show_2.png"}
+    )
+
+    assert response.status_code == 200
+    assert response.content == second
+    assert response.headers["content-type"] == "image/png"
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_chart_by_name_is_a_404_for_an_unknown_name(mounted):
+    """Only an artifact of this job can be fetched: an unknown name is a 404."""
+    job = mounted.render_and_wait(_xvg_render())
+    _write_png(job)
+
+    response = mounted.client.get(
+        f"/chart/{job.id}", params={"name": "missing.png"}
+    )
+
+    assert response.status_code == 404
+
+
+def test_chart_by_name_rejects_traversal(mounted):
+    """``..`` is not an artifact name, so it never reaches the file system."""
+    job = mounted.render_and_wait(_xvg_render())
+    _write_png(job)
+
+    response = mounted.client.get(
+        f"/chart/{job.id}", params={"name": "../secret.png"}
+    )
+
+    assert response.status_code == 404
+
+
+def test_chart_by_name_rejects_a_text_artifact(mounted):
+    """``run.log`` exists but is not an image, so the whitelist excludes it."""
+    job = mounted.render_and_wait(_xvg_render())
+    _write_png(job)
+    assert (job.run_dir / "run.log").is_file()
+
+    response = mounted.client.get(
+        f"/chart/{job.id}", params={"name": "run.log"}
+    )
+
+    assert response.status_code == 404
 
 
 # --------------------------------------------------------------------------- #

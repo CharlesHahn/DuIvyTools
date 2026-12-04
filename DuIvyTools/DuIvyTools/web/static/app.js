@@ -307,6 +307,86 @@
     clearNode(box);
   }
 
+  function chartUrl(jobId, name) {
+    return '/chart/' + encodeURIComponent(jobId) +
+      '?name=' + encodeURIComponent(name);
+  }
+
+  function clearChartGallery() {
+    var gallery = node('chartGallery');
+    if (!gallery) { return; }
+    clearNode(gallery);
+    gallery.hidden = true;
+  }
+
+  function showChartImage(source) {
+    var image = node('chartImg');
+    var empty = node('chartEmpty');
+    if (image) {
+      image.src = source;
+      image.hidden = false;
+    }
+    if (empty) { empty.hidden = true; }
+  }
+
+  function selectChartArtifact(jobId, name, thumb) {
+    showChartImage(chartUrl(jobId, name));
+    var gallery = node('chartGallery');
+    if (!gallery) { return; }
+    qsa('.chart-thumb', gallery).forEach(function (button) {
+      button.classList.toggle('active', button === thumb);
+    });
+  }
+
+  function showChartArtifacts(jobId, artifacts) {
+    var images = (artifacts || []).filter(function (artifact) {
+      return artifact && artifact.kind === 'image';
+    }).sort(function (a, b) {
+      var left = String(a.rel_path).toLowerCase();
+      var right = String(b.rel_path).toLowerCase();
+      if (left !== right) { return left < right ? -1 : 1; }
+      left = String(a.rel_path);
+      right = String(b.rel_path);
+      return left === right ? 0 : (left < right ? -1 : 1);
+    });
+    var gallery = node('chartGallery');
+    if (!images.length) {
+      clearChartGallery();
+      var image = node('chartImg');
+      var empty = node('chartEmpty');
+      if (image) { image.hidden = true; }
+      if (empty) { empty.hidden = false; }
+      return;
+    }
+    if (images.length === 1) {
+      clearChartGallery();
+      showChartImage('/chart/' + encodeURIComponent(jobId) + '?v=' + Date.now());
+      return;
+    }
+    if (!gallery) {
+      showChartImage(chartUrl(jobId, images[0].rel_path));
+      return;
+    }
+    clearNode(gallery);
+    images.forEach(function (artifact, index) {
+      var thumb = document.createElement('button');
+      thumb.type = 'button';
+      thumb.className = 'chart-thumb' + (index === 0 ? ' active' : '');
+      thumb.setAttribute('data-name', artifact.rel_path);
+      thumb.setAttribute('aria-label', artifact.rel_path);
+      var preview = document.createElement('img');
+      preview.src = chartUrl(jobId, artifact.rel_path);
+      preview.alt = '';
+      thumb.appendChild(preview);
+      thumb.addEventListener('click', function () {
+        selectChartArtifact(jobId, artifact.rel_path, thumb);
+      });
+      gallery.appendChild(thumb);
+    });
+    gallery.hidden = false;
+    showChartImage(chartUrl(jobId, images[0].rel_path));
+  }
+
   function quoteArg(value) {
     var text = String(value);
     return /\s/.test(text) ? '"' + text.replace(/"/g, '\\"') + '"' : text;
@@ -355,6 +435,7 @@
     if (!command() || !pathRows().length) { return; }
     clearErrors();
     hideChartError();
+    clearChartGallery();
     state.jobId = null;
     state.cursor = 0;
     state.lines = [];
@@ -406,7 +487,7 @@
         if (data.lines && data.lines.length) {
           state.lines = state.lines.concat(data.lines).slice(-LOG_TAIL);
         }
-        if (data.status === 'done') { settle(true, id); return; }
+        if (data.status === 'done') { settle(true, id, undefined, data.artifacts); return; }
         if (data.status === 'failed') { settle(false, id, data.error); return; }
         if (data.status === 'cancelled') { setBusy(false); return; }
         state.poll = window.setTimeout(pollJob, POLL_MS);
@@ -423,16 +504,10 @@
       });
   }
 
-  function settle(ok, id, error) {
+  function settle(ok, id, error, artifacts) {
     setBusy(false);
     if (ok) {
-      var image = node('chartImg');
-      var empty = node('chartEmpty');
-      if (image) {
-        image.src = '/chart/' + encodeURIComponent(id) + '?v=' + Date.now();
-        image.hidden = false;
-      }
-      if (empty) { empty.hidden = true; }
+      showChartArtifacts(id, artifacts || []);
       hideChartError();
     } else {
       showChartError(error || 'Render failed', state.lines);

@@ -536,6 +536,27 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
   overflow-wrap: anywhere;
 }
 
+/* Thumbnail strip of a run that produced more than one figure. */
+.chart-gallery {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 8px 0;
+}
+
+.chart-thumb {
+  flex: none;
+  height: 64px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+.chart-thumb img { height: 100%; display: block; }
+.chart-thumb:hover { border-color: var(--border-strong); }
+.chart-thumb.active { border-color: var(--accent); }
+
 /* ---------- Command echo ---------- */
 
 .echo { min-width: 0; }

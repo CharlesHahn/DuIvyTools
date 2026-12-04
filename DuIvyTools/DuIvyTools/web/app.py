@@ -1183,8 +1183,13 @@ async def _json_body(request: Request) -> dict[str, Any]:
 # --------------------------------------------------------------------------- #
 
 
-def _chart(request: Request, job_id: str) -> Response:
-    """Serve the first image a job produced, never a cached copy.
+def _chart(request: Request, job_id: str, name: str = "") -> Response:
+    """Serve the first image a job produced, or one image by its name.
+
+    An empty ``name`` keeps the original first-image behaviour. A non-empty
+    ``name`` must be the exact ``rel_path`` of one of this job's image
+    artifacts: the scan is the whitelist, so the route never turns a request
+    into an arbitrary read inside (or outside) the run directory.
 
     A render replaces the figure behind the same job id only in the sense that
     the client asks again with a new ``?v=``; browsers must not reuse the old
@@ -1201,8 +1206,15 @@ def _chart(request: Request, job_id: str) -> Response:
     ]
     if not images:
         raise HTTPException(status_code=404, detail=NO_CHART)
+    if name:
+        matches = [artifact for artifact in images if artifact.rel_path == name]
+        if not matches:
+            raise HTTPException(status_code=404, detail=NO_CHART)
+        relative = matches[0].rel_path
+    else:
+        relative = images[0].rel_path
     try:
-        target = core.confine(job.run_dir, images[0].rel_path)
+        target = core.confine(job.run_dir, relative)
     except core.OutOfRoot:
         raise HTTPException(status_code=404, detail=NO_CHART) from None
     if not target.is_file():
