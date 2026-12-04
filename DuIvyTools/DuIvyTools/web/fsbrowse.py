@@ -38,6 +38,7 @@ def list_directory(
     path: str = "",
     *,
     start: str = "",
+    root: str = "",
     kind: str = "xvg",
     limit: Optional[int] = None,
 ) -> Dict[str, Any]:
@@ -53,6 +54,8 @@ def list_directory(
     Args:
         path (str): directory to list; empty means ``start`` then the cwd.
         start (str): default directory of the application.
+        root (str): when set, browsing is confined to this directory and a
+            path outside it is refused; empty means the whole filesystem.
         kind (str): ``"xvg"`` or ``"xpm"``; selects the file suffix.
         limit (Optional[int]): maximum number of entries returned; ``None``
             means ``LIST_LIMIT`` (read late, so tests can lower the cap).
@@ -66,7 +69,9 @@ def list_directory(
             the kind is unknown.
     """
     suffix = _suffix_of(kind)
-    directory = _resolve(path or start)
+    base = _resolve(root) if root else None
+    directory = _resolve(path or start or (str(base) if base else ""))
+    _require_inside(directory, base, path)
     _require_directory(directory, path)
     cap = LIST_LIMIT if limit is None else limit
     try:
@@ -78,9 +83,9 @@ def list_directory(
     kept_files = files[: max(cap - len(kept_dirs), 0)]
     return {
         "path": str(directory),
-        "parent": _parent(directory),
-        "root": EMPTY_ROOT,
-        "rel": RELATIVE_SELF,
+        "parent": _parent(directory, base),
+        "root": str(base) if base else EMPTY_ROOT,
+        "rel": _rel(directory, base),
         "dirs": kept_dirs,
         "files": kept_files,
         "truncated": len(dirs) + len(files) > cap,
@@ -105,9 +110,29 @@ def _require_directory(directory: Path, raw: str) -> None:
         raise ValueError(f"not a directory: {label}")
 
 
-def _parent(directory: Path) -> Optional[str]:
-    """Parent path, or ``None`` at the filesystem root (there is no boundary)."""
-    return None if directory.parent == directory else str(directory.parent)
+def _require_inside(directory: Path, base: Optional[Path], raw: str) -> None:
+    """Refuse a directory that sits outside the configured browse root."""
+    if base is None:
+        return
+    if directory != base and not directory.is_relative_to(base):
+        raise ValueError(f"path outside root: {raw or directory}")
+
+
+def _parent(directory: Path, base: Optional[Path]) -> Optional[str]:
+    """Parent path, or ``None`` at the browse root or the filesystem root."""
+    if base is not None and directory == base:
+        return None
+    parent = directory.parent
+    if base is not None and not (parent == base or parent.is_relative_to(base)):
+        return None
+    return None if parent == directory else str(parent)
+
+
+def _rel(directory: Path, base: Optional[Path]) -> str:
+    """Path relative to the browse root, POSIX style; ``"."`` without a root."""
+    if base is None:
+        return RELATIVE_SELF
+    return directory.relative_to(base).as_posix() or RELATIVE_SELF
 
 
 def _subdirs(directory: Path) -> List[str]:

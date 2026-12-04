@@ -122,6 +122,13 @@ class StyleParam:
     list of colormaps for a ``cmap``; ``app.py`` fills the latter from
     ``core.py``). ``group`` is one of ``GROUPS``, and ``default`` is the value
     matplotlib uses when the line is absent, read from ``blank.mplstyle``.
+
+    ``width`` says how much of a panel row the field takes: ``"half"`` fields
+    are laid out two per row and therefore must be authored as a pair that
+    belongs together (``xtick.major.size`` next to ``xtick.major.width``,
+    ``xtick.direction`` next to ``ytick.direction``), while ``"full"`` fields
+    occupy the whole row. That pairing lives in the order of ``STYLE_PARAMS``,
+    not in the template.
     """
 
     key: str
@@ -129,6 +136,7 @@ class StyleParam:
     group: str
     choices: tuple[str, ...] = ()
     default: str = ""
+    width: str = "half"
 
 
 @dataclass(frozen=True)
@@ -210,6 +218,7 @@ def _param(
     kind: str,
     group: str,
     choices: Sequence[str] = (),
+    width: str = "half",
 ) -> StyleParam:
     """Build one panel entry, filling its default from ``blank.mplstyle``."""
     return StyleParam(
@@ -218,6 +227,7 @@ def _param(
         group=group,
         choices=tuple(choices),
         default=_default_of(key),
+        width=width,
     )
 
 
@@ -226,30 +236,38 @@ def _param(
 # --------------------------------------------------------------------------- #
 
 STYLE_PARAMS: tuple[StyleParam, ...] = (
+    # The order is the layout: two ``half`` entries in a row share a row, so a
+    # pair here must be a pair a user would read together (x next to y, size
+    # next to width). Anything whose meaning stands alone is ``full``.
     # ------------------------------------------------------- font and text ---
-    _param("font.family", "text", GROUP_FONT),
+    _param("font.family", "text", GROUP_FONT, width="full"),
     _param("font.size", "number", GROUP_FONT),
     _param("axes.labelsize", "number", GROUP_FONT),
     _param("xtick.labelsize", "number", GROUP_FONT),
     _param("ytick.labelsize", "number", GROUP_FONT),
-    _param("legend.fontsize", "number", GROUP_FONT),
-    _param("font.serif", "text", GROUP_FONT),
-    _param("font.sans-serif", "text", GROUP_FONT),
+    _param("legend.fontsize", "number", GROUP_FONT, width="full"),
+    _param("font.serif", "text", GROUP_FONT, width="full"),
+    _param("font.sans-serif", "text", GROUP_FONT, width="full"),
     _param(
         "mathtext.fontset",
         "choice",
         GROUP_FONT,
         ("dejavusans", "dejavuserif", "cm", "stix", "stixsans", "custom"),
+        width="full",
     ),
-    _param("text.latex.preamble", "text", GROUP_FONT),
+    _param("text.latex.preamble", "text", GROUP_FONT, width="full"),
     # ------------------------------------------------------ axes and ticks ---
-    _param("axes.linewidth", "number", GROUP_AXES),
+    # The frame width is not a tick property, so it keeps its own row; the rest
+    # is paired x-with-y and size-with-width, which is how a user reads them.
+    _param("axes.linewidth", "number", GROUP_AXES, width="full"),
     _param("xtick.direction", "choice", GROUP_AXES, ("in", "out", "inout")),
     _param("ytick.direction", "choice", GROUP_AXES, ("in", "out", "inout")),
-    _param("xtick.top", "bool", GROUP_AXES),
-    _param("ytick.right", "bool", GROUP_AXES),
     _param("xtick.bottom", "bool", GROUP_AXES),
+    _param("xtick.top", "bool", GROUP_AXES),
     _param("ytick.left", "bool", GROUP_AXES),
+    _param("ytick.right", "bool", GROUP_AXES),
+    _param("xtick.minor.visible", "bool", GROUP_AXES),
+    _param("ytick.minor.visible", "bool", GROUP_AXES),
     _param("xtick.major.size", "number", GROUP_AXES),
     _param("xtick.major.width", "number", GROUP_AXES),
     _param("ytick.major.size", "number", GROUP_AXES),
@@ -258,12 +276,10 @@ STYLE_PARAMS: tuple[StyleParam, ...] = (
     _param("xtick.minor.width", "number", GROUP_AXES),
     _param("ytick.minor.size", "number", GROUP_AXES),
     _param("ytick.minor.width", "number", GROUP_AXES),
-    _param("xtick.minor.visible", "bool", GROUP_AXES),
-    _param("ytick.minor.visible", "bool", GROUP_AXES),
     # --------------------------------------------------- lines and grid -----
     _param("lines.linewidth", "number", GROUP_LINES),
     _param("lines.markersize", "number", GROUP_LINES),
-    _param("grid.linewidth", "number", GROUP_LINES),
+    _param("grid.linewidth", "number", GROUP_LINES, width="full"),
     # ----------------------------------------------------------- legend -----
     _param(
         "legend.loc",
@@ -282,15 +298,16 @@ STYLE_PARAMS: tuple[StyleParam, ...] = (
             "upper center",
             "center",
         ),
+        width="full",
     ),
     _param("legend.frameon", "bool", GROUP_LEGEND),
     _param("legend.fancybox", "bool", GROUP_LEGEND),
     # -------------------------------------------------- image and colour -----
-    _param("axes.prop_cycle", "colors", GROUP_IMAGE),
-    _param("image.cmap", "cmap", GROUP_IMAGE),
-    _param("image.aspect", "choice", GROUP_IMAGE, ("auto", "equal")),
+    _param("axes.prop_cycle", "colors", GROUP_IMAGE, width="full"),
+    _param("image.cmap", "cmap", GROUP_IMAGE, width="full"),
+    _param("image.aspect", "choice", GROUP_IMAGE, ("auto", "equal"), width="full"),
     # --------------------------------------------------- figure and output ---
-    _param("figure.figsize", "pair", GROUP_FIGURE),
+    _param("figure.figsize", "pair", GROUP_FIGURE, width="full"),
     _param("figure.dpi", "int", GROUP_FIGURE),
     _param("savefig.dpi", "int", GROUP_FIGURE),
     _param("savefig.bbox", "choice", GROUP_FIGURE, ("standard", "tight")),

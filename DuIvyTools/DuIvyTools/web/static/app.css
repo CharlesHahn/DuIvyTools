@@ -1336,3 +1336,34 @@ input.mono { font-family: var(--mono); font-size: 12px; }
 
 .style-pair { display: flex; gap: 6px; }
 .style-pair input { flex: 1 1 0; min-width: 0; }
+
+/* Style sheet fields are short, so two of them share a row; the wide kinds
+   (a colour list, the colormap strip with its swatches, a pair of numbers)
+   take the whole row instead of being squeezed into half of it. */
+.style-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px 10px;
+  align-items: start;
+}
+
+.style-grid .style-field { margin-bottom: 0; }
+
+.style-grid .field-label {
+  font-size: 10.5px;
+  gap: 4px;
+}
+
+/* A field whose meaning stands alone takes the whole row; the width is a
+   property of the parameter, not of its widget kind, so the pairs a user reads
+   together (x next to y, size next to width) are the only ones sharing a row. */
+.style-grid .style-wide { grid-column: 1 / -1; }
+
+.style-grid select,
+.style-grid input[type="number"],
+.style-grid input[type="text"] {
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.style-grid .choice-group { flex-wrap: wrap; gap: 4px 8px; }

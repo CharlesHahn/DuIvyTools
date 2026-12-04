@@ -267,6 +267,7 @@ class _Context:
     templates: Jinja2Templates
     browse_mode: str
     browse_start: str
+    browse_root: str
     style_preset: str
     style_values: dict[str, str]
     style_lock: threading.Lock
@@ -277,6 +278,7 @@ def create_app(
     *,
     browse_mode: str = DEFAULT_BROWSE_MODE,
     browse_start: str = "",
+    browse_root: str = "",
     token: str = "",
     spawn: Spawn | None = None,
 ) -> FastAPI:
@@ -294,6 +296,9 @@ def create_app(
         browse_start: directory ``GET /api/list`` opens on when ``?path=`` is
             empty. Empty means the current working directory, resolved once here
             so a later chdir cannot move the browse start under the user.
+        browse_root: when set, the browse dialog cannot leave this directory and
+            a path outside it is refused. Empty means the whole filesystem,
+            which is what a loopback binding defaults to.
         token: access token; empty disables the guard (loopback use only).
         spawn: subprocess factory. Injected by tests so that no real command is
             started; production leaves it to ``JobManager``.
@@ -317,7 +322,8 @@ def create_app(
         runs_root=runs_root,
         templates=_templates(),
         browse_mode=browse_mode,
-        browse_start=_browse_start(browse_start),
+        browse_start=_browse_start(browse_start or browse_root),
+        browse_root=os.path.realpath(browse_root) if browse_root else "",
         style_preset=DEFAULT_STYLE_PRESET,
         style_values=mplstyle.load_preset(DEFAULT_STYLE_PRESET),
         style_lock=threading.Lock(),
@@ -346,6 +352,17 @@ def create_app(
 def _new_store() -> dict[str, Any]:
     """Create the server side state: the job table and the state lock."""
     return {"jobs": None, "lock": threading.RLock()}
+
+
+def _browse_root(root_arg: str) -> str:
+    """The directory browsing is confined to, or "" for no boundary.
+
+    Only an explicit ``--root`` confines the dialog. Binding to a wildcard
+    address is how a WSL session reaches the browser of its Windows host, so it
+    must not silently turn into "you may only see this folder"; the start up
+    banner says when the whole filesystem is reachable instead.
+    """
+    return os.path.realpath(os.path.expanduser(root_arg)) if root_arg else ""
 
 
 def _browse_start(browse_start: str) -> str:
@@ -941,31 +958,17 @@ def _api_list(
     set from ``--root`` (or from the current directory). Nothing is confined: the
     tool is local and single user, and the listing only reads directory entries.
     """
+    context = _context(request)
     browse_kind = _browse_kind(kind)
-    start = _context(request).browse_start
     try:
-        return fsbrowse.list_directory(path, start=start, kind=browse_kind)
-    except ValueError:
-        raise HTTPException(
-            status_code=400, detail=_list_failure(path, start)
-        ) from None
-
-
-def _list_failure(path: str, start: str) -> str:
-    """Describe a listing failure in English, whatever fsbrowse reported.
-
-    ``fsbrowse`` is a pure function layer that predates this wording; the browser
-    only ever sees the messages chosen here, so the JSON channel stays English.
-    """
-    label = path or start
-    if not label:
-        return "cannot list the current directory"
-    target = Path(os.path.realpath(os.path.expanduser(label)))
-    if not target.exists():
-        return f"path not found: {label}"
-    if not target.is_dir():
-        return f"not a directory: {label}"
-    return f"cannot read directory: {label}"
+        return fsbrowse.list_directory(
+            path,
+            start=context.browse_start,
+            root=context.browse_root,
+            kind=browse_kind,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
 
 
 async def _api_pick(request: Request) -> Response:
@@ -1384,6 +1387,7 @@ def _style_groups(values: Mapping[str, str]) -> list[dict[str, Any]]:
                 {
                     "key": param.key,
                     "kind": param.kind,
+                    "width": param.width,
                     "choices": list(_style_choices(param)),
                     "default": param.default,
                     "value": value,
@@ -1520,7 +1524,10 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--root",
         default="",
-        help="browse start directory (default: current directory)",
+        help=(
+            "restrict file browsing to DIR (default: the whole filesystem,"
+            " which is only safe on a machine you control)"
+        ),
     )
     parser.add_argument(
         "--runs",
@@ -1544,11 +1551,11 @@ def serve(argv: Sequence[str] | None = None) -> None:
     import uvicorn
 
     arguments = _parse_args(argv)
-    browse_start = os.path.realpath(arguments.root or os.getcwd())
+    is_local = _is_loopback(arguments.host)
+    browse_root = _browse_root(arguments.root)
+    browse_start = browse_root or os.path.realpath(os.getcwd())
     browse_mode = (
-        "picker"
-        if _is_loopback(arguments.host) and picker_available()
-        else DEFAULT_BROWSE_MODE
+        "picker" if is_local and picker_available() else DEFAULT_BROWSE_MODE
     )
     port = _free_port(arguments.host, arguments.port)
     token = arguments.token or _random_token(arguments.host)
@@ -1557,19 +1564,64 @@ def serve(argv: Sequence[str] | None = None) -> None:
             runs_dir=arguments.runs or None,
             browse_mode=browse_mode,
             browse_start=browse_start,
+            browse_root=browse_root,
             token=token,
         )
     except RuntimeError as error:
         # The runs root is checked before the server starts: a directory that
         # cannot be written must fail here, not when the user clicks Draw.
         raise SystemExit(f"dit web: {error}") from None
-    url = _start_url(arguments.host, port, token)
-    print(f"DuIvyTools web interface: {url}")
-    print(f"browse: {browse_start} ({browse_mode})")
-    print(f"runs: {application.state.runs_root} (removed on exit)")
-    if not arguments.no_browser:
-        threading.Timer(BROWSER_DELAY, webbrowser.open, args=(url,)).start()
+    urls = _serve_urls(arguments.host, port, token)
+    for url in urls:
+        print(f"DuIvyTools web interface: {url}", flush=True)
+    if browse_root:
+        print(f"browse: restricted to {browse_root} ({browse_mode})", flush=True)
+    else:
+        print(f"browse: unrestricted, starts at {browse_start}", flush=True)
+        if not is_local:
+            print(
+                "warning: the whole filesystem is reachable from the network;"
+                " pass --root DIR to confine it",
+                flush=True,
+            )
+    print(f"browse mode: {browse_mode}", flush=True)
+    print(f"runs: {application.state.runs_root} (removed on exit)", flush=True)
+    if _auto_open_browser(arguments.host, arguments.no_browser):
+        threading.Timer(BROWSER_DELAY, _open_browser, args=(urls[0],)).start()
     uvicorn.run(application, host=arguments.host, port=port, log_level="warning")
+
+
+#: Text mode browsers fall back to a terminal this process does not own.
+CONSOLE_BROWSERS = frozenset({"www-browser", "links", "links2", "elinks", "lynx", "w3m"})
+
+
+def _auto_open_browser(host: str, no_browser: bool) -> bool:
+    """Tell whether the page should open itself.
+
+    A loopback binding means the person who started the server is sitting in
+    front of it, so opening the page is a convenience. A wildcard or LAN bind is
+    usually chosen so that *another* machine can reach the port, and stealing
+    the local desktop with a 127.0.0.1 tab is not what was asked for; the
+    printed URLs are the way in there.
+    """
+    return not no_browser and _is_loopback(host)
+
+
+def _open_browser(url: str) -> None:
+    """Open the page in a real browser, silently doing nothing when there is one.
+
+    Under WSL the default lookup can land on ``www-browser``/``lynx``, which
+    then fails with ``tcgetpgrp`` because there is no tty; there is nothing to
+    open the page with in that case, and printing a failure would only worry the
+    user who can click the printed URL themselves.
+    """
+    try:
+        browser = webbrowser.get()
+        if getattr(browser, "name", "") in CONSOLE_BROWSERS:
+            return
+        browser.open(url)
+    except (webbrowser.Error, OSError):
+        return
 
 
 def _random_token(host: str) -> str:
@@ -1580,6 +1632,37 @@ def _random_token(host: str) -> str:
 def _is_loopback(host: str) -> bool:
     """Tell whether a bind address stays on this machine."""
     return host.strip().lower() in LOOPBACK_HOSTS
+
+
+def _serve_urls(host: str, port: int, token: str) -> list[str]:
+    """Every address the interface answers on, loopback first."""
+    if host.strip().lower() not in WILDCARD_HOSTS:
+        return [_start_url(host, port, token)]
+    return [_start_url("127.0.0.1", port, token)] + [
+        _start_url(address, port, token) for address in _local_ipv4_addresses()
+    ]
+
+
+def _local_ipv4_addresses() -> list[str]:
+    """The non-loopback IPv4 addresses of this machine, best effort."""
+    found: set[str] = set()
+    try:
+        found.update(socket.gethostbyname_ex(socket.gethostname())[2])
+    except OSError:
+        pass
+    try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.connect(("8.8.8.8", 80))
+            found.add(probe.getsockname()[0])
+        finally:
+            probe.close()
+    except OSError:
+        pass
+    return sorted(
+        address for address in found
+        if not address.startswith(("127.", "169.254.", "0."))
+    )
 
 
 def _start_url(host: str, port: int, token: str) -> str:

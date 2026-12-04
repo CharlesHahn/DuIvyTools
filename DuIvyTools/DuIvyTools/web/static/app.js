@@ -2083,25 +2083,6 @@
     current.title = name;
   }
 
-  function buildCmapGrid() {
-    var select = cmapSelect();
-    var grid = node('cmapGrid');
-    if (!select || !grid) { return; }
-    clearNode(grid);
-    qsa('option', select).forEach(function (option) {
-      var name = option.value;
-      if (!name) { return; }
-      var button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'cmap-swatch';
-      button.title = name;
-      button.setAttribute('aria-label', name);
-      button.style.backgroundImage = 'url("' + cmapUrl(name) + '")';
-      button.addEventListener('click', function () { chooseCmap(name); });
-      grid.appendChild(button);
-    });
-  }
-
   function chooseCmap(name) {
     var select = cmapSelect();
     var grid = node('cmapGrid');
@@ -2122,10 +2103,14 @@
 
   function initCmap() {
     var current = node('cmapCurrent');
-    if (!current) { return; }
-    buildCmapGrid();
+    var grid = node('cmapGrid');
+    if (!current || !grid) { return; }
     syncCmapPreview();
     current.addEventListener('click', toggleCmapGrid);
+    grid.addEventListener('click', function (event) {
+      var swatch = closest(event.target, '.cmap-swatch');
+      if (swatch) { chooseCmap(swatch.getAttribute('data-cmap')); }
+    });
   }
 
   function handleInputEvent(event) {

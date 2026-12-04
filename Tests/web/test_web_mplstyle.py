@@ -60,10 +60,12 @@ EXPECTED_KEYS = (
     "axes.linewidth",
     "xtick.direction",
     "ytick.direction",
-    "xtick.top",
-    "ytick.right",
     "xtick.bottom",
+    "xtick.top",
     "ytick.left",
+    "ytick.right",
+    "xtick.minor.visible",
+    "ytick.minor.visible",
     "xtick.major.size",
     "xtick.major.width",
     "ytick.major.size",
@@ -72,8 +74,6 @@ EXPECTED_KEYS = (
     "xtick.minor.width",
     "ytick.minor.size",
     "ytick.minor.width",
-    "xtick.minor.visible",
-    "ytick.minor.visible",
     "lines.linewidth",
     "lines.markersize",
     "grid.linewidth",
@@ -103,6 +103,38 @@ GROUP_TITLES = (
 # --------------------------------------------------------------------------- #
 # The table
 # --------------------------------------------------------------------------- #
+
+
+def test_half_width_fields_are_authored_as_pairs():
+    """Two halves share a row, so each run of halves must be an even pair."""
+    for group in mplstyle.GROUPS:
+        flags = [p.width == "half" for p in mplstyle.STYLE_PARAMS if p.group == group]
+        runs, current = [], 0
+        for is_half in flags:
+            if is_half:
+                current += 1
+            elif current:
+                runs.append(current)
+                current = 0
+        if current:
+            runs.append(current)
+        assert all(length % 2 == 0 for length in runs), (group, runs)
+
+
+def test_a_field_is_paired_with_what_it_belongs_to():
+    """The order is the layout: twins sit together, a lone field takes a row."""
+    order = [param.key for param in mplstyle.STYLE_PARAMS]
+    by_key = {param.key: param for param in mplstyle.STYLE_PARAMS}
+    for left, right in (
+        ("xtick.direction", "ytick.direction"),
+        ("xtick.major.size", "xtick.major.width"),
+        ("ytick.minor.size", "ytick.minor.width"),
+        ("figure.dpi", "savefig.dpi"),
+        ("lines.linewidth", "lines.markersize"),
+    ):
+        assert order.index(right) == order.index(left) + 1, (left, right)
+    assert by_key["axes.linewidth"].width == "full"
+    assert by_key["font.family"].width == "full"
 
 
 def test_the_panel_declares_the_41_approved_parameters():

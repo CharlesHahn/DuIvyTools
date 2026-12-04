@@ -181,10 +181,13 @@ class FakeSpawn:
 class Harness:
     """One application, one client and the stubbed process runner."""
 
-    def __init__(self, runs_dir=None, browse_start="", spawn=None):
+    def __init__(self, runs_dir=None, browse_start="", browse_root="", spawn=None):
         self.spawn = spawn or FakeSpawn()
         self.app = app_module.create_app(
-            runs_dir=runs_dir, browse_start=browse_start, spawn=self.spawn
+            runs_dir=runs_dir,
+            browse_start=browse_start,
+            browse_root=browse_root,
+            spawn=self.spawn,
         )
         self.client = TestClient(self.app)
 
@@ -1282,6 +1285,37 @@ def test_api_list_rejects_an_unknown_kind(mounted, tmp_path):
 
     assert response.status_code == 400
     assert response.json()["error"]
+
+
+def test_a_network_binding_does_not_steal_the_desktop(monkeypatch):
+    """Only a loopback bind opens a browser, like the reference project."""
+    assert app_module._auto_open_browser("127.0.0.1", False) is True
+    assert app_module._auto_open_browser("::1", False) is True
+    assert app_module._auto_open_browser("0.0.0.0", False) is False
+    assert app_module._auto_open_browser("192.168.1.7", False) is False
+    assert app_module._auto_open_browser("127.0.0.1", True) is False
+
+
+def test_the_browse_root_stops_the_dialog_at_its_boundary(tmp_path):
+    """--root confines browsing; above it the parent link disappears."""
+    root = tmp_path / "root"
+    (root / "inner").mkdir(parents=True)
+    (root / "a.xvg").write_text("@ title \"a\"\n0 1\n", encoding="utf-8")
+
+    with Harness(browse_start=str(root), browse_root=str(root)) as app:
+        inside = app.client.get("/api/list", params={"path": str(root / "inner"), "kind": "xvg"})
+        assert inside.status_code == 200, inside.text
+        assert inside.json()["root"] == str(root)
+        assert inside.json()["rel"] == "inner"
+
+        top = app.client.get("/api/list", params={"path": str(root), "kind": "xvg"})
+        assert top.status_code == 200
+        assert top.json()["parent"] is None
+        assert [f["name"] for f in top.json()["files"]] == ["a.xvg"]
+
+        outside = app.client.get("/api/list", params={"path": str(tmp_path), "kind": "xvg"})
+        assert outside.status_code == 400
+        assert "outside root" in outside.json()["error"]
 
 
 def test_api_list_rejects_a_missing_directory(mounted, tmp_path):

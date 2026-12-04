@@ -15,8 +15,9 @@
 
 {% for group in style_groups %}
 <h3 class="style-group-title">{{ group.title }}</h3>
+<div class="style-grid">
 {% for p in group.params %}
-<div class="field style-field" data-style-key="{{ p.key }}" data-style-kind="{{ p.kind }}">
+<div class="field style-field{% if p.width == "full" %} style-wide{% endif %}" data-style-key="{{ p.key }}" data-style-kind="{{ p.kind }}">
   <span class="field-label mono">{{ p.key }}</span>
   {% if p.kind == "bool" -%}
   <label class="switch">
@@ -84,6 +85,7 @@
   <p class="field-error" data-style-error-for="{{ p.key }}" hidden></p>
 </div>
 {% endfor %}
+</div>
 {% endfor %}
 
 <script type="application/json" id="stylePresets">{{ style_presets|tojson }}</script>
