@@ -1,0 +1,354 @@
+{
+  "command": "xvg_show_scatter",
+  "guide": {
+    "what": {
+      "en": "A scatter plot of one X column against one Y column. A third column can color the points and add a colorbar.",
+      "zh": "把一列 X 和一列 Y 画成散点图；再给第三列就按数值给点上色，并加一条色标。"
+    },
+    "when": {
+      "en": "Use it to see whether two columns move together, for example Rg against RgX, or to color every point by time.",
+      "zh": "想看两列数据有没有关系时用，例如 Rg 对 RgX；也可以按时间给每个点上色。"
+    },
+    "needs": {
+      "en": "One or more xvg files. For each file give a comma-separated list of 2 or 3 zero-based column indexes, for example 1,2 or 1,2,0.",
+      "zh": "一个或多个 xvg 文件；每个文件填一组列号，用逗号分隔，2 个或 3 个，列号从 0 开始，例如 1,2 或 1,2,0。"
+    }
+  },
+  "params": {
+    "columns": {
+      "plain": {
+        "en": "The X column, the Y column, and optionally a third column used for color.",
+        "zh": "选 X 列、Y 列，还可以再选第三列用来上色。"
+      },
+      "accepts": {
+        "en": "2 or 3 zero-based indexes, comma separated: 1,2 means X is column 1 and Y is column 2; 1,2,0 adds column 0 as color.",
+        "zh": "填 2 个或 3 个从 0 开始的列号，用逗号分隔：1,2 表示 X 是第 1 列、Y 是第 2 列；1,2,0 再加第 0 列做颜色。"
+      },
+      "blank": {
+        "en": "Required. Without it the run stops and asks you to select columns.",
+        "zh": "必填。不填会直接停止，并提示你先选列。"
+      },
+      "effect": {
+        "en": "Picks the two axes. With 3 indexes the points get a color scale and a colorbar appears.",
+        "zh": "决定两个坐标轴；给 3 个列号时点会按数值上色，并出现色标。"
+      },
+      "pitfall": {
+        "en": "A range is expanded: 1-4 becomes 3 indexes (X, Y, color), while 1-5 becomes 4 and fails. Index 0 is usually the time column.",
+        "zh": "范围会展开：1-4 变成 3 个列号（X、Y、颜色），1-5 变成 4 个就会报错。第 0 列通常是时间列。"
+      },
+      "relates": [
+        {
+          "param": "colormap",
+          "note": {
+            "en": "The color scale is used only when the third index is given.",
+            "zh": "只有给了第三个列号，色带才用得上。"
+          }
+        },
+        {
+          "param": "colorbar_location",
+          "note": {
+            "en": "A colorbar appears only with the third color column.",
+            "zh": "只有给了第三列做颜色，才会出现色标。"
+          }
+        },
+        {
+          "param": "zlabel",
+          "note": {
+            "en": "The third column's header becomes the colorbar label.",
+            "zh": "第三列的表头会成为色标标题。"
+          }
+        }
+      ]
+    },
+    "colormap": {
+      "plain": {
+        "en": "The color scale for the points when a third color column is given.",
+        "zh": "给了第三列颜色时，点按什么色带上色。"
+      },
+      "accepts": {
+        "en": "A matplotlib colormap name such as coolwarm, jet, viridis or RdBu_r. Empty uses coolwarm.",
+        "zh": "填 matplotlib 色带名，例如 coolwarm、jet、viridis 或 RdBu_r；留空用 coolwarm。"
+      },
+      "blank": {
+        "en": "coolwarm.",
+        "zh": "留空用 coolwarm。"
+      },
+      "effect": {
+        "en": "Recolors the points and the colorbar. The underlying values are unchanged.",
+        "zh": "点色和色标颜色都会变，背后的数值不变。"
+      },
+      "pitfall": {
+        "en": "With only 2 columns there is no colorbar, so changing it does nothing.",
+        "zh": "只给 2 列时根本没有色标，改它不会有任何变化。"
+      },
+      "relates": [
+        {
+          "param": "colorbar_location",
+          "note": {
+            "en": "The colorbar shows this color scale; its position is separate.",
+            "zh": "色标展示这条色带，位置由另一个参数决定。"
+          }
+        },
+        {
+          "param": "columns",
+          "note": {
+            "en": "It only takes effect when columns has a third index.",
+            "zh": "只有 columns 给了第三个列号才生效。"
+          }
+        }
+      ]
+    },
+    "colorbar_location": {
+      "plain": {
+        "en": "Where the colorbar sits and whether it is vertical.",
+        "zh": "色标放在哪边，是竖着还是横着。"
+      },
+      "accepts": {
+        "en": "left, top, bottom or right. Left and right are vertical; top and bottom are horizontal. Empty means right.",
+        "zh": "填 left、top、bottom 或 right。左右竖排，上下横排；留空等于 right。"
+      },
+      "blank": {
+        "en": "Right side, vertical.",
+        "zh": "留空放右边，竖排。"
+      },
+      "effect": {
+        "en": "Moves the bar. bottom and top take plot height; left and right take width.",
+        "zh": "色标换位置：上下会占高度，左右会占宽度。"
+      },
+      "pitfall": {
+        "en": "It only appears with a third color column. With the legend outside and the bar on the right, DIT halves the bar to avoid overlap.",
+        "zh": "只有给了第三列才出现。图例放外面且色标在右边时，DIT 会把色标缩短一半，避免重叠。"
+      },
+      "relates": [
+        {
+          "param": "legend_location",
+          "note": {
+            "en": "An outside legend and a right colorbar share the right side.",
+            "zh": "图例放外面、色标放右边时，它们会共用右侧空间。"
+          }
+        },
+        {
+          "param": "colormap",
+          "note": {
+            "en": "Position and colors of the bar are set separately.",
+            "zh": "色标的位置和颜色是两个参数分别控制的。"
+          }
+        }
+      ]
+    },
+    "legend_location": {
+      "plain": {
+        "en": "Put the file-name legend inside the plot or outside on the right.",
+        "zh": "文件名图例放在图里面，还是放到右边外面。"
+      },
+      "accepts": {
+        "en": "inside or outside. Empty means inside.",
+        "zh": "填 inside 或 outside；留空等于 inside。"
+      },
+      "blank": {
+        "en": "inside: the legend floats in the plot.",
+        "zh": "留空是 inside，图例浮在图里。"
+      },
+      "effect": {
+        "en": "outside moves it to a free strip on the right; inside keeps the plot wide.",
+        "zh": "outside 把它放到右边的空白条；inside 能让主图保持较宽。"
+      },
+      "pitfall": {
+        "en": "An outside legend can squeeze the plot so a long title is clipped. Long file names inside can cover points.",
+        "zh": "图例外置会挤压主图，标题太长时可能被裁掉；内置时长文件名会盖住数据点。"
+      },
+      "relates": [
+        {
+          "param": "legend_ncol",
+          "note": {
+            "en": "Where the legend is and how many columns it has are set together.",
+            "zh": "图例放哪里和分几列要一起调。"
+          }
+        },
+        {
+          "param": "colorbar_location",
+          "note": {
+            "en": "An outside legend can collide with a right-side colorbar.",
+            "zh": "图例放外面时可能和右侧色标挤在一起。"
+          }
+        }
+      ]
+    },
+    "zlabel": {
+      "plain": {
+        "en": "The title shown next to the colorbar.",
+        "zh": "色标旁边显示的文字。"
+      },
+      "accepts": {
+        "en": "Any short text, for example Time (ps) or Rg (nm). Empty uses the color column's header.",
+        "zh": "填一句短文字，例如 Time (ps) 或 Rg (nm)；留空用颜色列的表头。"
+      },
+      "blank": {
+        "en": "The header of the third column in the xvg file.",
+        "zh": "留空用 xvg 里第三列的表头。"
+      },
+      "effect": {
+        "en": "Changes the colorbar label only. Colors and values stay the same.",
+        "zh": "只改色标文字，颜色和数值都不变。"
+      },
+      "pitfall": {
+        "en": "With only 2 columns no colorbar is drawn, so the text is never shown.",
+        "zh": "只给 2 列时不会画色标，这段文字也就不会显示。"
+      },
+      "relates": [
+        {
+          "param": "columns",
+          "note": {
+            "en": "The colorbar exists only when the third column is selected.",
+            "zh": "只有选了第三列，色标才存在。"
+          }
+        },
+        {
+          "param": "colormap",
+          "note": {
+            "en": "The label names the colors set by colormap.",
+            "zh": "这段文字给 colormap 显示的颜色做说明。"
+          }
+        }
+      ]
+    },
+    "legends": {
+      "plain": {
+        "en": "The label for each input file in the legend.",
+        "zh": "每个输入文件在图例里显示的名字。"
+      },
+      "accepts": {
+        "en": "One text label per input file, in the same order. Empty uses the file path.",
+        "zh": "每个输入文件填一个名字，顺序要一致；留空就用文件路径。"
+      },
+      "blank": {
+        "en": "The xvg file path is used as the label.",
+        "zh": "留空直接用 xvg 文件路径当名字。"
+      },
+      "effect": {
+        "en": "Changes the legend text. The points are not affected.",
+        "zh": "只改图例文字，散点本身不受影响。"
+      },
+      "pitfall": {
+        "en": "The number of labels must equal the number of files, or the run stops. Long labels can cover the points.",
+        "zh": "名字个数必须和文件个数相等，否则会停止；名字太长会盖住数据点。"
+      },
+      "relates": [
+        {
+          "param": "legend_location",
+          "note": {
+            "en": "A long label is worse when the legend sits inside the plot.",
+            "zh": "图例放在图里时，长名字更容易挡住数据。"
+          }
+        }
+      ]
+    },
+    "xlabel": {
+      "plain": {
+        "en": "The label under the X axis.",
+        "zh": "X 轴下面的文字。"
+      },
+      "accepts": {
+        "en": "Any short text, for example Rg (nm). Empty uses the X column's header.",
+        "zh": "填一句短文字，例如 Rg (nm)；留空用 X 列的表头。"
+      },
+      "blank": {
+        "en": "The header of the chosen X column.",
+        "zh": "留空用所选 X 列的表头。"
+      },
+      "effect": {
+        "en": "Changes the axis caption only. The points and the scale stay.",
+        "zh": "只改轴标题，数据点和坐标范围不变。"
+      },
+      "pitfall": {
+        "en": "It does not change which column is plotted; that is set by the first index in columns.",
+        "zh": "它不会改变画哪一列；画哪列由 columns 的第一个列号决定。"
+      },
+      "relates": [
+        {
+          "param": "ylabel",
+          "note": {
+            "en": "The two axis labels are usually set together.",
+            "zh": "两个轴的标题通常一起改。"
+          }
+        },
+        {
+          "param": "columns",
+          "note": {
+            "en": "The first column index decides what the X label should describe.",
+            "zh": "第一个列号决定 X 轴标题该写什么。"
+          }
+        }
+      ]
+    },
+    "ylabel": {
+      "plain": {
+        "en": "The label beside the Y axis.",
+        "zh": "Y 轴旁边的文字。"
+      },
+      "accepts": {
+        "en": "Any short text, for example Rg (nm). Empty uses the Y column's header.",
+        "zh": "填一句短文字，例如 Rg (nm)；留空用 Y 列的表头。"
+      },
+      "blank": {
+        "en": "The header of the chosen Y column.",
+        "zh": "留空用所选 Y 列的表头。"
+      },
+      "effect": {
+        "en": "Changes the axis caption only. The points and the scale stay.",
+        "zh": "只改轴标题，数据点和坐标范围不变。"
+      },
+      "pitfall": {
+        "en": "It does not change which column is plotted; that is set by the second index in columns.",
+        "zh": "它不会改变画哪一列；画哪列由 columns 的第二个列号决定。"
+      },
+      "relates": [
+        {
+          "param": "xlabel",
+          "note": {
+            "en": "The two axis labels are usually set together.",
+            "zh": "两个轴的标题通常一起改。"
+          }
+        },
+        {
+          "param": "columns",
+          "note": {
+            "en": "The second column index decides what the Y label should describe.",
+            "zh": "第二个列号决定 Y 轴标题该写什么。"
+          }
+        }
+      ]
+    },
+    "title": {
+      "plain": {
+        "en": "The text above the plot.",
+        "zh": "图上方的大标题。"
+      },
+      "accepts": {
+        "en": "Any short text. Empty uses the title stored in the xvg file.",
+        "zh": "填一句短文字；留空用 xvg 文件里自带的标题。"
+      },
+      "blank": {
+        "en": "The xvg file's own title.",
+        "zh": "留空用 xvg 文件自带的标题。"
+      },
+      "effect": {
+        "en": "Changes the heading only. The axes and points stay.",
+        "zh": "只改大标题，坐标轴和数据点不变。"
+      },
+      "pitfall": {
+        "en": "A very long title can be clipped when the legend is outside, because the plot gets narrower.",
+        "zh": "图例放到外面时主图会变窄，标题太长可能被裁掉。"
+      },
+      "relates": [
+        {
+          "param": "legend_location",
+          "note": {
+            "en": "An outside legend leaves less width for a long title.",
+            "zh": "图例外置会减少标题可用的宽度。"
+          }
+        }
+      ]
+    }
+  }
+}

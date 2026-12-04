@@ -1,0 +1,97 @@
+{
+  "command": "xvg_show_distribution",
+  "guide": {
+    "what": {
+      "en": "Shows how the values of each chosen column are spread. By default it counts values into 100 equal-width intervals and plots the frequency in percent.",
+      "zh": "把所选列的数值分布画出来。默认把数值分成 100 个区间，纵轴画成百分比频率。"
+    },
+    "when": {
+      "en": "Use it to see the range, peak or spread of a value. Add -m pdf for a smooth density curve, or -m cdf for a cumulative curve.",
+      "zh": "想看清一个值的范围、峰值或分散程度时用它。加 -m pdf 得到平滑密度曲线，加 -m cdf 得到累积曲线。"
+    },
+    "needs": {
+      "en": "One .xvg file and one column per file, e.g. -f a.xvg -c 1 or -f a.xvg b.xvg -c 1 1. With -l give one legend per selected column.",
+      "zh": "要一个 xvg 文件，每个文件给一个列号，比如 -f a.xvg -c 1 或 -f a.xvg b.xvg -c 1 1。用 -l 时，图例数要等于所选列数。"
+    }
+  },
+  "params": {
+    "begin": {
+      "effect": {
+        "en": "The histogram or density curve is rebuilt from the kept rows only, so its shape and height can change.",
+        "zh": "分布只用保留下来的行重新计算，曲线的形状和高度都可能变。"
+      },
+      "pitfall": {
+        "en": "This is a row number, not a time value or a value of the plotted column.",
+        "zh": "这是行号，不是时间，也不是被画那一列的值。"
+      }
+    },
+    "end": {
+      "effect": {
+        "en": "Rows from this one on are dropped before the distribution is computed. The end row itself is not used.",
+        "zh": "这一行和后面的行都不参与分布计算；这一行本身也不含。"
+      },
+      "pitfall": {
+        "en": "Do not mix it up with xmax: end cuts rows before the calculation, xmax only cuts the visible axis.",
+        "zh": "别和 xmax 搞混：end 在计算前砍掉行，xmax 只是限制横轴显示范围。"
+      }
+    },
+    "dt": {
+      "effect": {
+        "en": "Only every n-th kept row is used, so the histogram and the density curve have fewer samples.",
+        "zh": "每隔 n 行才取一行，直方图和密度曲线用的样本更少。"
+      },
+      "pitfall": {
+        "en": "dt does not set the number of intervals. The first value of -al sets it.",
+        "zh": "dt 不能改区间数量；区间数由 -al 的第一个值决定。"
+      }
+    },
+    "xmin": {
+      "plain": {
+        "en": "The smallest value shown on the horizontal axis. Here it is a value of the plotted column, not time.",
+        "zh": "横轴显示的最小值。这里的横轴是被画那一列的数值，不是时间。"
+      },
+      "accepts": {
+        "en": "A number in that column's unit, e.g. -xmin 3.5 for Rg in nm. It should be smaller than xmax.",
+        "zh": "填那一列自己的单位，比如 Rg 用 nm 时写 -xmin 3.5；它应该比 xmax 小。"
+      },
+      "effect": {
+        "en": "It only zooms the view. The intervals and the curve are still built from all rows kept by begin, end and dt.",
+        "zh": "它只缩放画面。区间和曲线仍然用 begin、end、dt 保留下来的全部行计算。"
+      },
+      "pitfall": {
+        "en": "A range outside the data can give an empty plot. The data is still there and can be shown again.",
+        "zh": "范围落在数据外可能什么都看不到；数据还在，改回来就能显示。"
+      }
+    },
+    "xmax": {
+      "plain": {
+        "en": "The largest value shown on the horizontal axis. Here it is a value of the plotted column, not time.",
+        "zh": "横轴显示的最大值。这里的横轴是被画那一列的数值，不是时间。"
+      },
+      "accepts": {
+        "en": "A number in that column's unit, e.g. -xmax 4.0 for Rg in nm. It should be larger than xmin.",
+        "zh": "填那一列自己的单位，比如 Rg 用 nm 时写 -xmax 4.0；它应该比 xmin 大。"
+      },
+      "effect": {
+        "en": "It only zooms the view. It does not drop rows from the distribution calculation.",
+        "zh": "它只缩放画面，不会把行从分布计算里去掉。"
+      },
+      "pitfall": {
+        "en": "Do not use it to cut data. Use begin, end and dt if the rows themselves should be removed.",
+        "zh": "别用它来裁数据。想真的去掉行，请用 begin、end 和 dt。"
+      }
+    },
+    "ymin": {
+      "effect": {
+        "en": "The Y axis is frequency in percent by default, density for -m pdf, and cumulative probability for -m cdf. This sets its low end.",
+        "zh": "纵轴默认是百分比频率；-m pdf 时是密度，-m cdf 时是累积概率。这里设它的下端。"
+      }
+    },
+    "ymax": {
+      "effect": {
+        "en": "The Y axis top, in the same units as the chosen mode: percent frequency, density, or cumulative probability.",
+        "zh": "纵轴的上端，单位跟所选模式一致：百分比频率、密度或累积概率。"
+      }
+    }
+  }
+}

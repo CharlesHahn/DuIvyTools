@@ -1,0 +1,125 @@
+{
+  "command": "xvg_show_stack",
+  "guide": {
+    "what": {
+      "en": "Stack chosen columns of an xvg file as coloured filled areas.",
+      "zh": "把选中的几列叠成彩色的面积图。"
+    },
+    "when": {
+      "en": "Best for parts that add up to a whole, such as secondary-structure content from gmx do_dssp.",
+      "zh": "适合看“各部分加起来是整体”的数据，例如 gmx do_dssp 的二级结构含量。"
+    },
+    "needs": {
+      "en": "One .xvg file and at least one data column. If you set legends, each stacked column needs a label.",
+      "zh": "一个 .xvg 文件和至少一列数据；如果填图例，每个堆叠列都要有名字。"
+    }
+  },
+  "params": {
+    "input": {
+      "plain": {
+        "en": "The xvg file whose columns are stacked.",
+        "zh": "要做堆积图的 xvg 文件。"
+      },
+      "accepts": {
+        "en": "One .xvg file, e.g. dssp_sc.xvg produced by gmx do_dssp.",
+        "zh": "选一个 .xvg 文件，例如 gmx do_dssp 生成的 dssp_sc.xvg。"
+      },
+      "blank": {
+        "en": "Required; without a file nothing is drawn.",
+        "zh": "必填；没选文件不会出图。"
+      },
+      "effect": {
+        "en": "The chosen columns of this file are drawn as one stacked figure.",
+        "zh": "把这个文件选中的列画成一张堆积图。"
+      },
+      "pitfall": {
+        "en": "With several files DIT writes one figure per file; the web page shows only the first. Pick one at a time.",
+        "zh": "选了多个文件会每个文件各出一张图，网页只显示第一张；建议一次选一个。"
+      },
+      "relates": [
+        {
+          "param": "columns",
+          "note": {
+            "en": "At least one data column must be chosen to stack.",
+            "zh": "至少要选一列数据来堆叠。"
+          }
+        }
+      ]
+    },
+    "columns": {
+      "plain": {
+        "en": "The columns to stack, one list per input file.",
+        "zh": "要堆叠的列号，每个输入文件各一行。"
+      },
+      "accepts": {
+        "en": "e.g. 2-7 or 2,3,4. Column 0 is the x axis, so data columns start at 1.",
+        "zh": "例如 2-7 或 2,3,4。0 是横轴列，数据列从 1 开始。"
+      },
+      "blank": {
+        "en": "Required; without a column the run stops.",
+        "zh": "必填；没选列会直接报错。"
+      },
+      "effect": {
+        "en": "Chosen columns become bands: the first one chosen sits at the bottom, the last at the top.",
+        "zh": "选中的列叠成色带：先选的在下，后选的在上。"
+      },
+      "pitfall": {
+        "en": "2-7 selects columns 2 to 6, not 7. Write 2-8 to include column 7.",
+        "zh": "“2-7”只选到第 6 列，不含 7；要含第 7 列请写 2-8。"
+      },
+      "relates": [
+        {
+          "param": "legends",
+          "note": {
+            "en": "The label count must equal the chosen columns of the file.",
+            "zh": "图例个数必须等于该文件选中的列数。"
+          }
+        },
+        {
+          "param": "input",
+          "note": {
+            "en": "One column row is needed for each input file.",
+            "zh": "每个输入文件对应一行列号。"
+          }
+        }
+      ]
+    },
+    "legends": {
+      "plain": {
+        "en": "One name for each stacked column, in the order you selected them.",
+        "zh": "每个堆叠列一个名字，按你选择列的顺序填。"
+      },
+      "accepts": {
+        "en": "The count must equal the chosen columns of that file; five columns need five labels.",
+        "zh": "个数要等于该文件选中的列数；选了 5 列就填 5 个名字。"
+      },
+      "blank": {
+        "en": "Uses the column names stored in the xvg file.",
+        "zh": "留空用 xvg 文件里的列名。"
+      },
+      "effect": {
+        "en": "The legend lists bands from top to bottom, so its order looks reversed.",
+        "zh": "图例从上到下列出色带，所以显示顺序看起来和填写顺序相反。"
+      },
+      "pitfall": {
+        "en": "A count mismatch stops the run; every file is checked on its own.",
+        "zh": "个数不符会直接报错；选了多个文件时每个文件都会单独核对。"
+      },
+      "relates": [
+        {
+          "param": "columns",
+          "note": {
+            "en": "The labels must cover every chosen column of the file.",
+            "zh": "名字要覆盖该文件选中的每一列。"
+          }
+        }
+      ]
+    },
+    "title": {
+      "blank": {
+        "en": "Default title is the file title plus ' of ' and the file path, so it can be long.",
+        "zh": "留空时标题是“文件标题 + of + 文件路径”，可能很长。"
+      }
+    }
+  }
+}

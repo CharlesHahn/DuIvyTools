@@ -1,0 +1,195 @@
+{
+  "command": "xvg_rama",
+  "guide": {
+    "what": {
+      "en": "A Ramachandran plot of phi against psi, with the allowed regions as a colored background. DIT draws one figure per residue type.",
+      "zh": "以 phi 为 X、psi 为 Y 的 Ramachandran 图，背景是允许区；每种残基类型单独出一张图。"
+    },
+    "when": {
+      "en": "Use it to check backbone dihedrals from gmx rama and to spot residues that fall in forbidden regions.",
+      "zh": "用 gmx rama 的结果检查主链二面角，找出落在不允许区的残基。"
+    },
+    "needs": {
+      "en": "One xvg file from gmx rama with exactly 3 columns: Phi, Psi and the residue name. No column selection is needed; only the first file is used.",
+      "zh": "一个 gmx rama 生成的 xvg，必须正好 3 列：Phi、Psi 和残基名；不用选列，只使用第一个文件。"
+    }
+  },
+  "params": {
+    "xlabel": {
+      "plain": {
+        "en": "The label under the X axis, which shows phi.",
+        "zh": "X 轴下面的文字，这一轴画的是 phi。"
+      },
+      "accepts": {
+        "en": "Any short text, for example Phi (deg). Empty shows phi in math style.",
+        "zh": "填一句短文字，例如 Phi (deg)；留空显示数学体的 phi。"
+      },
+      "blank": {
+        "en": "phi in math style.",
+        "zh": "留空用数学体的 phi。"
+      },
+      "effect": {
+        "en": "Changes the axis caption only. The points stay at the same angles.",
+        "zh": "只改轴标题，点的角度不变。"
+      },
+      "pitfall": {
+        "en": "It does not change the fixed -180 to 180 range or the tick positions.",
+        "zh": "它不会改变固定的 -180 到 180 范围，也不会改刻度位置。"
+      },
+      "relates": [
+        {
+          "param": "ylabel",
+          "note": {
+            "en": "The two axis labels are usually set together.",
+            "zh": "两个轴的标题通常一起改。"
+          }
+        },
+        {
+          "param": "title",
+          "note": {
+            "en": "Axis labels and title are the three text parts of one figure.",
+            "zh": "两个轴标题和主标题是一张图上的三处文字。"
+          }
+        }
+      ]
+    },
+    "ylabel": {
+      "plain": {
+        "en": "The label beside the Y axis, which shows psi.",
+        "zh": "Y 轴旁边的文字，这一轴画的是 psi。"
+      },
+      "accepts": {
+        "en": "Any short text, for example Psi (deg). Empty shows psi in math style.",
+        "zh": "填一句短文字，例如 Psi (deg)；留空显示数学体的 psi。"
+      },
+      "blank": {
+        "en": "psi in math style.",
+        "zh": "留空用数学体的 psi。"
+      },
+      "effect": {
+        "en": "Changes the axis caption only. The points stay at the same angles.",
+        "zh": "只改轴标题，点的角度不变。"
+      },
+      "pitfall": {
+        "en": "It does not change the fixed -180 to 180 range or the tick positions.",
+        "zh": "它不会改变固定的 -180 到 180 范围，也不会改刻度位置。"
+      },
+      "relates": [
+        {
+          "param": "xlabel",
+          "note": {
+            "en": "The two axis labels are usually set together.",
+            "zh": "两个轴的标题通常一起改。"
+          }
+        },
+        {
+          "param": "title",
+          "note": {
+            "en": "Axis labels and title are the three text parts of one figure.",
+            "zh": "两个轴标题和主标题是一张图上的三处文字。"
+          }
+        }
+      ]
+    },
+    "title": {
+      "plain": {
+        "en": "The title above each Ramachandran figure.",
+        "zh": "每张 Ramachandran 图上方的大标题。"
+      },
+      "accepts": {
+        "en": "Any short text. Empty uses the residue type name: General, GLY, PRO or Pre-PRO.",
+        "zh": "填一句短文字；留空用残基类型名：General、GLY、PRO 或 Pre-PRO。"
+      },
+      "blank": {
+        "en": "The residue type name of that figure.",
+        "zh": "留空用该张图对应的残基类型名。"
+      },
+      "effect": {
+        "en": "Each figure DIT draws gets the same custom title.",
+        "zh": "DIT 画出的每张图都会用这个自定义标题。"
+      },
+      "pitfall": {
+        "en": "xvg_rama draws one figure per residue type, so the same title repeats. It does not merge them into one figure.",
+        "zh": "xvg_rama 每种残基类型各画一张图，所以同一个标题会重复出现；它不会合并成一张图。"
+      },
+      "relates": [
+        {
+          "param": "xlabel",
+          "note": {
+            "en": "Axis labels and title are the three text parts of one figure.",
+            "zh": "两个轴标题和主标题是一张图上的三处文字。"
+          }
+        },
+        {
+          "param": "ylabel",
+          "note": {
+            "en": "Axis labels and title are the three text parts of one figure.",
+            "zh": "两个轴标题和主标题是一张图上的三处文字。"
+          }
+        }
+      ]
+    },
+    "x_precision": {
+      "plain": {
+        "en": "How many decimals the phi tick labels show.",
+        "zh": "phi 轴刻度数字显示几位小数。"
+      },
+      "accepts": {
+        "en": "A whole number, for example 0, 1 or 2. Empty keeps plain integer labels.",
+        "zh": "填整数，例如 0、1 或 2；留空保持整数标签。"
+      },
+      "blank": {
+        "en": "Matplotlib's default: labels such as -180, -120, 0.",
+        "zh": "留空用 matplotlib 默认值，标签是 -180、-120、0 这样的整数。"
+      },
+      "effect": {
+        "en": "Labels become for example -180.0. The plot itself does not move.",
+        "zh": "标签会变成 -180.0 这样的形式，图本身不动。"
+      },
+      "pitfall": {
+        "en": "It changes labels only. Too many decimals make the crowded axis harder to read.",
+        "zh": "只改标签；小数位太多会让本就拥挤的轴更难读。"
+      },
+      "relates": [
+        {
+          "param": "y_precision",
+          "note": {
+            "en": "Both set tick label decimals, one axis each.",
+            "zh": "两者分别控制一个轴的刻度小数位。"
+          }
+        }
+      ]
+    },
+    "y_precision": {
+      "plain": {
+        "en": "How many decimals the psi tick labels show.",
+        "zh": "psi 轴刻度数字显示几位小数。"
+      },
+      "accepts": {
+        "en": "A whole number, for example 0, 1 or 2. Empty keeps plain integer labels.",
+        "zh": "填整数，例如 0、1 或 2；留空保持整数标签。"
+      },
+      "blank": {
+        "en": "Matplotlib's default: labels such as -180, -120, 0.",
+        "zh": "留空用 matplotlib 默认值，标签是 -180、-120、0 这样的整数。"
+      },
+      "effect": {
+        "en": "Labels become for example -180.0. The plot itself does not move.",
+        "zh": "标签会变成 -180.0 这样的形式，图本身不动。"
+      },
+      "pitfall": {
+        "en": "It changes labels only. Too many decimals make the crowded axis harder to read.",
+        "zh": "只改标签；小数位太多会让本就拥挤的轴更难读。"
+      },
+      "relates": [
+        {
+          "param": "x_precision",
+          "note": {
+            "en": "Both set tick label decimals, one axis each.",
+            "zh": "两者分别控制一个轴的刻度小数位。"
+          }
+        }
+      ]
+    }
+  }
+}

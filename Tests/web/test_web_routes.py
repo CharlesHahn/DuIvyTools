@@ -499,12 +499,35 @@ def test_index_defaults_to_xvg_show(mounted):
     assert re.search(r'class="cmd-item active"[^>]*data-command="xvg_show"', html)
 
 
-def test_the_workbench_page_is_entirely_in_english(mounted):
-    """Every rendered page is English: the interface dropped its captions."""
+def test_the_chrome_stays_english_and_chinese_lives_in_the_docs(mounted):
+    """The interface chrome is English; Chinese only appears in the doc cards.
+
+    The command guide block is JSON data rather than chrome, so it is removed
+    before the check. Every remaining CJK character must sit inside an element
+    whose class is ``doc-zh`` -- the Chinese half of a parameter card or of a
+    command guide. Anything else would mean Chinese leaked into the interface.
+    """
     assert len(core.COMMANDS) == 9
     for name in core.COMMANDS:
         html = mounted.page(f"?command={name}").text
-        assert not CJK.search(html), name
+        cleaned = re.sub(
+            r'<script type="application/json" id="commandGuides">.*?</script>',
+            "",
+            html,
+            flags=re.S,
+        )
+        documented = re.findall(r'class="doc-zh"[^>]*>([^<]*)<', cleaned)
+        documented_cjk = sum(len(CJK.findall(text)) for text in documented)
+        page_cjk = len(CJK.findall(cleaned))
+        if page_cjk != documented_cjk:
+            without_docs = re.sub(r'class="doc-zh"[^>]*>[^<]*<', "", cleaned)
+            offender = CJK.search(without_docs)
+            start = offender.start() if offender else 0
+            snippet = without_docs[max(0, start - 80):start + 80]
+            pytest.fail(
+                f"{name}: {page_cjk - documented_cjk} CJK character(s) outside "
+                f'class="doc-zh": ...{snippet}...'
+            )
 
 
 def test_index_rejects_an_unknown_command(mounted):

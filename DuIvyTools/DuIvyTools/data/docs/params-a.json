@@ -1,0 +1,194 @@
+{
+  "params": {
+    "input": {
+      "plain": {
+        "en": "The data file or files this command reads.",
+        "zh": "命令要读取的数据文件，从这里选。"
+      },
+      "accepts": {
+        "en": "Pick files in the file area. The command decides how many it takes and whether it reads .xvg or .xpm.",
+        "zh": "在文件区选文件；能选几个、收 .xvg 还是 .xpm，由命令决定。"
+      },
+      "blank": {
+        "en": "Required. With no file the run stops before anything is drawn.",
+        "zh": "必填。没选文件就不会出图，会直接报错。"
+      },
+      "effect": {
+        "en": "Chooses the data behind the figure. Some commands put several files in one plot; others draw one figure per file.",
+        "zh": "决定图上用哪份数据。有的命令把多个文件画进一张图，有的每个文件单独出一张。"
+      },
+      "pitfall": {
+        "en": "The suffix must match the command: xvg commands reject .xpm, and xpm commands reject .xvg.",
+        "zh": "后缀要和命令对应：xvg 命令不收 .xpm，xpm 命令也不收 .xvg。"
+      }
+    },
+    "columns": {
+      "plain": {
+        "en": "Numbers of the data columns to draw.",
+        "zh": "要画的数据列编号。"
+      },
+      "accepts": {
+        "en": "Use 1, 1,2 or a range like 2-7. Column 0 is the x axis, so data columns start at 1.",
+        "zh": "填 1、1,2 或 2-7 这样的范围。0 是横轴列，数据列从 1 开始。"
+      },
+      "blank": {
+        "en": "Required wherever this field appears; with no column the run stops.",
+        "zh": "有这个字段的命令都必填；没选列会直接报错。"
+      },
+      "effect": {
+        "en": "Only the selected columns are drawn, compared or stacked; other columns stay hidden.",
+        "zh": "只画、比较或堆叠选中的列，其它列不显示。"
+      },
+      "pitfall": {
+        "en": "A range leaves out its end: 2-7 means columns 2 to 6. Use 2-8 or list 2,3,4,5,6,7 to include 7.",
+        "zh": "范围不含结尾：2-7 只到第 6 列。要含第 7 列，写 2-8 或逐个写 2,3,4,5,6,7。"
+      }
+    },
+    "legends": {
+      "plain": {
+        "en": "Text shown next to each curve in the legend.",
+        "zh": "图例里每条曲线旁边的文字。"
+      },
+      "accepts": {
+        "en": "One label per curve, in drawing order. Spaces and units are fine, e.g. Rg (nm).",
+        "zh": "按画图顺序，每条曲线填一个名字，可以带空格和单位，例如 Rg (nm)。"
+      },
+      "blank": {
+        "en": "Leaves labels to the command's default: file labels, file names, or column name - file name.",
+        "zh": "留空由命令决定默认图例：可能是文件自带名字、文件名，或“列名 - 文件名”。"
+      },
+      "effect": {
+        "en": "Only the legend text changes; the curves, colors and axes stay the same.",
+        "zh": "只改图例文字，曲线、颜色和坐标轴都不变。"
+      },
+      "pitfall": {
+        "en": "Too few labels can stop the run. To hide the legend use the Hide legend switch, not an empty field.",
+        "zh": "名字少给可能让运行报错。想隐藏图例请用 Hide legend 开关，留空不等于隐藏。"
+      }
+    },
+    "additional_list": {
+      "plain": {
+        "en": "An extra list of text values whose meaning depends on the command.",
+        "zh": "额外的文字列表，具体用途由命令决定。"
+      },
+      "accepts": {
+        "en": "One value per row. For a distribution fill a bin count such as 100; for a bar chart fill x labels such as MD_0 MD_1.",
+        "zh": "每行一个值。分布图填分箱数，例如 100；柱状图填横轴分组名，例如 MD_0 MD_1。"
+      },
+      "blank": {
+        "en": "A distribution uses 100 bins; a bar chart builds x labels from the selected columns.",
+        "zh": "分布图默认用 100 个分箱；柱状图把所选列名自动当作横轴标签。"
+      },
+      "effect": {
+        "en": "Changes how fine a distribution is, or what the x ticks of a bar chart say.",
+        "zh": "改变分布图的精细程度，或改变柱状图横轴刻度的文字。"
+      },
+      "pitfall": {
+        "en": "Only distribution and average-bar use it here. In a bar chart the label count must equal the selected columns.",
+        "zh": "这里只有分布图和均值柱状图用得到；柱状图的标签个数要等于所选列数，否则报错。"
+      }
+    },
+    "csv": {
+      "plain": {
+        "en": "Write the plotted numbers to a CSV table as well.",
+        "zh": "把画图用的数据另存成 CSV 表格。"
+      },
+      "accepts": {
+        "en": "A file name such as rmsd.csv. The table is saved with the run outputs.",
+        "zh": "填文件名，例如 rmsd.csv；表格会保存到本次运行的输出里。"
+      },
+      "blank": {
+        "en": "No table is written; the run produces only the figure.",
+        "zh": "不生成表格，只出图。"
+      },
+      "effect": {
+        "en": "Adds a CSV download next to the figure; the figure itself does not change.",
+        "zh": "图上不会变化，只在结果里多一个 CSV 文件可下载。"
+      },
+      "pitfall": {
+        "en": "It is an extra file, not a replacement for the figure. Not every command has this field.",
+        "zh": "它是额外的文件，不替代图片；也不是每个命令都有这个字段。"
+      }
+    },
+    "title": {
+      "plain": {
+        "en": "The text printed as the title above the figure.",
+        "zh": "图上方显示的标题文字。"
+      },
+      "accepts": {
+        "en": "Any short text, e.g. RMSD of backbone. Spaces are allowed.",
+        "zh": "随便一句短文字，例如“骨架 RMSD”，可以带空格。"
+      },
+      "blank": {
+        "en": "Leaves the title to the command's default; it may be the file title or a fixed name.",
+        "zh": "留空由命令决定默认标题：可能是文件里的标题，也可能是固定文字。"
+      },
+      "effect": {
+        "en": "Replaces the title text; the data and axes do not change.",
+        "zh": "只替换标题文字，数据和坐标轴都不变。"
+      },
+      "pitfall": {
+        "en": "A very long title may run past the canvas and be cut off.",
+        "zh": "标题太长可能超出画布被裁掉，尽量写短一点。"
+      }
+    },
+    "xlabel": {
+      "plain": {
+        "en": "The text under the horizontal axis.",
+        "zh": "横轴下方的说明文字。"
+      },
+      "accepts": {
+        "en": "Free text, best with units, e.g. Time (ns).",
+        "zh": "自由文字，最好带单位，例如 Time (ns) 或 时间 (ns)。"
+      },
+      "blank": {
+        "en": "Usually uses the x axis title stored in the data file.",
+        "zh": "一般用数据文件里记录的横轴标题。"
+      },
+      "effect": {
+        "en": "Renames the horizontal axis; the plotted values and range do not change.",
+        "zh": "只改横轴名称，画出的数值和范围都不变。"
+      }
+    },
+    "ylabel": {
+      "plain": {
+        "en": "The text beside the vertical axis.",
+        "zh": "纵轴旁边的说明文字。"
+      },
+      "accepts": {
+        "en": "Free text, best with units, e.g. RMSD (nm).",
+        "zh": "自由文字，最好带单位，例如 RMSD (nm) 或 均方根偏差 (nm)。"
+      },
+      "blank": {
+        "en": "Usually uses the y axis title stored in the data file.",
+        "zh": "一般用数据文件里记录的纵轴标题。"
+      },
+      "effect": {
+        "en": "Renames the vertical axis; the plotted values and range do not change.",
+        "zh": "只改纵轴名称，画出的数值和范围都不变。"
+      }
+    },
+    "zlabel": {
+      "plain": {
+        "en": "The text beside the color bar that explains the third value.",
+        "zh": "颜色条旁边的文字，用来说明上色的那个数值。"
+      },
+      "accepts": {
+        "en": "Free text, best with units, e.g. Time (ps).",
+        "zh": "自由文字，最好带单位，例如 Time (ps) 或 时间 (ps)。"
+      },
+      "blank": {
+        "en": "Uses the name of the column or matrix value used for color.",
+        "zh": "留空用上色那一列或矩阵值自带的名字。"
+      },
+      "effect": {
+        "en": "Renames the color bar; the colors and values stay the same.",
+        "zh": "只改颜色条文字，颜色和数值都不变。"
+      },
+      "pitfall": {
+        "en": "Only figures with a color bar or z axis use it; a plain line plot has no z label.",
+        "zh": "只有带颜色条或 Z 轴的图才用得到；普通折线图没有 Z 轴。"
+      }
+    }
+  }
+}

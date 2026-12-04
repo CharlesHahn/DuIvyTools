@@ -1,0 +1,209 @@
+{
+  "command": "xvg_box_compare",
+  "guide": {
+    "what": {
+      "en": "Draws each selected column as a violin plus a narrow box plot, with dots colored by the file's first column, usually time. Add -m withoutScatter to hide the dots.",
+      "zh": "把每个所选列画成小提琴图加窄箱线图，散点用文件第一列（通常是时间）上色。加 -m withoutScatter 可以只留小提琴和箱线图。"
+    },
+    "when": {
+      "en": "Use it to compare the spread, median and outliers of a few files or groups. It is not a plot of change over time.",
+      "zh": "想比较几个文件或几组数据的分布范围、中位数和离群点时用它，它不是看随时间变化的图。"
+    },
+    "needs": {
+      "en": "One .xvg file and one column list per file, e.g. -f a.xvg -c 1 or -f a.xvg b.xvg -c 1 1,2. With -l give one legend per selected column.",
+      "zh": "要一个 xvg 文件，每个文件给一份列号，比如 -f a.xvg -c 1 或 -f a.xvg b.xvg -c 1 1,2。用 -l 时，图例数要等于所选列数。"
+    }
+  },
+  "params": {
+    "begin": {
+      "effect": {
+        "en": "It cuts both the violin values and the dot colors, because the color column is sliced with the same range.",
+        "zh": "它同时裁掉小提琴的数值和散点的颜色，因为颜色列用的是同一个范围。"
+      }
+    },
+    "end": {
+      "effect": {
+        "en": "Rows from here on are left out of both the values and the colors.",
+        "zh": "这一行和后面的行既不参与数值，也不参与颜色。"
+      },
+      "pitfall": {
+        "en": "Do not confuse end with xmax. end drops rows; xmax only zooms the drawing.",
+        "zh": "别把 end 和 xmax 搞混：end 丢掉行，xmax 只缩放画面。"
+      }
+    },
+    "dt": {
+      "effect": {
+        "en": "Every n-th row is kept for both values and colors, so the violin gets fewer samples and fewer dots.",
+        "zh": "数值和颜色都每隔 n 行取一行，小提琴的样本和散点都会变少。"
+      }
+    },
+    "xmin": {
+      "plain": {
+        "en": "Left edge of the plot area. Here X is the order of the selected columns, around 1, 2, 3 and so on, not a data value.",
+        "zh": "图的左边界。这里的 X 是所选列的排列顺序，大致是 1、2、3……，不是数据值。"
+      },
+      "accepts": {
+        "en": "A position number, e.g. -xmin 0.5 shows from just before the first violin. It should be smaller than xmax.",
+        "zh": "填位置数字，比如 -xmin 0.5 从第一个小提琴左边一点开始显示；它应该比 xmax 小。"
+      },
+      "effect": {
+        "en": "It zooms in or out on the violin order. It does not filter any rows.",
+        "zh": "它只缩放小提琴的排列顺序，不会筛掉任何行。"
+      },
+      "pitfall": {
+        "en": "Values like 0.5 to 1.5 mostly show the first violin. Do not enter your data range here.",
+        "zh": "比如 0.5 到 1.5 主要只显示第一组。这里别填数据本身的取值范围。"
+      }
+    },
+    "xmax": {
+      "plain": {
+        "en": "Right edge of the plot area. Here X is the order of the selected columns, around 1, 2, 3 and so on, not a data value.",
+        "zh": "图的右边界。这里的 X 是所选列的排列顺序，大致是 1、2、3……，不是数据值。"
+      },
+      "accepts": {
+        "en": "A position number, e.g. -xmax 2.5 shows up to the second violin. It should be larger than xmin.",
+        "zh": "填位置数字，比如 -xmax 2.5 最多显示到第二组；它应该比 xmin 大。"
+      },
+      "effect": {
+        "en": "It zooms the violin order only. Files, columns and rows are not filtered.",
+        "zh": "它只缩放小提琴的排列顺序，不会筛掉文件、列或行。"
+      },
+      "pitfall": {
+        "en": "With many selected columns the last position is the column count. Too small a value hides the rest.",
+        "zh": "选了很多列时，最后一个位置就是列数。填得太小，后面的组会被挡住。"
+      }
+    },
+    "ymin": {
+      "effect": {
+        "en": "The Y axis shows the selected column values, and yshrink and yplus are applied before these limits.",
+        "zh": "纵轴是所选列的数值；yshrink 和 yplus 会先作用，再由这两个上下限裁剪。"
+      },
+      "pitfall": {
+        "en": "If the selected columns use different units, one shared Y range can be misleading.",
+        "zh": "所选列单位不同时，共用一个 Y 范围可能会误导。"
+      }
+    },
+    "ymax": {
+      "effect": {
+        "en": "The top of the selected column values. yshrink and yplus are applied first.",
+        "zh": "所选列数值的上端；yshrink 和 yplus 会先作用。"
+      }
+    },
+    "zmin": {
+      "plain": {
+        "en": "Bottom of the color scale, which is the lowest value of the color column, usually time.",
+        "zh": "色标的最低值，也就是颜色列（通常是时间）的最小值。"
+      },
+      "accepts": {
+        "en": "A number in the color column's unit, e.g. -zmin 0 for time in ps. It should be smaller than zmax.",
+        "zh": "填颜色列自己的单位，比如时间用 ps 时写 -zmin 0；它应该比 zmax 小。"
+      },
+      "blank": {
+        "en": "Empty lets the color scale fit the color data automatically.",
+        "zh": "留空就让色标自动适应颜色数据。"
+      },
+      "effect": {
+        "en": "Colors below it are shown in the bottom color. Dot positions and violin values do not change.",
+        "zh": "低于它的颜色都会变成最底色；散点位置和小提琴数值都不变。"
+      },
+      "pitfall": {
+        "en": "It does nothing with -m withoutScatter, because no dots and no colorbar are drawn.",
+        "zh": "加 -m withoutScatter 时它不起作用，因为没有散点也没有色标。"
+      }
+    },
+    "zmax": {
+      "plain": {
+        "en": "Top of the color scale, which is the highest value of the color column, usually time.",
+        "zh": "色标的最高值，也就是颜色列（通常是时间）的最大值。"
+      },
+      "accepts": {
+        "en": "A number in the color column's unit, e.g. -zmax 40000 for time in ps. It should be larger than zmin.",
+        "zh": "填颜色列自己的单位，比如时间用 ps 时写 -zmax 40000；它应该比 zmin 大。"
+      },
+      "blank": {
+        "en": "Empty lets the color scale fit the color data automatically.",
+        "zh": "留空就让色标自动适应颜色数据。"
+      },
+      "effect": {
+        "en": "Colors above it are shown in the top color. Dot positions and violin values do not change.",
+        "zh": "高于它的颜色都会变成最顶色；散点位置和小提琴数值都不变。"
+      },
+      "pitfall": {
+        "en": "It does nothing with -m withoutScatter, because no dots and no colorbar are drawn.",
+        "zh": "加 -m withoutScatter 时它不起作用，因为没有散点也没有色标。"
+      }
+    },
+    "yshrink": {
+      "plain": {
+        "en": "Multiplies the violin and box values by this number. These are the values of the selected columns.",
+        "zh": "把小提琴和箱线图的数值乘以这个数，也就是所选列的值。"
+      },
+      "effect": {
+        "en": "Vertical positions and Y tick labels change. Dot colors are not affected.",
+        "zh": "点的上下位置和 Y 轴刻度会变；散点颜色不受影响。"
+      },
+      "pitfall": {
+        "en": "Multiply comes first: new Y = Y × yshrink + yplus. Colors use zshrink, not yshrink.",
+        "zh": "先乘后加：新 Y = Y × yshrink + yplus；颜色用的是 zshrink，不是 yshrink。"
+      }
+    },
+    "yplus": {
+      "plain": {
+        "en": "Adds this number to the violin and box values after yshrink multiplies them.",
+        "zh": "在 yshrink 乘完之后，把小提琴和箱线图的数值加上这个数。"
+      },
+      "effect": {
+        "en": "The violins shift up or down; dot colors stay the same.",
+        "zh": "小提琴整体上下平移；散点颜色不变。"
+      },
+      "pitfall": {
+        "en": "Order is multiply then add: new Y = Y × yshrink + yplus. It does not shift colors.",
+        "zh": "顺序是先乘后加：新 Y = Y × yshrink + yplus；它不会平移颜色。"
+      }
+    },
+    "zshrink": {
+      "plain": {
+        "en": "Multiplies the color value by this number. The color column is the file's first column, usually time.",
+        "zh": "把颜色值乘以这个数。颜色列是文件的第一列，通常是时间。"
+      },
+      "accepts": {
+        "en": "A number, e.g. -zs 0.001 turns the time color from ps to ns. The default is 1.0.",
+        "zh": "填一个数，比如 -zs 0.001 把颜色代表的时间从 ps 换成 ns；默认是 1.0。"
+      },
+      "blank": {
+        "en": "Empty uses 1.0, so color values stay unchanged.",
+        "zh": "留空就是 1.0，颜色值保持原样。"
+      },
+      "effect": {
+        "en": "Colorbar numbers are rescaled. The violin values and the dot positions stay the same.",
+        "zh": "色标数字会重新缩放；小提琴数值和散点位置不变。"
+      },
+      "pitfall": {
+        "en": "The order is multiply then add: new color = value × zshrink + zplus. It scales color only.",
+        "zh": "顺序是先乘后加：新颜色值 = 原值 × zshrink + zplus；它只缩放颜色。"
+      }
+    },
+    "zplus": {
+      "plain": {
+        "en": "Adds this number to the color value after zshrink multiplies it.",
+        "zh": "在 zshrink 乘完之后，把颜色值加上这个数。"
+      },
+      "accepts": {
+        "en": "A number, e.g. -zp 10 adds 10 to every color value. The default is 0.0.",
+        "zh": "填一个数，比如 -zp 10 给每个颜色值加 10；默认是 0.0。"
+      },
+      "blank": {
+        "en": "Empty uses 0.0, so nothing is added.",
+        "zh": "留空就是 0.0，什么也不加。"
+      },
+      "effect": {
+        "en": "Colorbar numbers shift; the dots and violin values stay where they are.",
+        "zh": "色标数字整体平移；散点和小提琴数值都不动。"
+      },
+      "pitfall": {
+        "en": "Order is multiply then add: color = value × zshrink + zplus. It does not move the dots.",
+        "zh": "顺序是先乘后加：颜色值 = 原值 × zshrink + zplus；它不会移动散点。"
+      }
+    }
+  }
+}

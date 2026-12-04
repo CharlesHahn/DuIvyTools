@@ -1433,6 +1433,72 @@
 
   /* ---------- Command tooltip: summary, example and CLI hint on hover ---------- */
 
+  var commandGuideCache = null;
+
+  /* The page injects every guide as one JSON block, so hovering through the nine
+     commands never asks the server for the text of another one. */
+  function readCommandGuides() {
+    if (commandGuideCache !== null) { return commandGuideCache; }
+    var block = node('commandGuides');
+    if (!block) {
+      commandGuideCache = {};
+      return commandGuideCache;
+    }
+    try {
+      var parsed = JSON.parse(block.textContent || '{}');
+      commandGuideCache = (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+    } catch (error) {
+      commandGuideCache = {};
+    }
+    return commandGuideCache;
+  }
+
+  function appendGuideRow(box, labelEn, labelZh, text) {
+    if (!text || typeof text !== 'object') { return; }
+    var en = typeof text.en === 'string' ? text.en.trim() : '';
+    var zh = typeof text.zh === 'string' ? text.zh.trim() : '';
+    if (!en && !zh) { return; }
+    var row = document.createElement('div');
+    row.className = 'cmd-tip-row';
+    var labelLine = document.createElement('span');
+    labelLine.className = 'cmd-tip-label';
+    labelLine.textContent = labelEn + ' / ';
+    var labelZhLine = document.createElement('span');
+    labelZhLine.className = 'doc-zh';
+    labelZhLine.textContent = labelZh;
+    labelLine.appendChild(labelZhLine);
+    row.appendChild(labelLine);
+    if (en) {
+      var enLine = document.createElement('span');
+      enLine.className = 'cmd-tip-en';
+      enLine.textContent = en;
+      row.appendChild(enLine);
+    }
+    if (zh) {
+      var zhLine = document.createElement('span');
+      zhLine.className = 'doc-zh';
+      zhLine.textContent = zh;
+      row.appendChild(zhLine);
+    }
+    box.appendChild(row);
+  }
+
+  function renderCommandGuide(command) {
+    var box = node('cmdTipGuide');
+    if (!box) { return; }
+    while (box.firstChild) { box.removeChild(box.firstChild); }
+    var guides = readCommandGuides();
+    var guide = (command && guides[command] && typeof guides[command] === 'object') ? guides[command] : null;
+    if (!guide) {
+      box.hidden = true;
+      return;
+    }
+    appendGuideRow(box, 'What', '是什么', guide.what);
+    appendGuideRow(box, 'When', '什么时候用', guide.when);
+    appendGuideRow(box, 'Needs', '需要准备什么', guide.needs);
+    box.hidden = !box.firstChild;
+  }
+
   function initCommandTips() {
     qsa('.cmd-item').forEach(function (item) {
       item.addEventListener('mouseenter', function () { showCommandTip(item); });
@@ -1457,6 +1523,7 @@
       summaryLine.textContent = summary;
       summaryLine.hidden = !summary;
     }
+    renderCommandGuide(name);
     if (exampleLine) {
       exampleLine.textContent = example ? 'e.g. ' + example : '';
       exampleLine.hidden = !example;
@@ -1497,21 +1564,47 @@
   /* ---------- Parameter name tooltip: flags, help and default source ---------- */
 
   var activeParamTip = null;
+  var hideParamTipTimer = null;
 
   function initParamTips() {
     qsa('#params .field-label .param-tip').forEach(function (tip) {
       var label = closest(tip, '.field-label');
       if (!label) { return; }
       label.addEventListener('mouseenter', function () { showParamTip(label); });
-      label.addEventListener('mouseleave', hideParamTip);
+      label.addEventListener('mouseleave', scheduleHideParamTip);
+      tip.addEventListener('mouseenter', cancelHideParamTip);
     });
-    window.addEventListener('scroll', hideParamTip, true);
+    window.addEventListener('scroll', hideParamTipOnScroll, true);
     window.addEventListener('resize', hideParamTip);
+  }
+
+  /* The card floats a few pixels away from its label and may be taller than the
+     label. A short grace period lets the pointer cross that gap and enter the
+     card, where a long bilingual text can then be scrolled. */
+  function scheduleHideParamTip() {
+    cancelHideParamTip();
+    hideParamTipTimer = window.setTimeout(hideParamTip, 150);
+  }
+
+  function cancelHideParamTip() {
+    if (hideParamTipTimer === null) { return; }
+    window.clearTimeout(hideParamTipTimer);
+    hideParamTipTimer = null;
+  }
+
+  /* The card itself scrolls once its text outgrows 60vh; a scroll event from
+     inside it must not close the card the user is trying to read. */
+  function hideParamTipOnScroll(event) {
+    if (activeParamTip && event.target && activeParamTip.contains(event.target)) {
+      return;
+    }
+    hideParamTip();
   }
 
   function showParamTip(label) {
     var tip = label.querySelector('.param-tip');
     if (!tip) { return; }
+    cancelHideParamTip();
     hideParamTip();
     tip.hidden = false;
     positionParamTip(label, tip);
@@ -1533,6 +1626,7 @@
   }
 
   function hideParamTip() {
+    cancelHideParamTip();
     if (!activeParamTip) { return; }
     activeParamTip.hidden = true;
     activeParamTip = null;

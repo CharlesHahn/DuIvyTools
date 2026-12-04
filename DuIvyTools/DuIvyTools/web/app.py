@@ -51,6 +51,8 @@ Template contract (variable names ``workbench.html`` relies on):
 * ``visible_params`` / ``advanced_params`` (``ParamSpec`` objects, data tier
   first);
 * ``commands`` (the nine left column entries), ``error``;
+* ``param_docs`` (the merged bilingual entry of every rendered parameter, keyed
+  by name) and ``command_guides`` (every command guide, injected as JSON);
 * ``error.html``: ``code``, ``message``.
 
 ``GET /`` is the stable entry point; the packaged templates are required assets,
@@ -96,7 +98,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.templating import Jinja2Templates
 
-from . import core, fsbrowse, inspect, mplstyle
+from . import core, docs, fsbrowse, inspect, mplstyle
 from .jobs import Job, JobManager, Spawn
 from .picker import pick_file, picker_available
 
@@ -564,6 +566,8 @@ def _index(request: Request) -> Response:
             "input_kind": core.input_kind_of(spec),
             "commands": _command_rows(spec.name),
             "columns_hint": COLUMNS_HINT,
+            "param_docs": _param_docs(spec),
+            "command_guides": docs.command_guides(),
         }
     )
     return context.templates.TemplateResponse(request, "workbench.html", payload)
@@ -1337,6 +1341,23 @@ def _workbench_model(spec: core.CommandSpec) -> dict[str, Any]:
         "placeholders": PLACEHOLDERS,
         "columns_shared": core.shares_columns(spec),
     }
+
+
+def _param_docs(spec: core.CommandSpec) -> dict[str, dict[str, Any]]:
+    """The merged bilingual documentation of every rendered parameter.
+
+    ``input`` / ``output`` are excluded like everywhere else: neither has a field
+    in the panel, so neither has a hover card to fill. A parameter whose entry is
+    missing (or malformed) stays out of the mapping and the template keeps the
+    old argparse help for it.
+    """
+    visible, advanced = _param_layout(spec)
+    documents: dict[str, dict[str, Any]] = {}
+    for param in (*visible, *advanced):
+        document = docs.resolve_param(spec.name, param.name)
+        if document is not None:
+            documents[param.name] = document
+    return documents
 
 
 def _default_values(spec: core.CommandSpec) -> dict[str, object]:

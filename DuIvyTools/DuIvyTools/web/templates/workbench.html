@@ -2,7 +2,7 @@
 {% block title %}{{ spec.name }} · DuIvyTools{% endblock %}
 {% block main_class %}workbench{% endblock %}
 
-{% macro widget(param, value, placeholder) -%}
+{% macro widget(param, value, placeholder, doc) -%}
 {% set ph = "auto" if param.note == "Auto" else ("from file" if param.note == "From file" else placeholder) %}
 <div class="field" data-param="{{ param.name }}">
   <div class="field-label">
@@ -12,7 +12,39 @@
     {% if param.note %}<span class="field-note">{{ param.note }}</span>{% endif %}
     <span class="param-tip" role="tooltip" hidden>
       <span class="param-tip-flags">{{ param.flag }}{% if param.long_flag and param.long_flag != param.flag %}, {{ param.long_flag }}{% endif %}</span>
+      {%- if doc %}
+      {% for key, label_en, label_zh in [("plain", "What", "是什么"), ("accepts", "Fill", "怎么填"), ("blank", "Blank", "留空"), ("effect", "Effect", "效果")] %}
+      {%- set text = doc.get(key) %}
+      {%- if text %}
+      <span class="param-tip-row param-tip-{{ key }}">
+        <span class="param-tip-label">{{ label_en }} / <span class="doc-zh">{{ label_zh }}</span></span>
+        <span class="param-tip-en">{{ text.en }}</span>
+        <span class="doc-zh">{{ text.zh }}</span>
+      </span>
+      {%- endif %}
+      {%- endfor %}
+      {%- if doc.get("relates") %}
+      <span class="param-tip-row param-tip-relates">
+        <span class="param-tip-label">Related / <span class="doc-zh">相关</span></span>
+        {%- for rel in doc.get("relates") %}
+        {%- set rel_flag = namespace(text="") %}
+        {%- for p in spec.params %}{% if p.name == rel.param %}{% set rel_flag.text = p.flag %}{% endif %}{% endfor %}
+        <span class="param-tip-en">→ {{ rel_flag.text }}{% if rel_flag.text %} / {% endif %}{{ rel.param }}：{{ rel.note.en }}</span>
+        <span class="doc-zh">→ {{ rel_flag.text }}{% if rel_flag.text %} / {% endif %}{{ rel.param }}：{{ rel.note.zh }}</span>
+        {%- endfor %}
+      </span>
+      {%- endif %}
+      {%- set pitfall = doc.get("pitfall") %}
+      {%- if pitfall %}
+      <span class="param-tip-row param-tip-pitfall">
+        <span class="param-tip-label">Warning / <span class="doc-zh">注意</span></span>
+        <span class="param-tip-en">{{ pitfall.en }}</span>
+        <span class="doc-zh">{{ pitfall.zh }}</span>
+      </span>
+      {%- endif %}
+      {%- else %}
       {%- if param.help %}<span class="param-tip-help">{{ param.help }}</span>{% endif %}
+      {%- endif %}
       {%- if param.note == "Auto" %}<span class="param-tip-default">Default: Auto</span>
       {%- elif param.note == "From file" %}<span class="param-tip-default">Source: file header</span>
       {%- elif param.default is not none and param.default != "" %}<span class="param-tip-default">Default: {{ param.default }}</span>{% endif %}
@@ -161,7 +193,7 @@
 
     {% for param in visible_params %}
     {% if param.name != "columns" %}
-    {{ widget(param, values.get(param.name), placeholders.get(param.name, "")) }}
+    {{ widget(param, values.get(param.name), placeholders.get(param.name, ""), param_docs.get(param.name)) }}
     {% endif %}
     {% endfor %}
 
@@ -170,7 +202,7 @@
       <summary>Advanced</summary>
       {% for param in advanced_params %}
       {% if param.name != "columns" %}
-      {{ widget(param, values.get(param.name), placeholders.get(param.name, "")) }}
+      {{ widget(param, values.get(param.name), placeholders.get(param.name, ""), param_docs.get(param.name)) }}
       {% endif %}
       {% endfor %}
     </details>
@@ -187,9 +219,11 @@
 
 <div class="cmd-tip" id="cmdTip" role="tooltip" hidden>
   <p class="cmd-tip-summary" id="cmdTipSummary"></p>
+  <div class="cmd-tip-guide" id="cmdTipGuide" hidden></div>
   <p class="cmd-tip-example" id="cmdTipExample"></p>
   <p class="cmd-tip-hint" id="cmdTipHint"></p>
 </div>
 
 {% include "_filepick.html" %}
+<script type="application/json" id="commandGuides">{{ command_guides|tojson }}</script>
 {% endblock %}

@@ -1,0 +1,578 @@
+{
+  "params": {
+    "x_precision": {
+      "plain": {
+        "en": "How many decimal places the X-axis tick numbers show.",
+        "zh": "X 轴刻度数字显示几位小数。"
+      },
+      "accepts": {
+        "en": "A whole number, for example 0, 1 or 2. Empty means automatic.",
+        "zh": "填整数，例如 0、1 或 2；留空表示自动。"
+      },
+      "blank": {
+        "en": "Automatic for curve and scatter plots. For xpm images, empty already means 0 decimals.",
+        "zh": "曲线图和散点图留空时自动决定；xpm 热图留空就是 0 位小数。"
+      },
+      "effect": {
+        "en": "Tick labels show more or fewer decimals. The data itself does not change.",
+        "zh": "刻度标签的小数位会变多或变少，数据本身不变。"
+      },
+      "pitfall": {
+        "en": "Too many decimals make long labels that overlap. It changes labels only, not values.",
+        "zh": "小数位太多会让标签变长并互相遮挡；它只改显示，不改数值。"
+      },
+      "relates": [
+        {
+          "param": "y_precision",
+          "note": {
+            "en": "Both set tick label decimals, one axis each.",
+            "zh": "两者分别控制一个轴的刻度小数位。"
+          }
+        }
+      ]
+    },
+    "y_precision": {
+      "plain": {
+        "en": "How many decimal places the Y-axis tick numbers show.",
+        "zh": "Y 轴刻度数字显示几位小数。"
+      },
+      "accepts": {
+        "en": "A whole number, for example 0, 1 or 2. Empty means automatic.",
+        "zh": "填整数，例如 0、1 或 2；留空表示自动。"
+      },
+      "blank": {
+        "en": "Automatic for curve and scatter plots. For xpm images, empty already means 0 decimals.",
+        "zh": "曲线图和散点图留空时自动决定；xpm 热图留空就是 0 位小数。"
+      },
+      "effect": {
+        "en": "Tick labels show more or fewer decimals. The data itself does not change.",
+        "zh": "刻度标签的小数位会变多或变少，数据本身不变。"
+      },
+      "pitfall": {
+        "en": "Too many decimals make long labels that overlap. It changes labels only, not values.",
+        "zh": "小数位太多会让标签变长并互相遮挡；它只改显示，不改数值。"
+      },
+      "relates": [
+        {
+          "param": "x_precision",
+          "note": {
+            "en": "Both set tick label decimals, one axis each.",
+            "zh": "两者分别控制一个轴的刻度小数位。"
+          }
+        }
+      ]
+    },
+    "z_precision": {
+      "plain": {
+        "en": "How many decimal places the colorbar tick numbers show.",
+        "zh": "色标刻度数字显示几位小数。"
+      },
+      "accepts": {
+        "en": "A whole number, for example 0, 1 or 2. It matters only when a colorbar is drawn.",
+        "zh": "填整数，例如 0、1 或 2；只有画出色标时才有用。"
+      },
+      "blank": {
+        "en": "Matplotlib chooses the format. Image and heatmap colorbars often show 0 decimals.",
+        "zh": "留空由 matplotlib 决定格式；热图色标常常显示 0 位小数。"
+      },
+      "effect": {
+        "en": "Colorbar labels change. In a 3D xpm plot the height axis also follows it.",
+        "zh": "色标标签会变；xpm 的 3D 图里高度轴也跟着变。"
+      },
+      "pitfall": {
+        "en": "No colorbar means no effect: xvg_show_scatter needs a third column, and a Discrete xpm in imshow has none.",
+        "zh": "没有色标就没有效果：scatter 要给第三列，离散型 xpm 用 imshow 时不画色标。"
+      },
+      "relates": [
+        {
+          "param": "colorbar_location",
+          "note": {
+            "en": "One sets where the colorbar goes, the other its number format.",
+            "zh": "一个决定色标位置，一个决定色标数字格式。"
+          }
+        },
+        {
+          "param": "z_numticks",
+          "note": {
+            "en": "Together they control the colorbar labels: format and count.",
+            "zh": "两者一起控制色标：一个管小数位，一个管刻度数量。"
+          }
+        }
+      ]
+    },
+    "x_numticks": {
+      "plain": {
+        "en": "How many tick marks are shown on the X axis.",
+        "zh": "X 轴显示多少个刻度。"
+      },
+      "accepts": {
+        "en": "A whole number, for example 4, 5 or 6. Empty lets the plot choose.",
+        "zh": "填整数，例如 4、5 或 6；留空让绘图自动选择。"
+      },
+      "blank": {
+        "en": "Automatic: matplotlib picks a number that fits the axis.",
+        "zh": "留空自动：matplotlib 会按坐标轴长度选一个合适的数量。"
+      },
+      "effect": {
+        "en": "The X axis gets more or fewer labels. The data range stays the same.",
+        "zh": "X 轴标签变多或变少，数据范围不变。"
+      },
+      "pitfall": {
+        "en": "This is a tick count, not a step size. A very large count crowds the axis; a tiny one can leave it bare.",
+        "zh": "这是刻度个数，不是步长。数量太大会挤在一起，太小又会几乎看不到刻度。"
+      },
+      "relates": [
+        {
+          "param": "x_precision",
+          "note": {
+            "en": "Both change the look of the X axis: one the count, one the decimals.",
+            "zh": "两者都改 X 轴外观：一个管数量，一个管小数位。"
+          }
+        },
+        {
+          "param": "y_numticks",
+          "note": {
+            "en": "Both set tick counts, one axis each.",
+            "zh": "两者分别控制一个轴的刻度数量。"
+          }
+        }
+      ]
+    },
+    "y_numticks": {
+      "plain": {
+        "en": "How many tick marks are shown on the Y axis.",
+        "zh": "Y 轴显示多少个刻度。"
+      },
+      "accepts": {
+        "en": "A whole number, for example 4, 5 or 6. Empty lets the plot choose.",
+        "zh": "填整数，例如 4、5 或 6；留空让绘图自动选择。"
+      },
+      "blank": {
+        "en": "Automatic: matplotlib picks a number that fits the axis.",
+        "zh": "留空自动：matplotlib 会按坐标轴长度选一个合适的数量。"
+      },
+      "effect": {
+        "en": "The Y axis gets more or fewer labels. The data range stays the same.",
+        "zh": "Y 轴标签变多或变少，数据范围不变。"
+      },
+      "pitfall": {
+        "en": "This is a tick count, not a step size. A very large count crowds the axis; a tiny one can leave it bare.",
+        "zh": "这是刻度个数，不是步长。数量太大会挤在一起，太小又会几乎看不到刻度。"
+      },
+      "relates": [
+        {
+          "param": "y_precision",
+          "note": {
+            "en": "Both change the look of the Y axis: one the count, one the decimals.",
+            "zh": "两者都改 Y 轴外观：一个管数量，一个管小数位。"
+          }
+        },
+        {
+          "param": "x_numticks",
+          "note": {
+            "en": "Both set tick counts, one axis each.",
+            "zh": "两者分别控制一个轴的刻度数量。"
+          }
+        }
+      ]
+    },
+    "z_numticks": {
+      "plain": {
+        "en": "How many tick marks are shown on the colorbar.",
+        "zh": "色标显示多少个刻度。"
+      },
+      "accepts": {
+        "en": "A whole number, for example 5. Empty lets the plot choose.",
+        "zh": "填整数，例如 5；留空让绘图自动选择。"
+      },
+      "blank": {
+        "en": "Automatic: matplotlib picks the count.",
+        "zh": "留空自动：由 matplotlib 决定数量。"
+      },
+      "effect": {
+        "en": "The colorbar gets more or fewer labels. In a 3D xpm plot the height axis matches.",
+        "zh": "色标标签变多或变少；xpm 的 3D 图里高度轴会保持一致。"
+      },
+      "pitfall": {
+        "en": "Only works when a colorbar exists. A Discrete xpm in imshow has none, and xvg_rama has no colorbar at all.",
+        "zh": "只有存在色标时才有用。离散型 xpm 用 imshow 时没有色标，xvg_rama 也完全没有色标。"
+      },
+      "relates": [
+        {
+          "param": "z_precision",
+          "note": {
+            "en": "Together they control the colorbar labels: count and format.",
+            "zh": "两者一起控制色标：一个管刻度数量，一个管小数位。"
+          }
+        },
+        {
+          "param": "colorbar_location",
+          "note": {
+            "en": "One sets the tick count, the other where the bar is placed.",
+            "zh": "一个管刻度数量，一个管色标放在哪里。"
+          }
+        }
+      ]
+    },
+    "alpha": {
+      "plain": {
+        "en": "How see-through the drawn items are: 0 is invisible and 1 is solid.",
+        "zh": "画出来的元素有多透明：0 完全看不见，1 完全不透明。"
+      },
+      "accepts": {
+        "en": "A decimal from 0 to 1, for example 0.3 or 0.5. Empty keeps the command default.",
+        "zh": "填 0 到 1 之间的小数，例如 0.3 或 0.5；留空用该命令的默认值。"
+      },
+      "blank": {
+        "en": "Command default: 1.0 for xvg_show_scatter and xvg_show_stack, 0.4 for xvg_compare, xvg_show_distribution and xvg_box_compare, solid for xpm_show.",
+        "zh": "用命令默认值：xvg_show_scatter 和 xvg_show_stack 是 1.0，xvg_compare、xvg_show_distribution 和 xvg_box_compare 是 0.4，xpm_show 为不透明。"
+      },
+      "effect": {
+        "en": "Drawn points, lines or cells become lighter, so overlaps are easier to see.",
+        "zh": "点、线或色块会变淡，重叠的地方更容易看清。"
+      },
+      "pitfall": {
+        "en": "0 hides everything and a value above 1 stops the run. It applies to all marks of the figure, not to one series.",
+        "zh": "填 0 会让整张图看不见，填大于 1 会直接报错停止；它作用于整张图，不是单独某一组。"
+      },
+      "relates": []
+    },
+    "colormap": {
+      "plain": {
+        "en": "The color scale that turns numbers into colors.",
+        "zh": "把数值变成颜色的那套色带。"
+      },
+      "accepts": {
+        "en": "A matplotlib colormap name, for example coolwarm, jet, viridis or RdBu_r. Add _r to reverse it. Empty uses coolwarm.",
+        "zh": "填 matplotlib 色带名，例如 coolwarm、jet、viridis 或 RdBu_r；名字加 _r 表示反向。留空用 coolwarm。"
+      },
+      "blank": {
+        "en": "coolwarm in the web form for xvg_show_scatter, xvg_box_compare and xpm_show.",
+        "zh": "网页里 xvg_show_scatter、xvg_box_compare 和 xpm_show 留空都用 coolwarm。"
+      },
+      "effect": {
+        "en": "Changes the colors of points or heatmap cells and of the colorbar. The values stay the same.",
+        "zh": "点或热图色块以及色标的颜色会变，数值不变。"
+      },
+      "pitfall": {
+        "en": "In xvg_show_scatter it only works with a third color column. A Discrete xpm in imshow keeps its own colors, so it looks ignored.",
+        "zh": "散点图只有给了第三列才生效；离散型 xpm 用 imshow 时保留文件自己的颜色，所以看起来像没生效。"
+      },
+      "relates": [
+        {
+          "param": "colorbar_location",
+          "note": {
+            "en": "The colorbar shows the colors this option sets.",
+            "zh": "色标显示的正是这里设置的色带。"
+          }
+        },
+        {
+          "param": "z_precision",
+          "note": {
+            "en": "The colors come from here; the colorbar numbers come from z_precision.",
+            "zh": "颜色由这里决定，色标上的数字由 z_precision 决定。"
+          }
+        }
+      ]
+    },
+    "colorbar_location": {
+      "plain": {
+        "en": "Where the colorbar sits, and whether it is vertical or flat.",
+        "zh": "色标放在哪边，是竖着还是横着。"
+      },
+      "accepts": {
+        "en": "left, top, bottom or right. Left and right are vertical; top and bottom are horizontal. Empty means right.",
+        "zh": "填 left、top、bottom 或 right。左右是竖排，上下是横排；留空等于 right。"
+      },
+      "blank": {
+        "en": "Automatic: right side, vertical.",
+        "zh": "留空自动放在右边，竖排。"
+      },
+      "effect": {
+        "en": "Moves the colorbar and changes how much room is left for the plot.",
+        "zh": "色标换位置，主图能用的空间也跟着变。"
+      },
+      "pitfall": {
+        "en": "Only useful when a colorbar is drawn. A Discrete xpm in imshow has none, and xvg_rama has no colorbar. Matplotlib only.",
+        "zh": "只有画了色标才有用。离散型 xpm 用 imshow 时没有色标，xvg_rama 也没有；只支持 matplotlib。"
+      },
+      "relates": [
+        {
+          "param": "colormap",
+          "note": {
+            "en": "One picks the colors of the bar, the other its position.",
+            "zh": "一个决定色标的颜色，一个决定色标的位置。"
+          }
+        },
+        {
+          "param": "z_numticks",
+          "note": {
+            "en": "The bar can be moved and its tick count set at the same time.",
+            "zh": "可以同时调整色标位置和色标刻度数量。"
+          }
+        }
+      ]
+    },
+    "interpolation": {
+      "plain": {
+        "en": "Fill in extra points between xpm pixels to smooth the heatmap.",
+        "zh": "在 xpm 像素之间补点，把热图变平滑。"
+      },
+      "accepts": {
+        "en": "For imshow, use a matplotlib name such as none, nearest, bilinear, bicubic or lanczos. For pcolormesh, 3d or contour, only linear, cubic or quintic.",
+        "zh": "imshow 填 matplotlib 的名字，例如 none、nearest、bilinear、bicubic 或 lanczos；pcolormesh、3d、contour 只能填 linear、cubic 或 quintic。"
+      },
+      "blank": {
+        "en": "Off: every xpm pixel stays a hard block.",
+        "zh": "留空不插值，每个 xpm 像素保持一个硬色块。"
+      },
+      "effect": {
+        "en": "Edges look smoother and the grid finer. The new values are estimates, not measurements.",
+        "zh": "边缘更平滑，网格更细；补出来的值是估计，不是实测。"
+      },
+      "pitfall": {
+        "en": "Only xpm_show has it. imshow ignores it on a Discrete xpm; other modes warn but still apply it. An unknown name stops the run.",
+        "zh": "只有 xpm_show 有这个参数。离散型 xpm 用 imshow 会忽略它，其他模式会警告但仍然插值；写错名字会直接停止。"
+      },
+      "relates": [
+        {
+          "param": "interpolation_fold",
+          "note": {
+            "en": "Interpolation turns smoothing on; interpolation_fold sets how fine it becomes.",
+            "zh": "interpolation 负责开插值，interpolation_fold 负责插多细。"
+          }
+        }
+      ]
+    },
+    "interpolation_fold": {
+      "plain": {
+        "en": "How many points to create for each original xpm pixel when interpolating.",
+        "zh": "插值时，每个原始 xpm 像素要变成多少个点。"
+      },
+      "accepts": {
+        "en": "A positive whole number, default 10. A fold of 5 gives five times more points on each axis.",
+        "zh": "填正整数，默认 10；填 5 就是每个方向多 5 倍的点。"
+      },
+      "blank": {
+        "en": "Uses 10.",
+        "zh": "留空用 10。"
+      },
+      "effect": {
+        "en": "A larger fold makes a finer, smoother grid and a bigger figure. A smaller fold keeps the blocky look.",
+        "zh": "倍数越大，网格越细越平滑，图也越大；倍数小就保留方块感。"
+      },
+      "pitfall": {
+        "en": "Only used by xpm_show when interpolation is set and the mode is pcolormesh, 3d or contour. imshow ignores it.",
+        "zh": "只有 xpm_show 设了 interpolation 且模式为 pcolormesh、3d 或 contour 时才用；imshow 会忽略它。"
+      },
+      "relates": [
+        {
+          "param": "interpolation",
+          "note": {
+            "en": "The fold is ignored while interpolation is off.",
+            "zh": "没开插值时，这个倍数不起作用。"
+          }
+        }
+      ]
+    },
+    "legend_location": {
+      "plain": {
+        "en": "Place the legend inside the plot or outside on the right.",
+        "zh": "图例放在图里面，还是放到右边外面。"
+      },
+      "accepts": {
+        "en": "inside or outside. Empty uses the command default: inside for most commands, outside for xpm_show and xvg_show_stack.",
+        "zh": "填 inside 或 outside；留空用命令默认值：多数命令是 inside，xpm_show 和 xvg_show_stack 是 outside。"
+      },
+      "blank": {
+        "en": "Command default: inside for most commands, outside for xpm_show and xvg_show_stack.",
+        "zh": "用命令默认值：多数命令在里侧，xpm_show 和 xvg_show_stack 在外侧。"
+      },
+      "effect": {
+        "en": "inside floats the legend over the plot. outside puts it in a free strip on the right.",
+        "zh": "inside 把图例浮在图上，outside 把它放到右边的空白条里。"
+      },
+      "pitfall": {
+        "en": "No legend means no effect: xvg_rama has none, and a Continuous xpm shows a colorbar instead. An outside legend can squeeze a long title.",
+        "zh": "没有图例就没效果：xvg_rama 没有图例，连续型 xpm 用的是色标。图例放外面还会挤压长标题。"
+      },
+      "relates": [
+        {
+          "param": "legend_ncol",
+          "note": {
+            "en": "Location and column count together shape the legend box.",
+            "zh": "位置和列数一起决定图例框的样子。"
+          }
+        }
+      ]
+    },
+    "legend_ncol": {
+      "plain": {
+        "en": "How many columns the legend box uses.",
+        "zh": "图例分成几列。"
+      },
+      "accepts": {
+        "en": "A whole number, default 1. 2 puts entries in two columns side by side.",
+        "zh": "填整数，默认 1；填 2 就让条目并排成两列。"
+      },
+      "blank": {
+        "en": "One column.",
+        "zh": "留空是一列。"
+      },
+      "effect": {
+        "en": "More columns make the legend wider and shorter, which helps when there are many entries.",
+        "zh": "列数越多，图例越宽越矮，条目多时更好摆。"
+      },
+      "pitfall": {
+        "en": "It needs at least 1. It does nothing when no legend is drawn, for example a Continuous xpm or xvg_rama.",
+        "zh": "至少要填 1；没有图例时不起作用，例如连续型 xpm 或 xvg_rama。"
+      },
+      "relates": [
+        {
+          "param": "legend_location",
+          "note": {
+            "en": "Where the legend is and how many columns it has are set together.",
+            "zh": "图例放哪里和分几列要一起调。"
+          }
+        }
+      ]
+    },
+    "mode": {
+      "plain": {
+        "en": "A command-specific switch that changes how the figure is drawn.",
+        "zh": "一个随命令变化、用来换画法的开关。"
+      },
+      "accepts": {
+        "en": "xpm_show: pcolormesh, 3d or contour. xvg_show_distribution: pdf or cdf. xvg_box_compare: withoutScatter. Other web commands have no mode.",
+        "zh": "xpm_show 填 pcolormesh、3d 或 contour；xvg_show_distribution 填 pdf 或 cdf；xvg_box_compare 填 withoutScatter。其他网页命令没有这个参数。"
+      },
+      "blank": {
+        "en": "Default drawing: xpm_show uses imshow, xvg_show_distribution draws a histogram, xvg_box_compare keeps the scatter dots.",
+        "zh": "留空就用默认画法：xpm_show 用 imshow，xvg_show_distribution 画直方图，xvg_box_compare 保留散点。"
+      },
+      "effect": {
+        "en": "xpm_show swaps the flat image for a mesh, a 3D surface or contour lines. xvg_show_distribution swaps the histogram for a pdf or cdf curve. xvg_box_compare hides the dots.",
+        "zh": "xpm_show 把平面图换成网格、3D 曲面或等高线；xvg_show_distribution 把直方图换成 pdf 或 cdf 曲线；xvg_box_compare 隐藏散点。"
+      },
+      "pitfall": {
+        "en": "imshow is the default of xpm_show but is not an accepted value: the CLI rejects it. An unknown value stops the run.",
+        "zh": "imshow 是 xpm_show 的默认模式，但不能手填，命令行会拒绝；填不认识的值会直接停止。"
+      },
+      "relates": []
+    },
+    "confidence": {
+      "plain": {
+        "en": "How sure the confidence band should be when a moving average with CI is drawn.",
+        "zh": "画移动平均的置信带时，要求多高的置信度。"
+      },
+      "accepts": {
+        "en": "A decimal between 0 and 1, for example 0.9 or 0.95. Empty uses 0.95.",
+        "zh": "填 0 到 1 之间的小数，例如 0.9 或 0.95；留空用 0.95。"
+      },
+      "blank": {
+        "en": "0.95, that is a 95 percent interval.",
+        "zh": "留空用 0.95，也就是 95% 置信区间。"
+      },
+      "effect": {
+        "en": "A higher value makes the band wider. The moving average line itself does not move.",
+        "zh": "数值越高，置信带越宽；移动平均线本身不动。"
+      },
+      "pitfall": {
+        "en": "Only xvg_compare uses it, and only with showMV set to CI. 0 or 1 is rejected, and other commands ignore it.",
+        "zh": "只有 xvg_compare 用，而且 showMV 要选 CI。填 0 或 1 会报错，其他命令会忽略它。"
+      },
+      "relates": [
+        {
+          "param": "windowsize",
+          "note": {
+            "en": "The window sets how many points are averaged; this sets how wide the band is.",
+            "zh": "窗口大小决定平均多少个点，置信度决定带宽。"
+          }
+        },
+        {
+          "param": "showMV",
+          "note": {
+            "en": "The band is drawn only when showMV is CI.",
+            "zh": "只有 showMV 选 CI 时才画置信带。"
+          }
+        }
+      ]
+    },
+    "windowsize": {
+      "plain": {
+        "en": "How many points are averaged to make each moving-average value.",
+        "zh": "每个移动平均值由多少个数据点平均出来。"
+      },
+      "accepts": {
+        "en": "A whole number, default 50. It must be above 0 and no more than half of the data rows.",
+        "zh": "填整数，默认 50；必须大于 0，且不超过数据行数的一半。"
+      },
+      "blank": {
+        "en": "Uses 50.",
+        "zh": "留空用 50。"
+      },
+      "effect": {
+        "en": "A larger window gives a smoother line. A smaller window follows the raw data more closely.",
+        "zh": "窗口越大，线越平滑；窗口越小，越贴近原始数据。"
+      },
+      "pitfall": {
+        "en": "Only xvg_compare uses it, and only with showMV set. A window that is too large for a short file stops the run.",
+        "zh": "只有 xvg_compare 用，而且要设 showMV。文件太短、窗口太大时会报错停止。"
+      },
+      "relates": [
+        {
+          "param": "showMV",
+          "note": {
+            "en": "The window is ignored while showMV is empty.",
+            "zh": "showMV 留空时，窗口大小不起作用。"
+          }
+        },
+        {
+          "param": "confidence",
+          "note": {
+            "en": "Window size and confidence together control the CI band.",
+            "zh": "窗口大小和置信度一起控制置信带。"
+          }
+        }
+      ]
+    },
+    "showMV": {
+      "plain": {
+        "en": "Draw a moving average instead of only the raw data line.",
+        "zh": "不只画原始数据，再画一条移动平均线。"
+      },
+      "accepts": {
+        "en": "origin or CI. origin draws the moving average over the raw data. CI draws the moving average with a confidence band. Empty means off.",
+        "zh": "填 origin 或 CI。origin 在原始数据上叠移动平均；CI 画移动平均并加置信带。留空表示关闭。"
+      },
+      "blank": {
+        "en": "Off: the figure shows the raw data only.",
+        "zh": "留空关闭，只画原始数据。"
+      },
+      "effect": {
+        "en": "origin adds a smooth line over a light raw line. CI replaces the raw line with a smooth line and a shaded band.",
+        "zh": "origin 在变淡的原始线上面加一条平滑线；CI 用平滑线加阴影带替掉原始线。"
+      },
+      "pitfall": {
+        "en": "Only xvg_compare has it. CI does not draw the raw data as background, and it needs windowsize and confidence. Other commands ignore it.",
+        "zh": "只有 xvg_compare 有。选 CI 时不会把原始数据画成背景；它还要配合 windowsize 和 confidence。其他命令会忽略它。"
+      },
+      "relates": [
+        {
+          "param": "windowsize",
+          "note": {
+            "en": "The window decides how smooth the moving average is.",
+            "zh": "窗口大小决定移动平均有多平滑。"
+          }
+        },
+        {
+          "param": "confidence",
+          "note": {
+            "en": "Confidence only matters when CI is selected.",
+            "zh": "只有选 CI 时，置信度才有用。"
+          }
+        }
+      ]
+    }
+  }
+}

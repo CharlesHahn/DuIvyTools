@@ -1,0 +1,81 @@
+{
+  "command": "xvg_show",
+  "guide": {
+    "what": {
+      "en": "Draw every numeric data column of one xvg file as line curves.",
+      "zh": "把一个 xvg 文件里的所有数值列画成折线。"
+    },
+    "when": {
+      "en": "Use it for a first look at an xvg file such as RMSD or gyrate data.",
+      "zh": "想快速看一眼 RMSD、回旋半径等 xvg 数据时用它。"
+    },
+    "needs": {
+      "en": "One .xvg file. No column choice: every numeric column is drawn.",
+      "zh": "一个 .xvg 文件。不用选列，所有数值列都会画出来。"
+    }
+  },
+  "params": {
+    "input": {
+      "plain": {
+        "en": "The one xvg file to draw.",
+        "zh": "要画的那个 xvg 文件。"
+      },
+      "accepts": {
+        "en": "One .xvg file from the workspace, e.g. rmsd.xvg or gyrate.xvg.",
+        "zh": "在工作区选一个 .xvg 文件，例如 rmsd.xvg 或 gyrate.xvg。"
+      },
+      "blank": {
+        "en": "Required; without a file the run stops.",
+        "zh": "必填；没选文件就不会运行。"
+      },
+      "effect": {
+        "en": "All numeric columns of this file are drawn; the web form takes one file per figure.",
+        "zh": "画出这个文件的全部数值列；网页里一次只出一张图。"
+      },
+      "pitfall": {
+        "en": "Only .xvg is accepted; an .xpm file is rejected with an error.",
+        "zh": "只收 .xvg；选 .xpm 会报错。"
+      },
+      "relates": [
+        {
+          "param": "legends",
+          "note": {
+            "en": "The legend needs one label for each drawn column.",
+            "zh": "图例要给每条画出的列一个名字。"
+          }
+        }
+      ]
+    },
+    "legends": {
+      "plain": {
+        "en": "Names for the curves in this figure's legend.",
+        "zh": "这张图图例里每条曲线的名字。"
+      },
+      "accepts": {
+        "en": "One label per drawn column, in column order. gyrate.xvg draws 4 columns, so give 4 labels.",
+        "zh": "按列顺序，每条画出的列给一个名字；gyrate.xvg 画 4 列，就填 4 个。"
+      },
+      "blank": {
+        "en": "Uses the legend names stored in the xvg file.",
+        "zh": "留空用 xvg 文件自带的图例名。"
+      },
+      "effect": {
+        "en": "Only the legend text changes; curves and colors stay the same.",
+        "zh": "只改图例文字，曲线和颜色都不变。"
+      },
+      "pitfall": {
+        "en": "Too few labels stop the run with an IndexError. Use Hide legend to hide the whole legend instead.",
+        "zh": "名字少给会直接报错，图也出不来；要整块隐藏图例请用 Hide legend 开关。"
+      },
+      "relates": [
+        {
+          "param": "input",
+          "note": {
+            "en": "The labels must cover every numeric column of that file.",
+            "zh": "名字要覆盖这个文件画出的所有数值列。"
+          }
+        }
+      ]
+    }
+  }
+}

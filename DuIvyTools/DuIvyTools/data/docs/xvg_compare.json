@@ -1,0 +1,169 @@
+{
+  "command": "xvg_compare",
+  "guide": {
+    "what": {
+      "en": "Draw chosen columns from several xvg files on one shared figure.",
+      "zh": "把多个 xvg 文件里选好的列画在同一张图上对比。"
+    },
+    "when": {
+      "en": "Use it to compare runs or quantities, e.g. the RMSD of two systems.",
+      "zh": "想比较不同模拟或不同物理量时用它，例如两个体系的 RMSD。"
+    },
+    "needs": {
+      "en": "One or more .xvg files and one column row per file. If you fill legends, give one label per selected curve.",
+      "zh": "一个或多个 .xvg 文件，每个文件一行列号；如果填图例，每条选中曲线一个名字。"
+    }
+  },
+  "params": {
+    "input": {
+      "plain": {
+        "en": "The xvg files to compare; all go into one figure.",
+        "zh": "要对比的 xvg 文件，全部画进同一张图。"
+      },
+      "accepts": {
+        "en": "One or more .xvg files, e.g. rmsd.xvg and gyrate.xvg.",
+        "zh": "可以选多个 .xvg 文件，例如 rmsd.xvg 和 gyrate.xvg。"
+      },
+      "blank": {
+        "en": "Required; with no file there is nothing to compare.",
+        "zh": "必填；没选文件就没有可对比的数据。"
+      },
+      "effect": {
+        "en": "Each file contributes its own chosen columns and its own x values to the same axes.",
+        "zh": "每个文件按自己选中的列和横轴数据，叠加到同一张图上。"
+      },
+      "pitfall": {
+        "en": "Pick each file as a separate row; do not put two paths in one comma-joined entry.",
+        "zh": "每个文件单独占一行，不要把两个路径用逗号写在一个条目里。"
+      },
+      "relates": [
+        {
+          "param": "columns",
+          "note": {
+            "en": "Each file needs its own column row.",
+            "zh": "每个文件都要有自己的列号行。"
+          }
+        },
+        {
+          "param": "legends",
+          "note": {
+            "en": "The total number of labels must equal all selected columns.",
+            "zh": "图例总数要等于所有文件选中列的总数。"
+          }
+        }
+      ]
+    },
+    "columns": {
+      "plain": {
+        "en": "The columns to draw, one list for each input file.",
+        "zh": "要画的列号，每个输入文件各一行。"
+      },
+      "accepts": {
+        "en": "One row per file in file order. 1,2 means the first two data columns; 0 is the x column.",
+        "zh": "按文件顺序每个文件一行。1,2 表示前两个数据列；0 是横轴列。"
+      },
+      "blank": {
+        "en": "Required; if one file has no column row the run stops.",
+        "zh": "必填；哪个文件没填列号，运行就会报错。"
+      },
+      "effect": {
+        "en": "Each listed column becomes one curve; a file may add several curves.",
+        "zh": "每个列号画一条曲线；同一个文件可以贡献好几条。"
+      },
+      "pitfall": {
+        "en": "The row count must equal the file count: two files need two rows, even if one row is just 1.",
+        "zh": "行数必须等于文件数：两个文件就要两行，哪怕某行只写一个 1。"
+      },
+      "relates": [
+        {
+          "param": "legends",
+          "note": {
+            "en": "The label count must equal the total number of selected columns.",
+            "zh": "图例个数必须等于所有行里列号的总数。"
+          }
+        },
+        {
+          "param": "input",
+          "note": {
+            "en": "One column row is needed for each input file.",
+            "zh": "每个输入文件对应一行列号。"
+          }
+        }
+      ]
+    },
+    "legends": {
+      "plain": {
+        "en": "One legend label for every chosen curve across all files.",
+        "zh": "所有文件里每条被选中的曲线，各给一个图例名。"
+      },
+      "accepts": {
+        "en": "Count equals the sum of selected columns: two files with one column each need two labels.",
+        "zh": "个数等于所有选中列之和：两个文件各选 1 列，就填 2 个名字。"
+      },
+      "blank": {
+        "en": "Automatic labels read 'column name - file name'.",
+        "zh": "留空会自动拼成“列名 - 文件名”，通常很长。"
+      },
+      "effect": {
+        "en": "Names curves in file order, then column order.",
+        "zh": "按“文件顺序、再列顺序”给曲线命名。"
+      },
+      "pitfall": {
+        "en": "A count mismatch stops the run with 'number of legends ... can not pair to columns'.",
+        "zh": "个数不符会直接报错：“number of legends ... can not pair to columns”。"
+      },
+      "relates": [
+        {
+          "param": "columns",
+          "note": {
+            "en": "The labels must cover every selected column of every file.",
+            "zh": "名字要覆盖每个文件里所有选中的列。"
+          }
+        }
+      ]
+    },
+    "csv": {
+      "plain": {
+        "en": "Also write the plotted data to a CSV table.",
+        "zh": "把参与画图的数据另存成 CSV 表格。"
+      },
+      "accepts": {
+        "en": "A file name such as compare.csv; it is saved with the run outputs.",
+        "zh": "填文件名，例如 compare.csv；会保存到本次运行的输出里。"
+      },
+      "blank": {
+        "en": "No table; only the figure is saved.",
+        "zh": "不生成表格，只保存图片。"
+      },
+      "effect": {
+        "en": "Adds a table of x and each chosen curve; with several files every file keeps its own x column.",
+        "zh": "表格里是 x 和每条选中曲线；多文件时每个文件都带自己的 x 列。"
+      },
+      "pitfall": {
+        "en": "The header comes from the legends, so long auto labels make wide columns.",
+        "zh": "表头取自图例，自动生成的长图例会让表头很宽。"
+      },
+      "relates": [
+        {
+          "param": "legends",
+          "note": {
+            "en": "The CSV header uses the legend text.",
+            "zh": "CSV 的表头就用图例文字。"
+          }
+        }
+      ]
+    },
+    "title": {
+      "blank": {
+        "en": "Default title is 'XVG Comparison', not the title inside the files.",
+        "zh": "留空时标题固定为“XVG Comparison”，不是文件里的标题。"
+      }
+    },
+    "ylabel": {
+      "blank": {
+        "en": "Uses the y axis title of the first file. Set it yourself when the files use different units.",
+        "zh": "留空用第一个文件的 Y 轴标题；文件单位不同时最好自己写。"
+      }
+    }
+  }
+}

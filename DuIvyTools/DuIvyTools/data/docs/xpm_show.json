@@ -1,0 +1,523 @@
+{
+  "command": "xpm_show",
+  "guide": {
+    "what": {
+      "en": "A heatmap of an xpm matrix. imshow is the default; mode can switch to pcolormesh, 3d or contour.",
+      "zh": "把 xpm 矩阵画成热图。默认 imshow，可用模式切换成 pcolormesh、3d 或等高线。"
+    },
+    "when": {
+      "en": "Use it for GROMACS matrices such as a free energy landscape, DCCM, hydrogen-bond map or DSSP. A Continuous xpm gives a colorbar.",
+      "zh": "适合自由能景观、DCCM、氢键图、DSSP 等 GROMACS 矩阵；连续型 xpm 会带色标。"
+    },
+    "needs": {
+      "en": "Exactly one .xpm file. No column selection is needed. A Continuous xpm shows a colorbar; a Discrete xpm shows a color legend.",
+      "zh": "一个 .xpm 文件，不需要选列。连续型显示色标，离散型显示颜色图例。"
+    }
+  },
+  "params": {
+    "mode": {
+      "plain": {
+        "en": "The drawing style for the xpm matrix.",
+        "zh": "xpm 矩阵用哪种方式画。"
+      },
+      "accepts": {
+        "en": "pcolormesh, 3d or contour. Empty means imshow. imshow is the default but is not an accepted value.",
+        "zh": "填 pcolormesh、3d 或 contour；留空就是 imshow。imshow 是默认画法，但不能手填。"
+      },
+      "blank": {
+        "en": "imshow: a flat pixel heatmap.",
+        "zh": "留空是 imshow，一张平面像素热图。"
+      },
+      "effect": {
+        "en": "pcolormesh draws a mesh grid, 3d draws a surface with a contour floor, contour draws filled contour bands.",
+        "zh": "pcolormesh 画网格热图，3d 画带底部等高线的曲面，contour 画填色等高线。"
+      },
+      "pitfall": {
+        "en": "Typing imshow is rejected by the CLI. For a Discrete xpm, 3d and contour color by value, not by the xpm colors.",
+        "zh": "手填 imshow 会被命令行拒绝。离散型 xpm 用 3d 或 contour 时按数值上色，不再用文件自己的颜色。"
+      },
+      "relates": [
+        {
+          "param": "colormap",
+          "note": {
+            "en": "pcolormesh, 3d and contour take their colors from colormap.",
+            "zh": "pcolormesh、3d 和 contour 的颜色由 colormap 决定。"
+          }
+        },
+        {
+          "param": "interpolation",
+          "note": {
+            "en": "Interpolation is applied only in the non-imshow modes.",
+            "zh": "只有非 imshow 模式才会应用插值。"
+          }
+        }
+      ]
+    },
+    "colormap": {
+      "plain": {
+        "en": "The color scale for the matrix values.",
+        "zh": "矩阵数值用什么色带表示。"
+      },
+      "accepts": {
+        "en": "A matplotlib colormap name such as coolwarm, jet, viridis or RdBu_r. Empty uses coolwarm.",
+        "zh": "填 matplotlib 色带名，例如 coolwarm、jet、viridis 或 RdBu_r；留空用 coolwarm。"
+      },
+      "blank": {
+        "en": "coolwarm.",
+        "zh": "留空用 coolwarm。"
+      },
+      "effect": {
+        "en": "Changes the heatmap and colorbar colors. The values are unchanged.",
+        "zh": "热图和色标的颜色会变，数值不变。"
+      },
+      "pitfall": {
+        "en": "A Discrete xpm in imshow or pcolormesh keeps its own or theme colors, so it looks ignored. It mainly matters for Continuous xpm.",
+        "zh": "离散型 xpm 用 imshow 或 pcolormesh 时保留文件或主题颜色，看起来像没生效；它主要对连续型 xpm 有用。"
+      },
+      "relates": [
+        {
+          "param": "colorbar_location",
+          "note": {
+            "en": "The colorbar shows this color scale; its position is separate.",
+            "zh": "色标展示这条色带，位置由另一个参数决定。"
+          }
+        },
+        {
+          "param": "mode",
+          "note": {
+            "en": "The effect differs between imshow and the other modes.",
+            "zh": "在 imshow 和其他模式下效果不一样。"
+          }
+        }
+      ]
+    },
+    "colorbar_location": {
+      "plain": {
+        "en": "Where the colorbar sits and whether it is horizontal.",
+        "zh": "色标放在哪边，是竖着还是横着。"
+      },
+      "accepts": {
+        "en": "left, top, bottom or right. Left and right are vertical; top and bottom are horizontal. Empty means right.",
+        "zh": "填 left、top、bottom 或 right。左右竖排，上下横排；留空等于 right。"
+      },
+      "blank": {
+        "en": "Right side, vertical.",
+        "zh": "留空放右边，竖排。"
+      },
+      "effect": {
+        "en": "Moves the bar and changes the space left for the heatmap.",
+        "zh": "色标换位置，热图能用的空间也跟着变。"
+      },
+      "pitfall": {
+        "en": "A Discrete xpm in imshow or pcolormesh has no colorbar, so this does nothing there. contour and 3d always draw one.",
+        "zh": "离散型 xpm 用 imshow 或 pcolormesh 时没有色标，改它没用；contour 和 3d 一定画色标。"
+      },
+      "relates": [
+        {
+          "param": "colormap",
+          "note": {
+            "en": "One picks the colors of the bar, the other its position.",
+            "zh": "一个决定色标颜色，一个决定色标位置。"
+          }
+        },
+        {
+          "param": "z_precision",
+          "note": {
+            "en": "The bar's position and number format are set separately.",
+            "zh": "色标的位置和数字格式分别设置。"
+          }
+        }
+      ]
+    },
+    "interpolation": {
+      "plain": {
+        "en": "Fill in extra points between xpm pixels to smooth the picture.",
+        "zh": "在 xpm 像素之间补点，把图变平滑。"
+      },
+      "accepts": {
+        "en": "For imshow, a matplotlib name such as none, nearest, bilinear, bicubic or lanczos. For pcolormesh, 3d or contour, only linear, cubic or quintic.",
+        "zh": "imshow 填 matplotlib 的名字，例如 none、nearest、bilinear、bicubic 或 lanczos；pcolormesh、3d、contour 只能填 linear、cubic 或 quintic。"
+      },
+      "blank": {
+        "en": "Off: every pixel stays a hard block.",
+        "zh": "留空不插值，每个像素保持一个硬色块。"
+      },
+      "effect": {
+        "en": "Edges become smoother and the grid finer. The new values are estimates.",
+        "zh": "边缘更平滑，网格更细；补出来的值是估计。"
+      },
+      "pitfall": {
+        "en": "Only xpm_show has it. imshow ignores it on a Discrete xpm; other modes warn but still apply it. An unknown name stops the run.",
+        "zh": "只有 xpm_show 有。离散型 xpm 用 imshow 会忽略它，其他模式会警告但仍插值；名字写错会停止。"
+      },
+      "relates": [
+        {
+          "param": "interpolation_fold",
+          "note": {
+            "en": "Interpolation turns smoothing on; the fold sets how fine it becomes.",
+            "zh": "interpolation 负责开插值，interpolation_fold 负责插多细。"
+          }
+        },
+        {
+          "param": "mode",
+          "note": {
+            "en": "The accepted method names depend on the mode.",
+            "zh": "能填的方法名取决于当前模式。"
+          }
+        }
+      ]
+    },
+    "interpolation_fold": {
+      "plain": {
+        "en": "How many points to create for each original xpm pixel when interpolating.",
+        "zh": "插值时，每个原始 xpm 像素要变成多少个点。"
+      },
+      "accepts": {
+        "en": "A positive whole number, default 10. A fold of 5 gives five times more points on each axis.",
+        "zh": "填正整数，默认 10；填 5 就是每个方向多 5 倍的点。"
+      },
+      "blank": {
+        "en": "10.",
+        "zh": "留空用 10。"
+      },
+      "effect": {
+        "en": "A larger fold makes a finer, smoother grid and a bigger figure.",
+        "zh": "倍数越大，网格越细越平滑，图也越大。"
+      },
+      "pitfall": {
+        "en": "Only used when interpolation is set and the mode is pcolormesh, 3d or contour. imshow ignores it.",
+        "zh": "只有设了 interpolation 且模式为 pcolormesh、3d 或 contour 时才用；imshow 会忽略它。"
+      },
+      "relates": [
+        {
+          "param": "interpolation",
+          "note": {
+            "en": "The fold is ignored while interpolation is off.",
+            "zh": "没开插值时，这个倍数不起作用。"
+          }
+        }
+      ]
+    },
+    "legend_location": {
+      "plain": {
+        "en": "Put the color legend inside the plot or outside on the right.",
+        "zh": "颜色图例放在图里面，还是放到右边外面。"
+      },
+      "accepts": {
+        "en": "inside or outside. Empty means outside for xpm_show.",
+        "zh": "填 inside 或 outside；留空时 xpm_show 用 outside。"
+      },
+      "blank": {
+        "en": "outside: the legend is right of the matrix.",
+        "zh": "留空是 outside，图例在矩阵右边。"
+      },
+      "effect": {
+        "en": "inside floats the legend over the matrix; outside keeps it clear of the colors.",
+        "zh": "inside 把图例浮在矩阵上，outside 让它避开颜色区域。"
+      },
+      "pitfall": {
+        "en": "Only a Discrete xpm in imshow or pcolormesh has this legend. A Continuous xpm and the 3d or contour modes have none.",
+        "zh": "只有离散型 xpm 用 imshow 或 pcolormesh 时才有这个图例；连续型 xpm 和 3d、contour 模式都没有。"
+      },
+      "relates": [
+        {
+          "param": "legend_ncol",
+          "note": {
+            "en": "Where the legend is and how many columns it has are set together.",
+            "zh": "图例放哪里和分几列要一起调。"
+          }
+        },
+        {
+          "param": "mode",
+          "note": {
+            "en": "The legend exists only in the imshow and pcolormesh modes.",
+            "zh": "只有 imshow 和 pcolormesh 模式才有这个图例。"
+          }
+        }
+      ]
+    },
+    "xlabel": {
+      "plain": {
+        "en": "The label under the X axis.",
+        "zh": "X 轴下面的文字。"
+      },
+      "accepts": {
+        "en": "Any short text, for example Time (ps). Empty uses the xpm file's x-label.",
+        "zh": "填一句短文字，例如 Time (ps)；留空用 xpm 文件里的 X 轴标题。"
+      },
+      "blank": {
+        "en": "The x-label stored in the xpm header.",
+        "zh": "留空用 xpm 头信息里的 X 轴标题。"
+      },
+      "effect": {
+        "en": "Changes the axis caption only.",
+        "zh": "只改轴标题。"
+      },
+      "pitfall": {
+        "en": "It does not cut or rescale the matrix; use xmin and xmax for that.",
+        "zh": "它不会裁切或缩放矩阵；裁切要用 xmin 和 xmax。"
+      },
+      "relates": [
+        {
+          "param": "ylabel",
+          "note": {
+            "en": "The two axis labels are usually set together.",
+            "zh": "两个轴的标题通常一起改。"
+          }
+        },
+        {
+          "param": "xmin",
+          "note": {
+            "en": "Cutting changes which part of the axis is shown.",
+            "zh": "裁切会改变坐标轴上显示哪一段。"
+          }
+        }
+      ]
+    },
+    "ylabel": {
+      "plain": {
+        "en": "The label beside the Y axis.",
+        "zh": "Y 轴旁边的文字。"
+      },
+      "accepts": {
+        "en": "Any short text, for example Residue. Empty uses the xpm file's y-label.",
+        "zh": "填一句短文字，例如 Residue；留空用 xpm 文件里的 Y 轴标题。"
+      },
+      "blank": {
+        "en": "The y-label stored in the xpm header.",
+        "zh": "留空用 xpm 头信息里的 Y 轴标题。"
+      },
+      "effect": {
+        "en": "Changes the axis caption only.",
+        "zh": "只改轴标题。"
+      },
+      "pitfall": {
+        "en": "It does not cut or rescale the matrix; use ymin and ymax for that.",
+        "zh": "它不会裁切或缩放矩阵；裁切要用 ymin 和 ymax。"
+      },
+      "relates": [
+        {
+          "param": "xlabel",
+          "note": {
+            "en": "The two axis labels are usually set together.",
+            "zh": "两个轴的标题通常一起改。"
+          }
+        },
+        {
+          "param": "ymin",
+          "note": {
+            "en": "Cutting changes which part of the axis is shown.",
+            "zh": "裁切会改变坐标轴上显示哪一段。"
+          }
+        }
+      ]
+    },
+    "zlabel": {
+      "plain": {
+        "en": "The title shown next to the colorbar.",
+        "zh": "色标旁边显示的文字。"
+      },
+      "accepts": {
+        "en": "Any short text, for example G (kJ/mol). Empty uses the xpm legend text.",
+        "zh": "填一句短文字，例如 G (kJ/mol)；留空用 xpm 文件里的图例文字。"
+      },
+      "blank": {
+        "en": "The legend text stored in the xpm header.",
+        "zh": "留空用 xpm 头信息里的图例文字。"
+      },
+      "effect": {
+        "en": "Changes the colorbar caption. In 3d it is also the height axis label.",
+        "zh": "改色标标题；在 3d 模式下它还是高度轴的标题。"
+      },
+      "pitfall": {
+        "en": "A Discrete xpm in imshow or pcolormesh has no colorbar, so the text is not shown there.",
+        "zh": "离散型 xpm 用 imshow 或 pcolormesh 时没有色标，这段文字不会显示。"
+      },
+      "relates": [
+        {
+          "param": "colormap",
+          "note": {
+            "en": "The label names the colors set by colormap.",
+            "zh": "这段文字给 colormap 显示的颜色做说明。"
+          }
+        },
+        {
+          "param": "mode",
+          "note": {
+            "en": "In 3d it labels the height axis instead of a colorbar.",
+            "zh": "在 3d 模式下，它标的是高度轴而不是色标。"
+          }
+        }
+      ]
+    },
+    "title": {
+      "plain": {
+        "en": "The text above the heatmap.",
+        "zh": "图上方的大标题。"
+      },
+      "accepts": {
+        "en": "Any short text. Empty uses the title stored in the xpm file.",
+        "zh": "填一句短文字；留空用 xpm 文件里自带的标题。"
+      },
+      "blank": {
+        "en": "The xpm file's own title.",
+        "zh": "留空用 xpm 文件自带的标题。"
+      },
+      "effect": {
+        "en": "Changes the heading only. The matrix and axes stay.",
+        "zh": "只改大标题，矩阵和坐标轴不变。"
+      },
+      "pitfall": {
+        "en": "A long title can be clipped when the legend is outside, because the plot gets narrower.",
+        "zh": "图例放到外面时主图会变窄，标题太长可能被裁掉。"
+      },
+      "relates": [
+        {
+          "param": "legend_location",
+          "note": {
+            "en": "An outside legend leaves less width for a long title.",
+            "zh": "图例外置会减少标题可用的宽度。"
+          }
+        }
+      ]
+    },
+    "xmin": {
+      "plain": {
+        "en": "The first matrix column index to show, counting from the left. It cuts the matrix, not the axis values.",
+        "zh": "从矩阵左边数，从第几列开始显示。它裁的是矩阵，不是坐标轴数值。"
+      },
+      "accepts": {
+        "en": "A whole number smaller than the matrix width, for example 0 or 100. It is an index, not a PC1 value.",
+        "zh": "填小于矩阵宽度的整数，例如 0 或 100；这是列号，不是 PC1 的数值。"
+      },
+      "blank": {
+        "en": "0: start at the first matrix column.",
+        "zh": "留空是 0，从矩阵第一列开始。"
+      },
+      "effect": {
+        "en": "Columns before this index are cut away. The axis values still come from the xpm.",
+        "zh": "这个列号之前的列会被裁掉；刻度上的数值仍来自 xpm。"
+      },
+      "pitfall": {
+        "en": "Do not type an axis value such as -5 here. It must be smaller than xmax, and the remaining part cannot be empty.",
+        "zh": "这里不要填 -5 这样的坐标值。它必须小于 xmax，而且剩下的部分不能为空。"
+      },
+      "relates": [
+        {
+          "param": "xmax",
+          "note": {
+            "en": "xmin and xmax mark the two ends of the kept columns.",
+            "zh": "xmin 和 xmax 一起圈定保留的列范围。"
+          }
+        },
+        {
+          "param": "xlabel",
+          "note": {
+            "en": "The cut keeps the original axis values, not a new 0 start.",
+            "zh": "裁切后刻度仍是原来的数值，不会从 0 重新开始。"
+          }
+        }
+      ]
+    },
+    "xmax": {
+      "plain": {
+        "en": "The matrix column index where the shown part stops. This column is not included.",
+        "zh": "显示到矩阵的第几列为止，这一列本身不算。"
+      },
+      "accepts": {
+        "en": "A whole number up to the matrix width. Empty uses the full width. It is an index, not a PC1 value.",
+        "zh": "填 0 到矩阵宽度之间的整数；留空用整个宽度。这是列号，不是 PC1 数值。"
+      },
+      "blank": {
+        "en": "The full matrix width.",
+        "zh": "留空用矩阵的完整宽度。"
+      },
+      "effect": {
+        "en": "Columns from this index on are cut away.",
+        "zh": "这个列号及之后的列都会被裁掉。"
+      },
+      "pitfall": {
+        "en": "The end column is not included, and it must be larger than xmin. An empty remaining part stops the run.",
+        "zh": "结束列不包含在内，而且必须大于 xmin；剩下的部分为空会直接停止。"
+      },
+      "relates": [
+        {
+          "param": "xmin",
+          "note": {
+            "en": "xmin and xmax mark the two ends of the kept columns.",
+            "zh": "xmin 和 xmax 一起圈定保留的列范围。"
+          }
+        }
+      ]
+    },
+    "ymin": {
+      "plain": {
+        "en": "The first matrix row index to show, counting from the top. It cuts the matrix, not the axis values.",
+        "zh": "从矩阵顶部数，从第几行开始显示。它裁的是矩阵，不是坐标轴数值。"
+      },
+      "accepts": {
+        "en": "A whole number smaller than the matrix height, for example 0 or 50. It is an index, not a PC2 value.",
+        "zh": "填小于矩阵高度的整数，例如 0 或 50；这是行号，不是 PC2 的数值。"
+      },
+      "blank": {
+        "en": "0: start at the first matrix row.",
+        "zh": "留空是 0，从矩阵第一行开始。"
+      },
+      "effect": {
+        "en": "Rows before this index are cut away. The axis values still come from the xpm.",
+        "zh": "这个行号之前的行会被裁掉；刻度上的数值仍来自 xpm。"
+      },
+      "pitfall": {
+        "en": "Do not type an axis value such as 2 here. It must be smaller than ymax, and the remaining part cannot be empty.",
+        "zh": "这里不要填 2 这样的坐标值。它必须小于 ymax，而且剩下的部分不能为空。"
+      },
+      "relates": [
+        {
+          "param": "ymax",
+          "note": {
+            "en": "ymin and ymax mark the two ends of the kept rows.",
+            "zh": "ymin 和 ymax 一起圈定保留的行范围。"
+          }
+        },
+        {
+          "param": "ylabel",
+          "note": {
+            "en": "The cut keeps the original axis values, not a new 0 start.",
+            "zh": "裁切后刻度仍是原来的数值，不会从 0 重新开始。"
+          }
+        }
+      ]
+    },
+    "ymax": {
+      "plain": {
+        "en": "The matrix row index where the shown part stops. This row is not included.",
+        "zh": "显示到矩阵的第几行为止，这一行本身不算。"
+      },
+      "accepts": {
+        "en": "A whole number up to the matrix height. Empty uses the full height. It is an index, not a PC2 value.",
+        "zh": "填 0 到矩阵高度之间的整数；留空用整个高度。这是行号，不是 PC2 数值。"
+      },
+      "blank": {
+        "en": "The full matrix height.",
+        "zh": "留空用矩阵的完整高度。"
+      },
+      "effect": {
+        "en": "Rows from this index on are cut away.",
+        "zh": "这个行号及之后的行都会被裁掉。"
+      },
+      "pitfall": {
+        "en": "The end row is not included, and it must be larger than ymin. An empty remaining part stops the run.",
+        "zh": "结束行不包含在内，而且必须大于 ymin；剩下的部分为空会直接停止。"
+      },
+      "relates": [
+        {
+          "param": "ymin",
+          "note": {
+            "en": "ymin and ymax mark the two ends of the kept rows.",
+            "zh": "ymin 和 ymax 一起圈定保留的行范围。"
+          }
+        }
+      ]
+    }
+  }
+}

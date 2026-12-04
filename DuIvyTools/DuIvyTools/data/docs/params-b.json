@@ -1,0 +1,490 @@
+{
+  "params": {
+    "begin": {
+      "plain": {
+        "en": "The first data row to use. Rows before it are left out.",
+        "zh": "从第几行开始取数据，它前面的行都不要。"
+      },
+      "accepts": {
+        "en": "A whole number of 0 or more, e.g. -b 0 starts at the first row, -b 100 starts at row 100.",
+        "zh": "填 0 或更大的整数，比如 -b 0 从第一行开始，-b 100 从第 100 行开始。"
+      },
+      "blank": {
+        "en": "Empty starts at row 0, so the whole file is used.",
+        "zh": "留空就从第 0 行开始，等于整份文件都用。"
+      },
+      "effect": {
+        "en": "Only rows from this one on are shown, so earlier points disappear.",
+        "zh": "图只显示这一行之后的数据，前面的点会消失。"
+      },
+      "pitfall": {
+        "en": "It is a data row number, not a text line number or a time value. Header lines are not counted.",
+        "zh": "这是数据行号，不是文件行号，也不是时间值；开头的注释和表头不算行。"
+      },
+      "relates": [
+        {
+          "param": "end",
+          "note": {
+            "en": "begin and end mark the two ends of the row range, and end is not included.",
+            "zh": "begin 和 end 一起圈定行范围，end 本身不包含在内。"
+          }
+        },
+        {
+          "param": "dt",
+          "note": {
+            "en": "dt picks every n-th row inside the range set by begin and end.",
+            "zh": "dt 在 begin 和 end 圈出的范围内每隔 n 行取一行。"
+          }
+        }
+      ]
+    },
+    "end": {
+      "plain": {
+        "en": "The row where taking data stops. This row itself is not used.",
+        "zh": "取数据到哪一行为止，这一行本身不算。"
+      },
+      "accepts": {
+        "en": "A whole number, e.g. -e 1000 uses rows up to 999. It should be larger than begin.",
+        "zh": "填整数，比如 -e 1000 只用到第 999 行；它应该比 begin 大。"
+      },
+      "blank": {
+        "en": "Empty goes to the very end of the file.",
+        "zh": "留空就一直取到文件最后。"
+      },
+      "effect": {
+        "en": "Rows at and after this one are dropped, so the curve or average ends earlier.",
+        "zh": "这一行和后面的行都不要，曲线或平均值会更早结束。"
+      },
+      "pitfall": {
+        "en": "It does not include this row: -e 1000 keeps row 999 but drops row 1000.",
+        "zh": "它不包含这一行：-e 1000 会保留第 999 行，丢掉第 1000 行。"
+      },
+      "relates": [
+        {
+          "param": "begin",
+          "note": {
+            "en": "begin and end mark the two ends of the row range, and end is not included.",
+            "zh": "begin 和 end 一起圈定行范围，end 本身不包含在内。"
+          }
+        },
+        {
+          "param": "dt",
+          "note": {
+            "en": "dt picks every n-th row inside the range set by begin and end.",
+            "zh": "dt 在 begin 和 end 圈出的范围内每隔 n 行取一行。"
+          }
+        }
+      ]
+    },
+    "dt": {
+      "plain": {
+        "en": "The row step. 1 uses every row, 2 uses every second row, and so on.",
+        "zh": "取数据的行间隔。1 是每行都取，2 是每隔一行取一行，依此类推。"
+      },
+      "accepts": {
+        "en": "A whole number of 1 or more, e.g. -dt 2 keeps rows 0, 2, 4 and so on.",
+        "zh": "填 1 或更大的整数，比如 -dt 2 会取第 0、2、4 行，依此类推。"
+      },
+      "blank": {
+        "en": "Empty means 1, so no row is skipped.",
+        "zh": "留空就是 1，不跳过任何行。"
+      },
+      "effect": {
+        "en": "A bigger step keeps fewer points, so lines look coarser and fewer points are left.",
+        "zh": "间隔越大点越少，线会更粗糙，剩下的点也更少。"
+      },
+      "pitfall": {
+        "en": "dt is a row step, not a time step, so it cannot convert ps to ns by itself.",
+        "zh": "dt 是行间隔，不是时间间隔，它本身不能把 ps 换算成 ns。"
+      },
+      "relates": [
+        {
+          "param": "begin",
+          "note": {
+            "en": "dt starts counting at begin and stops before end.",
+            "zh": "dt 从 begin 开始数，到 end 之前停下。"
+          }
+        },
+        {
+          "param": "end",
+          "note": {
+            "en": "dt steps through the rows between begin and end.",
+            "zh": "dt 在 begin 和 end 之间的行上按间隔取点。"
+          }
+        }
+      ]
+    },
+    "xmin": {
+      "plain": {
+        "en": "The smallest value shown on the X axis. Points left of it are hidden, not deleted.",
+        "zh": "X 轴显示的最小值。它左边的点只是被挡住，不会被删掉。"
+      },
+      "accepts": {
+        "en": "A number in the X axis unit, e.g. -xmin 0. It should be smaller than xmax.",
+        "zh": "填 X 轴单位下的数字，比如 -xmin 0；它应该比 xmax 小。"
+      },
+      "blank": {
+        "en": "Empty lets the plot fit all data on the X axis automatically.",
+        "zh": "留空就让图自动适应 X 轴上的全部数据。"
+      },
+      "effect": {
+        "en": "The canvas starts at this X value, so data to the left is cut off.",
+        "zh": "画布从这条 X 值开始，左边的数据会被切掉。"
+      },
+      "pitfall": {
+        "en": "It only changes the view. With no xmax, an xmin above all X data can flip the axis and leave an empty view.",
+        "zh": "它只改画面。不设 xmax 时，xmin 比所有 X 数据都大会让坐标轴翻转，画面变空。"
+      },
+      "relates": [
+        {
+          "param": "xmax",
+          "note": {
+            "en": "xmin and xmax set the two ends of the X axis and work best as a pair.",
+            "zh": "xmin 和 xmax 分别定 X 轴的两端，最好成对设置。"
+          }
+        }
+      ]
+    },
+    "xmax": {
+      "plain": {
+        "en": "The largest value shown on the X axis. Points right of it are hidden, not deleted.",
+        "zh": "X 轴显示的最大值。它右边的点只是被挡住，不会被删掉。"
+      },
+      "accepts": {
+        "en": "A number in the X axis unit, e.g. -xmax 100. It should be larger than xmin.",
+        "zh": "填 X 轴单位下的数字，比如 -xmax 100；它应该比 xmin 大。"
+      },
+      "blank": {
+        "en": "Empty lets the plot fit all data on the X axis automatically.",
+        "zh": "留空就让图自动适应 X 轴上的全部数据。"
+      },
+      "effect": {
+        "en": "The canvas ends at this X value, so data to the right is cut off.",
+        "zh": "画布到这条 X 值结束，右边的数据会被切掉。"
+      },
+      "pitfall": {
+        "en": "It only changes the view. With no xmin, an xmax below all X data can flip the axis and leave an empty view.",
+        "zh": "它只改画面。不设 xmin 时，xmax 比所有 X 数据都小会让坐标轴翻转，画面变空。"
+      },
+      "relates": [
+        {
+          "param": "xmin",
+          "note": {
+            "en": "xmax and xmin set the two ends of the X axis and work best as a pair.",
+            "zh": "xmax 和 xmin 分别定 X 轴的两端，最好成对设置。"
+          }
+        }
+      ]
+    },
+    "ymin": {
+      "plain": {
+        "en": "The smallest value shown on the Y axis. Points below it are hidden, not deleted.",
+        "zh": "Y 轴显示的最小值。它下面的点只是被挡住，不会被删掉。"
+      },
+      "accepts": {
+        "en": "A number in the Y axis unit, e.g. -ymin 0. It should be smaller than ymax.",
+        "zh": "填 Y 轴单位下的数字，比如 -ymin 0；它应该比 ymax 小。"
+      },
+      "blank": {
+        "en": "Empty lets the plot fit all data on the Y axis automatically.",
+        "zh": "留空就让图自动适应 Y 轴上的全部数据。"
+      },
+      "effect": {
+        "en": "The canvas starts at this Y value, so data below it is cut off.",
+        "zh": "画布从这条 Y 值开始，下面的数据会被切掉。"
+      },
+      "pitfall": {
+        "en": "It only changes the view. With no ymax, a ymin above all Y data can flip the axis and leave an empty view.",
+        "zh": "它只改画面。不设 ymax 时，ymin 比所有 Y 数据都大会让坐标轴翻转，画面变空。"
+      },
+      "relates": [
+        {
+          "param": "ymax",
+          "note": {
+            "en": "ymin and ymax set the two ends of the Y axis and work best as a pair.",
+            "zh": "ymin 和 ymax 分别定 Y 轴的两端，最好成对设置。"
+          }
+        }
+      ]
+    },
+    "ymax": {
+      "plain": {
+        "en": "The largest value shown on the Y axis. Points above it are hidden, not deleted.",
+        "zh": "Y 轴显示的最大值。它上面的点只是被挡住，不会被删掉。"
+      },
+      "accepts": {
+        "en": "A number in the Y axis unit, e.g. -ymax 10. It should be larger than ymin.",
+        "zh": "填 Y 轴单位下的数字，比如 -ymax 10；它应该比 ymin 大。"
+      },
+      "blank": {
+        "en": "Empty lets the plot fit all data on the Y axis automatically.",
+        "zh": "留空就让图自动适应 Y 轴上的全部数据。"
+      },
+      "effect": {
+        "en": "The canvas ends at this Y value, so data above it is cut off.",
+        "zh": "画布到这条 Y 值结束，上面的数据会被切掉。"
+      },
+      "pitfall": {
+        "en": "It only changes the view. With no ymin, a ymax below all Y data can flip the axis and leave an empty view.",
+        "zh": "它只改画面。不设 ymin 时，ymax 比所有 Y 数据都小会让坐标轴翻转，画面变空。"
+      },
+      "relates": [
+        {
+          "param": "ymin",
+          "note": {
+            "en": "ymax and ymin set the two ends of the Y axis and work best as a pair.",
+            "zh": "ymax 和 ymin 分别定 Y 轴的两端，最好成对设置。"
+          }
+        }
+      ]
+    },
+    "zmin": {
+      "plain": {
+        "en": "The lowest value mapped to the color scale. In a 2D color plot it is the bottom of the colorbar.",
+        "zh": "映射到色标的最低值。在 2D 颜色图里，它就是色标最下面的数。"
+      },
+      "accepts": {
+        "en": "A number in color units, e.g. -zmin 0. It should be smaller than zmax.",
+        "zh": "填颜色值的单位，比如 -zmin 0；它应该比 zmax 小。"
+      },
+      "blank": {
+        "en": "Empty lets the color scale fit the color data automatically.",
+        "zh": "留空就让色标自动适应颜色数据。"
+      },
+      "effect": {
+        "en": "In a 2D color plot it maps the colors to the new range: values at or below it get the lowest color.",
+        "zh": "在 2D 颜色图里，它把颜色重新映射到新范围上：等于或低于它的值都用最底色。"
+      },
+      "pitfall": {
+        "en": "It only changes colors. It does not remove data, set the height limits of a 3D plot, or recolor a discrete xpm map.",
+        "zh": "它只改颜色，不会删数据、不会设置 3D 图的高度范围，也不会给离散 xpm 图重新上色。"
+      },
+      "relates": [
+        {
+          "param": "zmax",
+          "note": {
+            "en": "zmin and zmax set the two ends of the color scale.",
+            "zh": "zmin 和 zmax 分别定色标的两端。"
+          }
+        }
+      ]
+    },
+    "zmax": {
+      "plain": {
+        "en": "The highest value mapped to the color scale. In a 2D color plot it is the top of the colorbar.",
+        "zh": "映射到色标的最高值。在 2D 颜色图里，它就是色标最上面的数。"
+      },
+      "accepts": {
+        "en": "A number in color units, e.g. -zmax 5. It should be larger than zmin.",
+        "zh": "填颜色值的单位，比如 -zmax 5；它应该比 zmin 大。"
+      },
+      "blank": {
+        "en": "Empty lets the color scale fit the color data automatically.",
+        "zh": "留空就让色标自动适应颜色数据。"
+      },
+      "effect": {
+        "en": "In a 2D color plot it maps the colors to the new range: values at or above it get the highest color.",
+        "zh": "在 2D 颜色图里，它把颜色重新映射到新范围上：等于或高于它的值都用最顶色。"
+      },
+      "pitfall": {
+        "en": "It only changes colors. It does not remove data, set the height limits of a 3D plot, or recolor a discrete xpm map.",
+        "zh": "它只改颜色，不会删数据、不会设置 3D 图的高度范围，也不会给离散 xpm 图重新上色。"
+      },
+      "relates": [
+        {
+          "param": "zmin",
+          "note": {
+            "en": "zmax and zmin set the two ends of the color scale.",
+            "zh": "zmax 和 zmin 分别定色标的两端。"
+          }
+        }
+      ]
+    },
+    "xshrink": {
+      "plain": {
+        "en": "Multiplies every X value by this number before plotting. Use it to change units.",
+        "zh": "画图前把所有 X 值乘以这个数，常用来换单位。"
+      },
+      "accepts": {
+        "en": "A number, e.g. -xs 0.001 turns ps into ns. The default is 1.0, which changes nothing.",
+        "zh": "填一个数，比如 -xs 0.001 把 ps 换成 ns；默认是 1.0，等于不改。"
+      },
+      "blank": {
+        "en": "Empty uses 1.0, so X values stay as they are in the file.",
+        "zh": "留空就是 1.0，X 值保持文件里的原样。"
+      },
+      "effect": {
+        "en": "All X values are scaled, so the axis numbers are shown in the new unit.",
+        "zh": "所有 X 值都被缩放，刻度数字变成新单位。"
+      },
+      "pitfall": {
+        "en": "The order is multiply first, then add: new X = X × xshrink + xplus. It is not (X + xplus) × xshrink.",
+        "zh": "顺序是先乘后加：新 X = X 乘 xshrink 再加 xplus，不是先加后乘。"
+      },
+      "relates": [
+        {
+          "param": "xplus",
+          "note": {
+            "en": "xshrink and xplus are applied together, and the multiply happens first.",
+            "zh": "xshrink 和 xplus 一起作用，先做乘法。"
+          }
+        }
+      ]
+    },
+    "yshrink": {
+      "plain": {
+        "en": "Multiplies every Y value by this number before plotting. Use it to change units.",
+        "zh": "画图前把所有 Y 值乘以这个数，常用来换单位。"
+      },
+      "accepts": {
+        "en": "A number, e.g. -ys 10 turns nm into Angstrom. The default is 1.0, which changes nothing.",
+        "zh": "填一个数，比如 -ys 10 把 nm 换成埃；默认是 1.0，等于不改。"
+      },
+      "blank": {
+        "en": "Empty uses 1.0, so Y values stay as they are in the file.",
+        "zh": "留空就是 1.0，Y 值保持文件里的原样。"
+      },
+      "effect": {
+        "en": "All Y values are scaled, so vertical positions and Y tick labels change.",
+        "zh": "所有 Y 值都被缩放，点的上下位置和 Y 轴刻度都会变。"
+      },
+      "pitfall": {
+        "en": "The order is multiply first, then add: new Y = Y × yshrink + yplus. It is not (Y + yplus) × yshrink.",
+        "zh": "顺序是先乘后加：新 Y = Y 乘 yshrink 再加 yplus，不是先加后乘。"
+      },
+      "relates": [
+        {
+          "param": "yplus",
+          "note": {
+            "en": "yshrink and yplus are applied together, and the multiply happens first.",
+            "zh": "yshrink 和 yplus 一起作用，先做乘法。"
+          }
+        }
+      ]
+    },
+    "zshrink": {
+      "plain": {
+        "en": "Multiplies every Z value by this number. In 2D color plots it scales the color value instead.",
+        "zh": "把所有 Z 值乘以这个数；在 2D 颜色图里，它缩放的是颜色值。"
+      },
+      "accepts": {
+        "en": "A number, e.g. -zs 0.001 turns a time color from ps to ns. The default is 1.0.",
+        "zh": "填一个数，比如 -zs 0.001 把颜色代表的时间从 ps 换成 ns；默认是 1.0。"
+      },
+      "blank": {
+        "en": "Empty uses 1.0, so Z or color values stay unchanged.",
+        "zh": "留空就是 1.0，Z 值或颜色值都保持原样。"
+      },
+      "effect": {
+        "en": "Colors and colorbar numbers are rescaled; in a 3D plot the height also changes.",
+        "zh": "颜色和色标数字会重新缩放；在 3D 图里高度也会跟着变。"
+      },
+      "pitfall": {
+        "en": "Multiply comes before add: new Z = Z × zshrink + zplus. It does not move X or Y positions.",
+        "zh": "先乘后加：新 Z = Z 乘 zshrink 再加 zplus；它不会移动 X、Y 的位置。"
+      },
+      "relates": [
+        {
+          "param": "zplus",
+          "note": {
+            "en": "zshrink and zplus are applied together, and the multiply happens first.",
+            "zh": "zshrink 和 zplus 一起作用，先做乘法。"
+          }
+        }
+      ]
+    },
+    "xplus": {
+      "plain": {
+        "en": "Adds this number to every X value after xshrink multiplies it. Use it to shift data.",
+        "zh": "在 xshrink 乘完之后，把所有 X 值加上这个数，用来平移数据。"
+      },
+      "accepts": {
+        "en": "A number, e.g. -xp 100 moves all X values up by 100. The default is 0.0.",
+        "zh": "填一个数，比如 -xp 100 把所有 X 值加 100；默认是 0.0。"
+      },
+      "blank": {
+        "en": "Empty uses 0.0, so nothing is added.",
+        "zh": "留空就是 0.0，什么也不加。"
+      },
+      "effect": {
+        "en": "The whole curve shifts along X, and the X axis numbers move with it.",
+        "zh": "整条曲线沿 X 轴平移，X 轴刻度也跟着走。"
+      },
+      "pitfall": {
+        "en": "The order is multiply then add: new X = X × xshrink + xplus. Both settings do not mean (X + xplus) × xshrink.",
+        "zh": "顺序是先乘后加：新 X = X 乘 xshrink 再加 xplus，两个都填也不是先加后乘。"
+      },
+      "relates": [
+        {
+          "param": "xshrink",
+          "note": {
+            "en": "xplus is added after xshrink has scaled the X values.",
+            "zh": "xplus 是在 xshrink 缩放完 X 值之后才加上的。"
+          }
+        }
+      ]
+    },
+    "yplus": {
+      "plain": {
+        "en": "Adds this number to every Y value after yshrink multiplies it. Use it to shift data.",
+        "zh": "在 yshrink 乘完之后，把所有 Y 值加上这个数，用来平移数据。"
+      },
+      "accepts": {
+        "en": "A number, e.g. -yp 0.5 moves all Y values up by 0.5. The default is 0.0.",
+        "zh": "填一个数，比如 -yp 0.5 把所有 Y 值加 0.5；默认是 0.0。"
+      },
+      "blank": {
+        "en": "Empty uses 0.0, so nothing is added.",
+        "zh": "留空就是 0.0，什么也不加。"
+      },
+      "effect": {
+        "en": "The whole curve shifts up or down, and the Y axis numbers move with it.",
+        "zh": "整条曲线上下平移，Y 轴刻度也跟着走。"
+      },
+      "pitfall": {
+        "en": "The order is multiply then add: new Y = Y × yshrink + yplus. Both settings do not mean (Y + yplus) × yshrink.",
+        "zh": "顺序是先乘后加：新 Y = Y 乘 yshrink 再加 yplus，两个都填也不是先加后乘。"
+      },
+      "relates": [
+        {
+          "param": "yshrink",
+          "note": {
+            "en": "yplus is added after yshrink has scaled the Y values.",
+            "zh": "yplus 是在 yshrink 缩放完 Y 值之后才加上的。"
+          }
+        }
+      ]
+    },
+    "zplus": {
+      "plain": {
+        "en": "Adds this number to every Z or color value after zshrink multiplies it.",
+        "zh": "在 zshrink 乘完之后，把所有 Z 值或颜色值加上这个数。"
+      },
+      "accepts": {
+        "en": "A number, e.g. -zp 10 adds 10 to every Z or color value. The default is 0.0.",
+        "zh": "填一个数，比如 -zp 10 给每个 Z 值或颜色值加 10；默认是 0.0。"
+      },
+      "blank": {
+        "en": "Empty uses 0.0, so nothing is added.",
+        "zh": "留空就是 0.0，什么也不加。"
+      },
+      "effect": {
+        "en": "The colorbar numbers shift; in a 3D plot the surface moves up or down.",
+        "zh": "色标数字整体平移；在 3D 图里曲面会上下移动。"
+      },
+      "pitfall": {
+        "en": "The order is multiply then add: new Z = Z × zshrink + zplus. It does not move X or Y positions.",
+        "zh": "顺序是先乘后加：新 Z = Z 乘 zshrink 再加 zplus；它不会移动 X、Y 的位置。"
+      },
+      "relates": [
+        {
+          "param": "zshrink",
+          "note": {
+            "en": "zplus is added after zshrink has scaled the Z or color values.",
+            "zh": "zplus 是在 zshrink 缩放完 Z 值或颜色值之后才加上的。"
+          }
+        }
+      ]
+    }
+  }
+}

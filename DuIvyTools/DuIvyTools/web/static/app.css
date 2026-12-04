@@ -191,7 +191,10 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 .cmd-tip {
   position: fixed;
   z-index: 80;
-  max-width: 340px;
+  max-width: 360px;
+  max-height: 60vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -235,6 +238,33 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
   margin-top: 6px !important;
   font: 10.5px/1.4 var(--mono);
   color: var(--muted);
+}
+
+/* The guide block: label, English line, Chinese line. Each row is independent
+   because a command may define only some of what / when / needs. */
+.cmd-tip-guide { margin-top: 6px; }
+.cmd-tip-row { margin-top: 6px; }
+.cmd-tip-row:first-child { margin-top: 0; }
+.cmd-tip-label {
+  display: block;
+  color: var(--muted);
+  font: 9.5px/1.3 var(--mono);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.cmd-tip-en {
+  display: block;
+  margin-top: 1px;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.cmd-tip-row > .doc-zh {
+  display: block;
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
 }
 
 /* ---------- Centre: drop zone card ---------- */
@@ -743,7 +773,10 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
   top: 0;
   left: 0;
   z-index: 40;
-  max-width: 280px;
+  max-width: 380px;
+  max-height: 60vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px 10px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -756,7 +789,7 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
   text-align: left;
   white-space: normal;
   overflow-wrap: anywhere;
-  pointer-events: none;
+  pointer-events: auto;
 }
 .param-tip > span { display: block; }
 .param-tip-flags {
@@ -771,6 +804,34 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
   font-family: var(--mono);
   font-size: 10.5px;
 }
+
+/* Structured card: one row per documented field, English above its Chinese
+   translation so a beginner can skim either language first. */
+.param-tip-row { margin-top: 7px; }
+.param-tip-label {
+  display: block;
+  margin-bottom: 1px;
+  color: var(--muted);
+  font: 9.5px/1.3 var(--mono);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.param-tip-en {
+  display: block;
+  color: var(--text);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.param-tip-row > .doc-zh {
+  display: block;
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.param-tip-relates > .param-tip-en,
+.param-tip-relates > .doc-zh { font-family: var(--mono); font-size: 11px; }
+.param-tip-pitfall .param-tip-label { color: var(--danger); }
 
 .help {
   margin: 4px 0 0;

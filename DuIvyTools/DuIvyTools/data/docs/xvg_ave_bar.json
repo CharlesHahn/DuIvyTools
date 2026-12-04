@@ -1,0 +1,97 @@
+{
+  "command": "xvg_ave_bar",
+  "guide": {
+    "what": {
+      "en": "Averages the selected columns of every file in a group, then draws bars for every group and column. Error bars show the spread of the per-file averages.",
+      "zh": "先把每组里每个文件所选列的平均值算出来，再给每个组的每一列画一根柱子。误差棒表示组内各文件平均值之间的差异。"
+    },
+    "when": {
+      "en": "Use it to compare average levels between conditions or replicates. It is not a time series plot.",
+      "zh": "想比较不同条件或重复实验的平均水平时用它，它不是时间序列图。"
+    },
+    "needs": {
+      "en": "Join files of one group with commas and separate groups with spaces: -f a1.xvg,a2.xvg b1.xvg,b2.xvg -c 1. All groups share one column list; -l takes one legend per group.",
+      "zh": "同一组文件用逗号连起来，组与组之间用空格隔开：-f a1.xvg,a2.xvg b1.xvg,b2.xvg -c 1。所有组共用一份列号；-l 的图例数要等于组数。"
+    }
+  },
+  "params": {
+    "begin": {
+      "effect": {
+        "en": "Rows before it are dropped in every file before the averages are computed.",
+        "zh": "算平均值前，每个文件都会丢掉这一行之前的数据。"
+      },
+      "pitfall": {
+        "en": "It is a row number and applies to every file in every group.",
+        "zh": "这是行号，而且对每组里的每个文件都生效。"
+      }
+    },
+    "end": {
+      "effect": {
+        "en": "Rows from here on are left out of the averages. The end row itself is not used.",
+        "zh": "这一行和后面的行都不参与平均值；这一行本身也不含。"
+      },
+      "pitfall": {
+        "en": "Every file must have more rows than end, or DIT stops with an error.",
+        "zh": "每个文件的行数都必须大于 end，否则 DIT 会报错停下。"
+      }
+    },
+    "dt": {
+      "effect": {
+        "en": "Only every n-th row enters the average and the error bar.",
+        "zh": "只有每隔 n 行的数据参与平均值和误差棒。"
+      }
+    },
+    "xmin": {
+      "plain": {
+        "en": "Left edge of the plot area. Here X is the column position 0, 1, 2 and so on, not an xvg value.",
+        "zh": "图的左边界。这里的 X 是列的排列位置 0、1、2……，不是 xvg 里的数值。"
+      },
+      "accepts": {
+        "en": "A position number, e.g. -xmin -0.5 keeps the first bar fully visible. It should be smaller than xmax.",
+        "zh": "填位置数字，比如 -xmin -0.5 让第一根柱子完整显示；它应该比 xmax 小。"
+      },
+      "effect": {
+        "en": "It zooms between bar categories. It does not filter files, columns or rows.",
+        "zh": "它只在柱子类别之间缩放，不会筛掉文件、列或行。"
+      },
+      "pitfall": {
+        "en": "Do not enter a data value here. To keep only some rows, use begin, end and dt.",
+        "zh": "这里别填数据值。想只保留部分行，请用 begin、end 和 dt。"
+      }
+    },
+    "xmax": {
+      "plain": {
+        "en": "Right edge of the plot area. Here X is the column position 0, 1, 2 and so on, not an xvg value.",
+        "zh": "图的右边界。这里的 X 是列的排列位置 0、1、2……，不是 xvg 里的数值。"
+      },
+      "accepts": {
+        "en": "A position number, e.g. -xmax 2.5 shows the first three column categories. It should be larger than xmin.",
+        "zh": "填位置数字，比如 -xmax 2.5 可以看到前三个柱子类别；它应该比 xmin 大。"
+      },
+      "effect": {
+        "en": "It zooms the bar order only. No file or row is dropped.",
+        "zh": "它只缩放柱子的排列顺序，不会丢掉文件或行。"
+      },
+      "pitfall": {
+        "en": "Too small a value hides the later bars. The data is still there.",
+        "zh": "填得太小，后面的柱子会被挡住，但数据还在。"
+      }
+    },
+    "ymin": {
+      "effect": {
+        "en": "The Y axis is the average of the selected column, in that column's own unit. This sets its low end.",
+        "zh": "纵轴是所选列的平均值，单位就是那一列的单位。这里设它的下端。"
+      },
+      "pitfall": {
+        "en": "If the columns use different units, one Y axis can make the bars hard to compare.",
+        "zh": "如果各列单位不同，共用一个 Y 轴会让柱子难以比较。"
+      }
+    },
+    "ymax": {
+      "effect": {
+        "en": "The top of the average value axis. The unit is the selected column's unit.",
+        "zh": "平均值纵轴的上端，单位是所选列的单位。"
+      }
+    }
+  }
+}
