@@ -1306,13 +1306,19 @@ input.mono { font-family: var(--mono); font-size: 12px; }
   gap: 5px;
 }
 
+/* The swatches are small, so they flow along one line and only wrap when the
+   row is full; a column of single colours wasted the width. */
 .style-color-rows {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px 6px;
 }
 
-.style-color-row { gap: 8px; }
+.style-color-row {
+  gap: 1px;
+  align-items: center;
+}
 
 .style-color-row input[type="color"] {
   flex: none;
@@ -1367,3 +1373,111 @@ input.mono { font-family: var(--mono); font-size: 12px; }
 }
 
 .style-grid .choice-group { flex-wrap: wrap; gap: 4px 8px; }
+
+/* The style tab is dense: values are one tap targets, not sentences. */
+.style-toggle {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 34px;
+  height: 18px;
+  margin: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease;
+}
+
+.style-toggle::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform .15s ease, background .15s ease;
+}
+
+.style-toggle:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.style-toggle:checked::after {
+  background: #fff;
+  transform: translateX(16px);
+}
+
+.style-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A choice of few options is one segmented control: the radio dot is noise,
+   the segment itself shows what is selected. */
+.style-grid .choice-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.style-grid .choice {
+  position: relative;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 0;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.style-grid .choice + .choice { border-left: 1px solid var(--border); }
+
+.style-grid .choice input[type="radio"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
+
+.style-grid .choice:has(input:checked) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.style-grid .choice:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The delete cross sits inside the swatch line, so it stays small. */
+.style-color-row .row-del {
+  width: 14px;
+  height: 18px;
+  padding: 0;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.style-color-row .row-del:hover { color: var(--danger); }
+
+/* Without :has() the segment cannot show its state; fall back to the plain
+   radio buttons rather than to an unreadable control. */
+@supports not selector(:has(*)) {
+  .style-grid .choice-group { border: 0; background: none; }
+  .style-grid .choice { padding: 0; }
+  .style-grid .choice input[type="radio"] {
+    position: static;
+    width: auto;
+    height: auto;
+    opacity: 1;
+  }
+}

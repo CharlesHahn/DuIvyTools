@@ -20,10 +20,7 @@
 <div class="field style-field{% if p.width == "full" %} style-wide{% endif %}" data-style-key="{{ p.key }}" data-style-kind="{{ p.kind }}">
   <span class="field-label mono">{{ p.key }}</span>
   {% if p.kind == "bool" -%}
-  <label class="switch">
-    <input type="checkbox" data-style-input{% if p.value == "True" %} checked{% endif %}>
-    <span>On</span>
-  </label>
+  <input type="checkbox" class="style-toggle" data-style-input{% if p.value == "True" %} checked{% endif %}>
   {% elif p.kind == "choice" and p.choices|length <= 4 -%}
   <div class="choice-group" role="radiogroup" aria-label="{{ p.key }}">
     {% if not p.value %}

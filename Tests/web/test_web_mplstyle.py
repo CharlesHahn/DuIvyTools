@@ -47,6 +47,11 @@ ALLOWED_KINDS = frozenset(
 #: The approved panel, key for key. The table is what the browser renders, so a
 #: renamed or dropped entry must fail here instead of silently shrinking the UI.
 EXPECTED_KEYS = (
+    "figure.figsize",
+    "figure.dpi",
+    "savefig.dpi",
+    "savefig.bbox",
+    "savefig.pad_inches",
     "font.family",
     "font.size",
     "axes.labelsize",
@@ -82,21 +87,15 @@ EXPECTED_KEYS = (
     "legend.fancybox",
     "axes.prop_cycle",
     "image.cmap",
-    "image.aspect",
-    "figure.figsize",
-    "figure.dpi",
-    "savefig.dpi",
-    "savefig.bbox",
-    "savefig.pad_inches",
-)
+    "image.aspect",)
 
 GROUP_TITLES = (
+    "Figure & output",
     "Font & text",
     "Axes & ticks",
     "Lines & grid",
     "Legend",
     "Image & color",
-    "Figure & output",
 )
 
 

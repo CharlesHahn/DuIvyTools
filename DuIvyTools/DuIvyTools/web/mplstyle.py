@@ -64,12 +64,13 @@ GROUP_IMAGE = "Image & color"
 GROUP_FIGURE = "Figure & output"
 
 GROUPS: tuple[str, ...] = (
+    # Output settings are the ones people touch on every run, so they come first.
+    GROUP_FIGURE,
     GROUP_FONT,
     GROUP_AXES,
     GROUP_LINES,
     GROUP_LEGEND,
     GROUP_IMAGE,
-    GROUP_FIGURE,
 )
 
 #: Kinds the panel knows how to render and ``validate`` knows how to check.
@@ -236,6 +237,12 @@ def _param(
 # --------------------------------------------------------------------------- #
 
 STYLE_PARAMS: tuple[StyleParam, ...] = (
+    # --------------------------------------------------- figure and output ---
+    _param("figure.figsize", "pair", GROUP_FIGURE, width="full"),
+    _param("figure.dpi", "int", GROUP_FIGURE),
+    _param("savefig.dpi", "int", GROUP_FIGURE),
+    _param("savefig.bbox", "choice", GROUP_FIGURE, ("standard", "tight")),
+    _param("savefig.pad_inches", "number", GROUP_FIGURE),
     # The order is the layout: two ``half`` entries in a row share a row, so a
     # pair here must be a pair a user would read together (x next to y, size
     # next to width). Anything whose meaning stands alone is ``full``.
@@ -306,12 +313,6 @@ STYLE_PARAMS: tuple[StyleParam, ...] = (
     _param("axes.prop_cycle", "colors", GROUP_IMAGE, width="full"),
     _param("image.cmap", "cmap", GROUP_IMAGE, width="full"),
     _param("image.aspect", "choice", GROUP_IMAGE, ("auto", "equal"), width="full"),
-    # --------------------------------------------------- figure and output ---
-    _param("figure.figsize", "pair", GROUP_FIGURE, width="full"),
-    _param("figure.dpi", "int", GROUP_FIGURE),
-    _param("savefig.dpi", "int", GROUP_FIGURE),
-    _param("savefig.bbox", "choice", GROUP_FIGURE, ("standard", "tight")),
-    _param("savefig.pad_inches", "number", GROUP_FIGURE),
 )
 
 
