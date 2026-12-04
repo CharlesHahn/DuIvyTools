@@ -1,0 +1,17 @@
+# Colour-blind safe palette from Wong (2011), adapted from SciencePlots (MIT).
+axes.prop_cycle:    cycler('color', ['0072B2', '009E73', 'D55E00', 'CC79A7', 'F0E442', '56B4E9'])
+axes.formatter.limits: -3, 4
+font.family:        Arial
+font.size:          14
+axes.labelsize:     14
+xtick.labelsize:    14
+ytick.labelsize:    14
+legend.fontsize:    12
+axes.linewidth:     1
+lines.linewidth:    2
+xtick.direction:    in
+ytick.direction:    in
+image.cmap:         cividis
+image.aspect:       auto
+figure.dpi:         100
+savefig.dpi:        300

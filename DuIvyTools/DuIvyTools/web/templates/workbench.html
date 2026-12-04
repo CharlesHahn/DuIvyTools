@@ -69,12 +69,7 @@
   <div class="cmap-field">
     <button type="button" class="cmap-current" id="cmapCurrent" aria-label="Show every colormap"
             style="background-image: url('/api/colormap/{{ cmap_now }}.png')"></button>
-    <div class="cmap-grid" id="cmapGrid" hidden>
-      {% for choice in param.choices %}
-      <button type="button" class="cmap-swatch" data-cmap="{{ choice }}" title="{{ choice }}"
-              aria-label="{{ choice }}" style="background-image: url('/api/colormap/{{ choice }}.png')"></button>
-      {% endfor %}
-    </div>
+    <div class="cmap-grid" id="cmapGrid" hidden></div>
   </div>
   {% endif %}
   <p class="help" title="{{ param.help }}">{{ param.help }}</p>

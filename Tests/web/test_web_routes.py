@@ -767,6 +767,17 @@ def test_the_style_panel_starts_on_the_dit_preset(mounted):
     assert _style_selected_preset(html) == ["DIT"]
 
 
+def test_the_preset_selector_lists_the_discovered_presets(mounted):
+    """The selector follows ``PRESET_NAMES`` in order and keeps custom last."""
+    html = mounted.page("?command=xvg_show").text
+    select = re.search(r'<select id="stylePreset">(.*?)</select>', html, re.S)
+    assert select, "the preset selector is missing"
+
+    assert re.findall(r'<option value="([^"]+)"', select.group(1)) == (
+        list(mplstyle.PRESET_NAMES) + ["custom"]
+    )
+
+
 def test_the_style_panel_renders_the_dit_values(mounted):
     """The sheet of the session is rendered into the controls, not left blank."""
     html = mounted.page().text
@@ -815,7 +826,7 @@ def test_style_post_updates_the_session_sheet(mounted):
 
 
 def test_style_post_rejects_an_unknown_preset(mounted):
-    """A preset outside the four names is a 400 on the JSON channel."""
+    """A preset outside the shipped names and custom is a 400 on the JSON channel."""
     response = _post_style(mounted, "fancy", {})
 
     assert response.status_code == 400
@@ -898,6 +909,40 @@ def test_the_custom_preset_lands_as_custom_mplstyle(mounted):
     assert _style_files(job.run_dir) == ["custom.mplstyle"]
     content = (job.run_dir / "custom.mplstyle").read_text(encoding="utf-8")
     assert "font.size: 20" in content
+
+
+def test_a_shipped_preset_loads_its_panel_foreign_keys(mounted):
+    """A preset is loaded whole: a key the panel never renders is kept, and the
+    submitted values of a shipped preset are ignored."""
+    response = _post_style(
+        mounted, "colorblind", {"font.size": "not-a-number", "not.a.key": "1"}
+    )
+
+    assert response.status_code == 200, response.text
+    context = mounted.app.state.ctx
+    assert context.style_preset == "colorblind"
+    assert context.style_values["font.size"] == "14"
+    assert context.style_values["axes.formatter.limits"] == "-3, 4"
+    assert "not.a.key" not in context.style_values
+
+
+def test_a_custom_save_keeps_the_presets_panel_foreign_keys(mounted):
+    """The panel save merges, so a key it cannot show reaches the run sheet."""
+    assert _post_style(mounted, "colorblind").status_code == 200
+    submitted = {
+        param.key: mounted.app.state.ctx.style_values.get(param.key, "")
+        for param in mplstyle.STYLE_PARAMS
+    }
+    submitted["font.size"] = "15"
+    assert _post_style(mounted, "custom", submitted).status_code == 200
+
+    job = mounted.render_and_wait(_xvg_render())
+
+    assert _style_files(job.run_dir) == ["custom.mplstyle"]
+    content = (job.run_dir / "custom.mplstyle").read_text(encoding="utf-8")
+    written = mplstyle.parse(content)
+    assert written["axes.formatter.limits"] == "-3, 4"
+    assert written["font.size"] == "15"
 
 
 # --------------------------------------------------------------------------- #

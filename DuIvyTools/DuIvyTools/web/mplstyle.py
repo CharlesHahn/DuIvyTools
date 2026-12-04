@@ -2,7 +2,7 @@
 mplstyle module is part of DuIvyTools. This module owns the matplotlib style
 sheet the web interface edits: the declarative table of the parameters the Plot
 style panel renders, the parser and serialiser of the mplstyle format, the
-per-kind validation rules and the four style names a session can carry.
+per-kind validation rules and the style names a session can carry.
 
 The style is a session state of the web layer, not a file of the user: whenever
 a run is started, ``app.py`` writes the current values into that run directory
@@ -48,9 +48,11 @@ BLANK_STYLE_NAME = "blank.mplstyle"
 #: Suffix of every style sheet; a run directory must end up with one such file.
 _STYLE_SUFFIX = "mplstyle"
 
-#: Style names a session can carry. ``custom`` is not a shipped file: it is the
-#: name the sheet is written under once the user edits any value.
-PRESET_NAMES: tuple[str, ...] = ("DIT", "science", "nature")
+#: Preset a session opens on, and the one the selector lists first.
+DEFAULT_PRESET = "DIT"
+
+#: ``custom`` is not a shipped file: it is the name the sheet is written under
+#: once the user edits any value.
 CUSTOM_PRESET = "custom"
 
 #: Groups of the panel, in display order. ``STYLE_PARAMS`` is ordered so that the
@@ -330,13 +332,40 @@ def _colormap_choices() -> tuple[str, ...]:
     return ()
 
 
-#: The colormap names ``image.cmap`` accepts (22, the ``-cmap`` whitelist).
+#: The colormap names ``image.cmap`` accepts (the ``-cmap`` whitelist: every
+#: matplotlib colormap, reversed variants included).
 COLORMAPS: tuple[str, ...] = _colormap_choices()
 
 
 # --------------------------------------------------------------------------- #
 # Presets and file names
 # --------------------------------------------------------------------------- #
+
+
+def _discover_presets() -> tuple[str, ...]:
+    """The shipped preset names, discovered from ``STYLE_DIR``.
+
+    Every ``*.mplstyle`` shipped next to this module is a preset, except
+    ``blank.mplstyle``: that is the commented out matplotlib table the panel
+    defaults are read from, not a sheet a session may carry. ``DEFAULT_PRESET``
+    comes first, so a fresh session opens on it; the rest follow in case
+    insensitive alphabetical order, which keeps the selector stable however the
+    filesystem lists the directory.
+    """
+    return tuple(
+        sorted(
+            (
+                path.stem
+                for path in STYLE_DIR.glob(f"*.{_STYLE_SUFFIX}")
+                if path.name != BLANK_STYLE_NAME
+            ),
+            key=lambda name: (name != DEFAULT_PRESET, name.lower()),
+        )
+    )
+
+
+#: Style names a session can carry, in selector order: the discovered sheets.
+PRESET_NAMES: tuple[str, ...] = _discover_presets()
 
 
 def load_preset(name: str) -> dict[str, str]:
@@ -362,13 +391,13 @@ def file_name(preset: str) -> str:
     """The file a run directory receives for one preset.
 
     Args:
-        preset (str): ``DIT``, ``science``, ``nature`` or ``custom``.
+        preset (str): one of ``PRESET_NAMES`` or ``custom``.
 
     Returns:
         str: ``"<preset>.mplstyle"``.
 
     Raises:
-        ValueError: ``preset`` is none of the four names.
+        ValueError: ``preset`` is no shipped name and not ``custom``.
     """
     if preset not in PRESET_NAMES and preset != CUSTOM_PRESET:
         raise ValueError(f"unknown style preset: {preset}")

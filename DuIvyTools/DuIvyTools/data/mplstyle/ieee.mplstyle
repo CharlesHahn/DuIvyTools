@@ -1,0 +1,14 @@
+# IEEE two-column figure layout, adapted from SciencePlots (MIT).
+axes.prop_cycle:    cycler('color', ['000000', 'D62728', '1F77B4', '2CA02C'])
+figure.figsize:     3.3, 2.5
+figure.dpi:         100
+savefig.dpi:        300
+font.size:          8
+font.family:        serif
+font.serif:         Times New Roman
+axes.labelsize:     8
+xtick.labelsize:    8
+ytick.labelsize:    8
+legend.fontsize:    7
+lines.linewidth:    0.8
+axes.linewidth:     0.6

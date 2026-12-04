@@ -143,7 +143,7 @@ BROWSER_DELAY = 0.5
 DEFAULT_COMMAND = "xvg_show"
 
 #: Style preset a session opens on: the DIT sheet. ``custom`` therefore starts
-#: out equal to DIT, and the shipped names stay the only three the panel offers.
+#: out equal to DIT, and the shipped names are the ones the panel offers.
 DEFAULT_STYLE_PRESET = "DIT"
 STYLE_PRESET_NAMES: tuple[str, ...] = mplstyle.PRESET_NAMES + (
     mplstyle.CUSTOM_PRESET,
@@ -638,16 +638,25 @@ async def _api_render(request: Request) -> Response:
 async def _api_style(request: Request) -> Response:
     """Store the style sheet of the session; this route never starts a render.
 
-    The body is ``{"preset": ..., "values": {...}}``. Only the keys the panel
-    declares survive, the values go through ``mplstyle.validate`` (the same rules
-    the browser repeats), and a rejected value leaves the state untouched. The
-    sheet only reaches a file when a run is started, so nothing here writes.
+    The body is ``{"preset": ..., "values": {...}}``. A shipped preset is loaded
+    whole, panel foreign keys included, and the submitted ``values`` are ignored.
+    ``custom`` keeps only the keys the panel declares, runs them through
+    ``mplstyle.validate`` (the same rules the browser repeats) and merges them
+    into the sheet the session already carries, so a key the panel never shows
+    survives. A rejected value leaves the state untouched. The sheet only
+    reaches a file when a run is started, so nothing here writes.
     """
     context = _context(request)
     payload = await _json_body(request)
     preset = _style_preset(payload.get("preset"))
-    values = _style_values(payload.get("values"))
-    errors = mplstyle.validate(values)
+    if preset != mplstyle.CUSTOM_PRESET:
+        values = mplstyle.load_preset(preset)
+        with context.style_lock:
+            context.style_preset = preset
+            context.style_values = values
+        return JSONResponse({"ok": True})
+    submitted = _style_values(payload.get("values"))
+    errors = mplstyle.validate(submitted)
     if errors:
         return JSONResponse(
             {
@@ -659,8 +668,10 @@ async def _api_style(request: Request) -> Response:
             status_code=400,
         )
     with context.style_lock:
+        merged = dict(context.style_values)
+        merged.update(submitted)
         context.style_preset = preset
-        context.style_values = values
+        context.style_values = merged
     return JSONResponse({"ok": True})
 
 
@@ -1360,7 +1371,7 @@ def _style_model(context: _Context) -> dict[str, Any]:
 
     The values are read under the lock, so a page never sees a half saved
     sheet. Every string reaches its widget through Jinja auto escaping; the
-    three shipped presets travel as JSON so that switching preset can fill the
+    shipped presets travel as JSON so that switching preset can fill the
     whole panel in one client side step and then save it through
     ``POST /api/style``.
     """
@@ -1408,7 +1419,7 @@ def _style_choices(param: mplstyle.StyleParam) -> tuple[str, ...]:
 
 
 def _style_presets() -> dict[str, dict[str, str]]:
-    """The three shipped sheets, as the JSON the preset selector fills from."""
+    """The shipped sheets, as the JSON the preset selector fills from."""
     return {name: mplstyle.load_preset(name) for name in mplstyle.PRESET_NAMES}
 
 

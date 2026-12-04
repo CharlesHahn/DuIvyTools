@@ -1818,6 +1818,27 @@
     saveStyle();
   }
 
+  /* The palette is filled the first time it is opened: matplotlib registers
+     about 180 names, and putting that many image requests on page load would
+     be worse than a short pause when the grid is actually wanted. */
+  function fillCmapGrid(select, grid) {
+    if (!select || !grid || grid.getAttribute('data-built') === '1') { return; }
+    clearNode(grid);
+    qsa('option', select).forEach(function (option) {
+      var name = option.value;
+      if (!name) { return; }
+      var swatch = document.createElement('button');
+      swatch.type = 'button';
+      swatch.className = 'cmap-swatch';
+      swatch.title = name;
+      swatch.setAttribute('aria-label', name);
+      swatch.setAttribute('data-cmap', name);
+      swatch.style.backgroundImage = 'url("/api/colormap/' + encodeURIComponent(name) + '.png")';
+      grid.appendChild(swatch);
+    });
+    grid.setAttribute('data-built', '1');
+  }
+
   function styleCmapSelect() { return node('styleCmapSelect'); }
 
   function styleCmapUrl(name) {
@@ -1851,19 +1872,22 @@
   function toggleStyleCmapGrid() {
     var grid = node('styleCmapGrid');
     if (!grid) { return; }
+    fillCmapGrid(styleCmapSelect(), grid);
     grid.hidden = !grid.hidden;
   }
 
   function initStyleCmap() {
     var current = node('styleCmapCurrent');
+    var grid = node('styleCmapGrid');
     if (!current) { return; }
     syncStyleCmapPreview();
     current.addEventListener('click', toggleStyleCmapGrid);
-    qsa('#styleCmapGrid .cmap-swatch').forEach(function (swatch) {
-      swatch.addEventListener('click', function () {
-        chooseStyleCmap(swatch.getAttribute('data-cmap') || '');
+    if (grid) {
+      grid.addEventListener('click', function (event) {
+        var swatch = closest(event.target, '.cmap-swatch');
+        if (swatch) { chooseStyleCmap(swatch.getAttribute('data-cmap') || ''); }
       });
-    });
+    }
     var select = styleCmapSelect();
     if (select) { select.addEventListener('change', syncStyleCmapPreview); }
   }
@@ -2098,6 +2122,7 @@
   function toggleCmapGrid() {
     var grid = node('cmapGrid');
     if (!grid) { return; }
+    fillCmapGrid(cmapSelect(), grid);
     grid.hidden = !grid.hidden;
   }
 

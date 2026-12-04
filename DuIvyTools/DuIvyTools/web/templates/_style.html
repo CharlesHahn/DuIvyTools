@@ -5,7 +5,7 @@
 <div class="style-head">
   <label class="style-preset-label" for="stylePreset">Preset</label>
   <select id="stylePreset">
-    {% for name in ("DIT", "science", "nature") %}
+    {% for name in style_presets %}
     <option value="{{ name }}"{% if name == style_preset %} selected{% endif %}>{{ name }}</option>
     {% endfor %}
     <option value="custom"{% if style_preset == "custom" %} selected{% endif %}>custom</option>
@@ -45,12 +45,10 @@
     {% endfor %}
   </select>
   <div class="cmap-field">
-    <button type="button" class="cmap-current" id="styleCmapCurrent" data-default="{{ p.default }}" aria-label="Show every colormap"></button>
-    <div class="cmap-grid" id="styleCmapGrid" hidden>
-      {% for choice in p.choices %}
-      <button type="button" class="cmap-swatch" data-cmap="{{ choice }}" title="{{ choice }}" aria-label="{{ choice }}" style="background-image: url('/api/colormap/{{ choice }}.png')"></button>
-      {% endfor %}
-    </div>
+    {% set style_cmap_now = p.value or p.default %}
+    <button type="button" class="cmap-current" id="styleCmapCurrent" data-default="{{ p.default }}"
+            aria-label="Show every colormap"{% if style_cmap_now %} style="background-image: url('/api/colormap/{{ style_cmap_now }}.png')"{% endif %}></button>
+    <div class="cmap-grid" id="styleCmapGrid" hidden></div>
   </div>
   {% elif p.kind == "colors" -%}
   <div class="style-colors">

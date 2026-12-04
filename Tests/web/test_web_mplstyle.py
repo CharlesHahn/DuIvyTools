@@ -5,7 +5,7 @@ The Plot style panel is driven by one declarative table, one parser/serialiser
 pair for the mplstyle format and one validation rule per kind. The tests here
 pin down the table (41 entries, six contiguous groups, a matplotlib default for
 every key), the format (comments, spacing, round trip of a shipped preset), the
-validation rules and the four preset file names.
+validation rules and the discovered preset names.
 
 The module is loaded through the same private alias package the other web tests
 use, so ``Tests/web`` never shadows the real ``web`` package and no FastAPI
@@ -171,22 +171,82 @@ def test_the_parameters_are_grouped_in_the_six_groups_in_order():
 # Presets
 # --------------------------------------------------------------------------- #
 
+#: The keys a shipped preset may carry although the panel never renders them.
+#: ``POST /api/style`` loads a preset whole, so such a key reaches the run sheet
+#: intact; the panel only ever shows the declared ones.
+OUTSIDE_PANEL_KEYS = {
+    "colorblind": frozenset({"axes.formatter.limits"}),
+}
 
-def test_the_three_presets_only_use_panel_keys():
-    """Every shipped preset is a sheet the panel can show and edit."""
+
+def test_the_presets_are_discovered_from_the_data_directory():
+    """Every sheet next to the module is a preset, ``blank`` excepted."""
+    discovered = {
+        path.stem
+        for path in mplstyle.STYLE_DIR.glob("*.mplstyle")
+        if path.stem != "blank"
+    }
+
+    assert set(mplstyle.PRESET_NAMES) == discovered
+    assert mplstyle.PRESET_NAMES[0] == mplstyle.DEFAULT_PRESET == "DIT"
+    rest = sorted(
+        (name for name in discovered if name != mplstyle.DEFAULT_PRESET),
+        key=str.lower,
+    )
+    assert mplstyle.PRESET_NAMES == (mplstyle.DEFAULT_PRESET, *rest)
+    assert "colorblind" in mplstyle.PRESET_NAMES
+    assert "ieee" in mplstyle.PRESET_NAMES
+
+
+def test_the_shipped_presets_only_use_panel_keys():
+    """Every shipped preset is a sheet the panel can show and edit; the one
+    ``colorblind`` key outside the panel is listed explicitly."""
     panel_keys = {param.key for param in mplstyle.STYLE_PARAMS}
 
     for name in mplstyle.PRESET_NAMES:
         values = mplstyle.load_preset(name)
         assert values, name
-        assert set(values) <= panel_keys, name
+        outside = set(values) - panel_keys
+        assert outside == OUTSIDE_PANEL_KEYS.get(name, frozenset()), name
 
     assert mplstyle.load_preset("DIT")["font.size"] == "16"
     assert mplstyle.load_preset("nature")["font.size"] == "7"
 
 
+def test_the_colorblind_preset_keeps_its_key_outside_the_panel():
+    """The sheet parses, validates, and its six colours reach the panel."""
+    values = mplstyle.load_preset("colorblind")
+
+    assert values["axes.formatter.limits"] == "-3, 4"
+    assert values["image.cmap"] == "cividis"
+    assert mplstyle.validate(values) == []
+    assert mplstyle.parse_colors(values["axes.prop_cycle"]) == [
+        "0072B2",
+        "009E73",
+        "D55E00",
+        "CC79A7",
+        "F0E442",
+        "56B4E9",
+    ]
+
+
+def test_the_ieee_preset_parses_and_validates():
+    """The sheet is a legal panel sheet: figsize, fonts and four colours."""
+    values = mplstyle.load_preset("ieee")
+
+    assert values["figure.figsize"] == "3.3, 2.5"
+    assert values["font.size"] == "8"
+    assert mplstyle.validate(values) == []
+    assert mplstyle.parse_colors(values["axes.prop_cycle"]) == [
+        "000000",
+        "D62728",
+        "1F77B4",
+        "2CA02C",
+    ]
+
+
 def test_load_preset_rejects_an_unknown_name():
-    """A name outside the three shipped sheets is refused."""
+    """A name outside the shipped sheets is refused."""
     for name in ("fancy", "", "custom"):
         with pytest.raises(ValueError):
             mplstyle.load_preset(name)
@@ -320,10 +380,12 @@ def test_validate_accepts_an_empty_value_for_every_kind():
 
 
 def test_the_colormap_whitelist_is_the_command_line_one():
-    """``image.cmap`` shares the 22 names of ``-cmap``, not a second list."""
-    assert len(mplstyle.COLORMAPS) == 22
+    """``image.cmap`` shares the names of ``-cmap``, not a second list."""
+    assert len(mplstyle.COLORMAPS) == len(set(mplstyle.COLORMAPS))
+    assert len(mplstyle.COLORMAPS) > 100
     assert "viridis" in mplstyle.COLORMAPS
     assert "coolwarm" in mplstyle.COLORMAPS
+    assert "Blues_r" in mplstyle.COLORMAPS
     assert mplstyle.validate({"image.cmap": "rainbow"}) == []
     assert mplstyle.validate({"image.cmap": "rainbow_deluxe"})[0].key == "image.cmap"
 
@@ -349,7 +411,7 @@ def test_file_name_of_each_preset(preset, name):
 
 @pytest.mark.parametrize("preset", ("fancy", "", "dit", "Science"))
 def test_file_name_rejects_an_unknown_preset(preset):
-    """Anything outside the four names is refused, case included."""
+    """Anything outside the shipped names and ``custom`` is refused, case included."""
     with pytest.raises(ValueError):
         mplstyle.file_name(preset)
 

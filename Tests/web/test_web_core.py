@@ -452,6 +452,17 @@ class TestCommandCatalogue:
             core.input_kind_of(spec)
 
 
+def test_the_colormap_whitelist_is_complete():
+    """Every colormap matplotlib registers is offered, reversed variants too."""
+    matplotlib = pytest.importorskip("matplotlib")
+    offered = set(core._FLAGS["colormap"].choices)
+    available = set(matplotlib.colormaps)
+    missing = available - offered
+    assert not missing, f"missing colormaps: {sorted(missing)}"
+    assert offered <= available
+    assert "Blues_r" in offered
+
+
 class TestCommandClasses:
     """The figure / write / text split must stay exhaustive and disjoint."""
 
