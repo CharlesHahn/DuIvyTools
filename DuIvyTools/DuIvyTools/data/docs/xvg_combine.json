@@ -1,0 +1,17 @@
+{
+  "command": "xvg_combine",
+  "guide": {
+    "what": {
+      "en": "Pick one or more data columns from each xvg file and write the selected columns into one new xvg file.",
+      "zh": "从每个 xvg 文件里挑一列或多列，把选中的列写进一个新的 xvg 文件。"
+    },
+    "when": {
+      "en": "Put several curves with a shared time axis into one file, for example RMSD and gyration radius for a report.",
+      "zh": "想把共享时间轴的多条曲线合到一个文件时使用，例如报告里的 RMSD 与回旋半径。"
+    },
+    "needs": {
+      "en": "One or more .xvg files and one column row per file, e.g. 0,1 then 1. The run writes xvg_combine.xvg.",
+      "zh": "一个或多个 .xvg 文件，每个文件一行列号，例如先 0,1 再 1；运行会写出 xvg_combine.xvg。"
+    }
+  }
+}

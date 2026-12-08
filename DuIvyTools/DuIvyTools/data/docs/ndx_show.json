@@ -1,0 +1,33 @@
+{
+  "command": "ndx_show",
+  "guide": {
+    "what": {
+      "en": "List the group names and the atom numbers of a GROMACS index file, one group per line.",
+      "zh": "列出 GROMACS index 文件的组名和原子编号，一组一行。"
+    },
+    "when": {
+      "en": "Use it to check which groups an ndx file defines before another command needs one of them.",
+      "zh": "别的命令要用组之前，先用它确认 ndx 文件里到底定义了哪些组。"
+    },
+    "needs": {
+      "en": "One or more .ndx files; every file is printed in turn. The result is text, so no output file is needed.",
+      "zh": "一个或多个 .ndx 文件，每个文件依次打印。结果是文本，不需要输出文件。"
+    }
+  },
+  "params": {
+    "input": {
+      "plain": {
+        "en": "The index file, or files, whose groups are listed.",
+        "zh": "要列出组名的 index 文件，可以选多个。"
+      },
+      "accepts": {
+        "en": "One or more .ndx files. Every file is read and printed; the web page adds a row per file.",
+        "zh": "一个或多个 .ndx 文件，每个都会被读取并打印；网页里一个文件占一行。"
+      },
+      "pitfall": {
+        "en": "Only .ndx is accepted here; an .xvg or .xpm file is refused before the run starts.",
+        "zh": "这里只收 .ndx 文件；选 .xvg 或 .xpm 会在运行开始前就被拒绝。"
+      }
+    }
+  }
+}

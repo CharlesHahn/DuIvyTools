@@ -6,16 +6,16 @@
         "zh": "命令要读取的数据文件，从这里选。"
       },
       "accepts": {
-        "en": "Pick files in the file area. The command decides how many it takes and whether it reads .xvg or .xpm.",
-        "zh": "在文件区选文件；能选几个、收 .xvg 还是 .xpm，由命令决定。"
+        "en": "Pick files in the file area. A command that takes one file accepts exactly one row; a grouped command takes one group per row, with the files of a group joined by commas.",
+        "zh": "在文件区选文件。单文件命令只能有一行；分组命令一行就是一个组，组内文件用英文逗号连起来。"
       },
       "blank": {
         "en": "Required. With no file the run stops before anything is drawn.",
         "zh": "必填。没选文件就不会出图，会直接报错。"
       },
       "effect": {
-        "en": "Chooses the data behind the figure. Some commands put several files in one plot; others draw one figure per file.",
-        "zh": "决定图上用哪份数据。有的命令把多个文件画进一张图，有的每个文件单独出一张。"
+        "en": "Chooses the data behind the figure. A grouped command treats each row as one group of files; every other command draws the listed files together.",
+        "zh": "决定图上用哪份数据。分组命令把每一行当成一个文件组；其它命令把列出的文件画在一起。"
       },
       "pitfall": {
         "en": "The suffix must match the command: xvg commands reject .xpm, and xpm commands reject .xvg.",

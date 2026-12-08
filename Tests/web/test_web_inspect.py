@@ -131,3 +131,82 @@ def test_inspection_payload_overlays_the_file_metadata_on_the_defaults():
     # A declared default with no metadata counterpart is kept untouched.
     assert payload["defaults"]["begin"] == "5"
     assert "columns" not in payload["defaults"]
+
+
+#: The declared defaults the route hands to ``inspection_payload``: the names the
+#: inspectable file metadata may fill, all empty because argparse declares none.
+DECLARED = {"title": "", "xlabel": "", "ylabel": "", "legends": ""}
+
+
+def test_xvg_combine_offers_the_time_column_and_ticks_it_for_the_first_file():
+    """``xvg_combine`` reads ``-c`` per file; file 0 also copies the time axis."""
+    files = [_fixture("xvg", "gyrate.xvg"), _fixture("xvg", "rmsd.xvg")]
+
+    payload = inspect.inspection_payload("xvg_combine", files, DECLARED)
+
+    assert payload["columns_mode"] == "series"
+    first, second = payload["files"]
+    assert first["name"] == "gyrate.xvg"
+    assert second["name"] == "rmsd.xvg"
+    assert [column["index"] for column in first["columns"]] == [0, 1, 2, 3, 4]
+    assert first["columns"][0] == {
+        "index": 0,
+        "label": "Time (ps)",
+        "selected": True,
+    }
+    assert [column["index"] for column in second["columns"]] == [0, 1]
+    assert second["columns"][0]["label"] == "Time (ps)"
+    assert second["columns"][0]["selected"] is False
+    assert second["columns"][1]["selected"] is True
+    assert payload["defaults"]["columns"] == [["0,1"], ["1"]]
+    # DIT expects one legend per copied data column, i.e. the ticked count minus
+    # the time column of the first file.
+    assert payload["defaults"]["legends"] == ["Rg", "RMSD (nm)"]
+
+
+def test_xvg_show_scatter_defaults_to_one_legend_per_file():
+    """A scatter legend names a file (DIT's count), not one of its columns."""
+    single = inspect.inspection_payload(
+        "xvg_show_scatter", [_fixture("xvg", "gyrate.xvg")], DECLARED
+    )
+    assert single["defaults"]["legends"] == ["gyrate"]
+
+    both = inspect.inspection_payload(
+        "xvg_show_scatter",
+        [_fixture("xvg", "gyrate.xvg"), _fixture("xvg", "rmsd.xvg")],
+        DECLARED,
+    )
+    assert len(both["defaults"]["legends"]) == len(both["files"]) == 2
+    assert both["defaults"]["legends"] == ["gyrate", "rmsd"]
+
+
+def test_the_plotting_commands_keep_their_inspect_columns_and_modes():
+    """The combine branch must not disturb the established plotting payloads."""
+    files = [_fixture("xvg", "gyrate.xvg"), _fixture("xvg", "rmsd.xvg")]
+
+    compare = inspect.inspection_payload("xvg_compare", files, DECLARED)
+    assert compare["columns_mode"] == "series"
+    assert [
+        column["index"] for column in compare["files"][0]["columns"]
+    ] == [1, 2, 3, 4]
+    assert compare["defaults"]["columns"] == [["1"], ["1"]]
+    assert compare["defaults"]["legends"] == ["Rg", "RMSD (nm)"]
+
+    scatter = inspect.inspection_payload("xvg_show_scatter", files, DECLARED)
+    assert scatter["columns_mode"] == "xy"
+    assert scatter["defaults"]["columns"] == [["1,2"]]
+    assert scatter["files"][0]["columns"][0] == {
+        "index": 0,
+        "label": "Time (ps)",
+        "selected": False,
+    }
+    assert scatter["defaults"]["legends"] == ["gyrate", "rmsd"]
+
+    show = inspect.inspection_payload("xvg_show", files[:1], DECLARED)
+    assert show["columns_mode"] == "none"
+    assert [column["index"] for column in show["files"][0]["columns"]] == [1, 2, 3, 4]
+    assert "columns" not in show["defaults"]
+    assert "legends" not in show["defaults"]
+    assert show["defaults"]["title"] == (
+        "Radius of gyration (total and around axes)"
+    )

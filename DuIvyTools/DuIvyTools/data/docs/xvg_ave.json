@@ -1,0 +1,51 @@
+{
+  "command": "xvg_ave",
+  "guide": {
+    "what": {
+      "en": "Average every numeric data column of the selected xvg files, with the standard deviation and the standard error.",
+      "zh": "算出所选 xvg 每个数值列的平均值，同时给出标准差和标准误。"
+    },
+    "when": {
+      "en": "Use it after a run to report mean values, for example the average RMSD over the last part of a trajectory.",
+      "zh": "跑完之后想报告平均值时用它，例如轨迹后段的 RMSD 平均值。"
+    },
+    "needs": {
+      "en": "One or more .xvg files. -b, -e and -dt limit the rows; the table is printed, and -o saves it as a file.",
+      "zh": "一个或多个 .xvg 文件。用 -b、-e、-dt 限制行范围；结果打印在页面上，填 -o 可保存成文件。"
+    }
+  },
+  "params": {
+    "output": {
+      "plain": {
+        "en": "Optional file that receives the same table the page prints.",
+        "zh": "可选：把页面上打印的同一张表另存成文件。"
+      },
+      "accepts": {
+        "en": "A plain file name such as rmsd_ave.dat. The server keeps it inside the run folder.",
+        "zh": "填一个普通文件名，例如 rmsd_ave.dat；服务端会把它放在运行文件夹里。"
+      },
+      "blank": {
+        "en": "Empty only prints the table, which is the usual way to use this command.",
+        "zh": "留空就只打印表格，这也是最常用的用法。"
+      }
+    },
+    "begin": {
+      "effect": {
+        "en": "Rows before this index are left out of the average, the deviation and the error.",
+        "zh": "这个序号之前的行不参与平均值、标准差和标准误的计算。"
+      }
+    },
+    "end": {
+      "effect": {
+        "en": "Rows from this index on are left out; the end row itself is not used.",
+        "zh": "这个序号及之后的行都不参与计算，end 本身也不算。"
+      }
+    },
+    "dt": {
+      "effect": {
+        "en": "Every n-th row inside the range is kept, so fewer samples enter the average.",
+        "zh": "在范围内每隔 n 行取一行，参与平均的样本会变少。"
+      }
+    }
+  }
+}

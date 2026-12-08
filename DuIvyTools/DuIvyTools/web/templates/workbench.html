@@ -5,7 +5,7 @@
 {% macro widget(param, value, placeholder, doc) -%}
 {% set ph = "auto" if param.note == "Auto" else ("from file" if param.note == "From file" else placeholder) %}
 <div class="field" data-param="{{ param.name }}">
-  <div class="field-label">
+  <div class="field-label" id="label_{{ param.name }}" tabindex="0">
     <span class="field-flag">{{ param.flag }}</span>
     <span class="field-name">{{ param.name }}</span>
     {% if param.required %}<span class="req">*</span>{% endif %}
@@ -17,29 +17,29 @@
       {%- set text = doc.get(key) %}
       {%- if text %}
       <span class="param-tip-row param-tip-{{ key }}">
-        <span class="param-tip-label">{{ label_en }} / <span class="doc-zh">{{ label_zh }}</span></span>
+        <span class="param-tip-label">{{ label_en }} / <span class="doc-zh" lang="zh-CN">{{ label_zh }}</span></span>
         <span class="param-tip-en">{{ text.en }}</span>
-        <span class="doc-zh">{{ text.zh }}</span>
+        <span class="doc-zh" lang="zh-CN">{{ text.zh }}</span>
       </span>
       {%- endif %}
       {%- endfor %}
       {%- if doc.get("relates") %}
       <span class="param-tip-row param-tip-relates">
-        <span class="param-tip-label">Related / <span class="doc-zh">相关</span></span>
+        <span class="param-tip-label">Related / <span class="doc-zh" lang="zh-CN">相关</span></span>
         {%- for rel in doc.get("relates") %}
         {%- set rel_flag = namespace(text="") %}
         {%- for p in spec.params %}{% if p.name == rel.param %}{% set rel_flag.text = p.flag %}{% endif %}{% endfor %}
         <span class="param-tip-en">→ {{ rel_flag.text }}{% if rel_flag.text %} / {% endif %}{{ rel.param }}：{{ rel.note.en }}</span>
-        <span class="doc-zh">→ {{ rel_flag.text }}{% if rel_flag.text %} / {% endif %}{{ rel.param }}：{{ rel.note.zh }}</span>
+        <span class="doc-zh" lang="zh-CN">→ {{ rel_flag.text }}{% if rel_flag.text %} / {% endif %}{{ rel.param }}：{{ rel.note.zh }}</span>
         {%- endfor %}
       </span>
       {%- endif %}
       {%- set pitfall = doc.get("pitfall") %}
       {%- if pitfall %}
       <span class="param-tip-row param-tip-pitfall">
-        <span class="param-tip-label">Warning / <span class="doc-zh">注意</span></span>
+        <span class="param-tip-label">Warning / <span class="doc-zh" lang="zh-CN">注意</span></span>
         <span class="param-tip-en">{{ pitfall.en }}</span>
-        <span class="doc-zh">{{ pitfall.zh }}</span>
+        <span class="doc-zh" lang="zh-CN">{{ pitfall.zh }}</span>
       </span>
       {%- endif %}
       {%- else %}
@@ -50,8 +50,8 @@
       {%- elif param.default is not none and param.default != "" %}<span class="param-tip-default">Default: {{ param.default }}</span>{% endif %}
     </span>
   </div>
-  {% if param.kind == "choice" and param.choices and param.choices|length <= 4 -%}
-  <div class="choice-group" role="radiogroup" aria-label="{{ param.name }}">
+  {% if param.kind == "choice" and param.choices and param.choices|length <= 4 and not param.choices_map -%}
+  <div class="choice-group" role="radiogroup" aria-labelledby="label_{{ param.name }}">
     {% if not param.required and (value == "" or value is none) %}
     <label class="choice" for="f_{{ param.name }}_default">
       <input type="radio" id="f_{{ param.name }}_default" name="{{ param.name }}" value="" data-kind="choice" checked>
@@ -66,23 +66,23 @@
     {% endfor %}
   </div>
   {% elif param.kind == "choice" -%}
-  <select id="f_{{ param.name }}" name="{{ param.name }}" data-kind="choice"{% if param.required %} required{% endif %}>
+  <select id="f_{{ param.name }}" name="{{ param.name }}" data-kind="choice" aria-labelledby="label_{{ param.name }}"{% if param.required %} required{% endif %}{% if param.choices_map %} data-choice-source="{{ param.choices_source }}" data-choice-map='{{ param.choices_map|tojson }}' data-choice-defaults='{{ param.choice_defaults|tojson }}'{% endif %}>
     <option value="">Default</option>
     {% for choice in param.choices %}
     <option value="{{ choice }}"{% if value == choice %} selected{% endif %}>{{ choice }}</option>
     {% endfor %}
   </select>
   {% elif param.kind == "int" or param.kind == "float" -%}
-  <input type="number" id="f_{{ param.name }}" name="{{ param.name }}" value="{{ value if value is not none else '' }}" step="{{ 'any' if param.kind == 'float' else '1' }}" data-kind="{{ param.kind }}"{% if ph %} placeholder="{{ ph }}"{% endif %}{% if param.required %} required{% endif %}>
+  <input type="number" id="f_{{ param.name }}" name="{{ param.name }}" value="{{ value if value is not none else '' }}" step="{{ 'any' if param.kind == 'float' else '1' }}" data-kind="{{ param.kind }}" aria-labelledby="label_{{ param.name }}"{% if ph %} placeholder="{{ ph }}"{% endif %}{% if param.required %} required{% endif %}>
   {% elif param.kind == "flag" -%}
-  <label class="switch"><input type="checkbox" id="f_{{ param.name }}" name="{{ param.name }}" value="1" data-kind="flag"{% if value %} checked{% endif %}><span>On</span></label>
+  <label class="switch"><input type="checkbox" id="f_{{ param.name }}" name="{{ param.name }}" value="1" data-kind="flag" aria-labelledby="label_{{ param.name }}"{% if value %} checked{% endif %}><span>On</span></label>
   {% elif param.kind == "multi_text" -%}
   {% set items = value if (value is sequence and not (value is string)) else [] %}
   {% set rows = items if items else [""] %}
   <div class="rows" id="rows_{{ param.name }}">
     {% for item in rows %}
     <div class="row">
-      <input type="text" id="f_{{ param.name }}_{{ loop.index0 }}" name="{{ param.name }}" value="{{ item }}" data-multi="1" data-kind="multi_text"{% if ph %} placeholder="{{ ph }}"{% endif %} autocomplete="off" spellcheck="false">
+      <input type="text" id="f_{{ param.name }}_{{ loop.index0 }}" name="{{ param.name }}" value="{{ item }}" data-multi="1" data-kind="multi_text" aria-labelledby="label_{{ param.name }}"{% if ph %} placeholder="{{ ph }}"{% endif %} autocomplete="off" spellcheck="false">
       <button type="button" class="btn btn-ghost btn-sm row-del" aria-label="Remove row">✕</button>
     </div>
     {% endfor %}
@@ -94,7 +94,7 @@
   </label>
   {% endif %}
   {% else -%}
-  <input type="text" id="f_{{ param.name }}" name="{{ param.name }}" value="{{ value if value is not none else '' }}" data-kind="text"{% if ph %} placeholder="{{ ph }}"{% endif %} autocomplete="off" spellcheck="false"{% if param.required %} required{% endif %}>
+  <input type="text" id="f_{{ param.name }}" name="{{ param.name }}" value="{{ value if value is not none else '' }}" data-kind="text" aria-labelledby="label_{{ param.name }}"{% if ph %} placeholder="{{ ph }}"{% endif %} autocomplete="off" spellcheck="false"{% if param.required %} required{% endif %}>
   {% endif %}
   {% if param.name == "colormap" %}
   {% set cmap_now = value if (value is string and value) else (param.default or "coolwarm") %}
@@ -105,14 +105,14 @@
   </div>
   {% endif %}
   <p class="help" title="{{ param.help }}">{{ param.help }}</p>
-  <p class="field-error" data-error-for="{{ param.name }}" hidden></p>
+  <p class="field-error" data-error-for="{{ param.name }}" role="alert" hidden></p>
 </div>
 {%- endmacro %}
 
 {% block main %}
 {% set colns = namespace(has_columns=false) %}
 {% for p in spec.params %}
-{% if p.name == "columns" %}{% set colns.has_columns = true %}{% endif %}
+{% if p.name == "columns" and spec.columns_scope != "free" %}{% set colns.has_columns = true %}{% endif %}
 {% endfor %}
 
 <aside class="column column-commands">
@@ -122,6 +122,7 @@
     <a class="cmd-item{% if item.active %} active{% endif %}"
        href="/?command={{ item.name }}"
        data-command="{{ item.name }}"
+       data-group="{{ item.group }}"
        data-summary="{{ item.summary }}"
        data-example="{{ item.example }}"{% if item.active %} aria-current="page"{% endif %}>
       <span class="cmd-name">{{ item.name }}</span>
@@ -131,69 +132,148 @@
 </aside>
 
 <section class="column column-workspace" id="workspace"
-         data-command="{{ spec.name }}">
+         data-command="{{ spec.name }}"
+         data-figure="{{ '1' if spec.figure else '0' }}"
+         data-needs-files="{{ '1' if spec.input_kind != 'none' else '0' }}"
+         data-input-required="{{ '1' if input_required else '0' }}">
+  <a class="skip-link" href="#params">Skip to parameters</a>
   {% if error %}<div class="banner">{{ error }}</div>{% endif %}
+  {% if page_notice %}<div class="banner banner-notice" id="pageNotice">{{ page_notice }}</div>{% endif %}
 
-  <div class="dropzone is-empty" id="dropzone" data-kind="{{ input_kind }}">
+  {% if spec.input_kind != "none" %}
+  <div class="dropzone is-empty" id="dropzone" data-kind="{{ input_kinds|join(',') }}" data-multi-file="{{ '1' if (multi_input or spec.input_count > 1) else '0' }}">
     <div class="dropzone-head">
       <span class="dropzone-title">Files</span>
-      <span class="dropzone-hint">Drop .{{ input_kind }} files here, or click the card to choose</span>
+      <span class="dropzone-hint">Drop {{ input_hint }} files here, or click the card to choose</span>
     </div>
-    <div class="path-rows" id="pathRows">
+    {% if spec.name == "xvg_ave_bar" %}
+    <p class="dropzone-note">One row = one group. Separate files of a group with commas.</p>
+    {% elif not input_required %}
+    <p class="dropzone-note">This file input is optional: leave the file area empty to start from a new index file.</p>
+    {% elif spec.input_count %}
+    <p class="dropzone-note">This command takes exactly {{ spec.input_count }} files.</p>
+    {% elif spec.input_kinds|length > 1 %}
+    <p class="dropzone-note">One file per type: {{ input_hint }}. The first type is required.</p>
+    {% elif not multi_input %}
+    <p class="dropzone-note">This command takes one file.</p>
+    {% endif %}
+    <div class="path-rows" id="pathRows" role="group" aria-label="Input file paths">
       <div class="path-row">
-        <input type="text" class="path-input" name="file" placeholder="Absolute path, or click to choose" autocomplete="off" spellcheck="false">
+        <input type="text" class="path-input" name="file" placeholder="Absolute path, or click to choose" aria-label="Input file path" autocomplete="off" spellcheck="false">
         <button type="button" class="btn btn-ghost btn-sm path-del" aria-label="Remove row">✕</button>
       </div>
     </div>
+    {% if multi_input or spec.input_count > 1 %}
     <button class="add-file" id="addFile" type="button">
       <span class="add-file-plus" aria-hidden="true">+</span>
       <span>Add file</span>
     </button>
+    {% endif %}
     <button type="button" class="dropzone-empty" id="dropzoneEmpty">
-      <span class="dropzone-empty-title">Drop .{{ input_kind }} files here</span>
+      <span class="dropzone-empty-title">Drop {{ input_hint }} files here</span>
       <span class="dropzone-empty-hint">or click the card to choose files</span>
     </button>
-    <p class="field-error" id="pathError" hidden></p>
+    <p class="field-error" id="pathError" role="alert" hidden></p>
   </div>
+  {% endif %}
 
+  <h2 class="result-title" id="resultTitle" tabindex="-1">Result</h2>
+  <div class="result-toolbar">
+    {% if spec.figure %}
+    <label class="format-field" for="formatSelect">
+      <span class="format-label">Format</span>
+      <select id="formatSelect" name="format">
+        <option value="png" selected>PNG</option>
+        <option value="svg">SVG</option>
+        <option value="pdf">PDF</option>
+      </select>
+    </label>
+    {% endif %}
+    <span class="result-toolbar-spacer"></span>
+    <a class="btn btn-sm" id="chartDownload" href="#" download hidden>Download</a>
+    <button class="btn btn-sm btn-ghost" type="button" id="clearStateBtn" title="Clear the saved paths and parameters of this command">Clear</button>
+  </div>
+  <p class="result-status" id="resultStatus" role="status" aria-live="polite" hidden></p>
+
+  {% if spec.figure %}
   <div class="chart-card" id="chartCard">
     <p class="chart-empty" id="chartEmpty">Choose files, then press Draw.</p>
     <img class="chart-img" id="chartImg" alt="{{ spec.name }} figure" hidden>
-    <div class="chart-overlay" id="chartOverlay" hidden>
-      <span class="spinner"></span><span>Drawing…</span>
+    <div class="chart-pdf" id="chartPdf" hidden>
+      <span class="chart-pdf-title">PDF ready — download it</span>
+      <a class="btn btn-sm" id="pdfDownload" href="#" download>Download PDF</a>
     </div>
+    <div class="chart-overlay" id="chartOverlay" hidden>
+      <span class="spinner"></span>
+      <div class="overlay-body">
+        <span class="overlay-title">Drawing… <span id="chartElapsed">0s</span></span>
+        <pre class="overlay-log" id="chartLogTail" hidden></pre>
+      </div>
+    </div>
+    <span class="chart-stale" id="settingsBadge" hidden>Settings changed — Draw again</span>
   </div>
   <div class="chart-gallery" id="chartGallery" hidden aria-label="All figures of this run"></div>
-  <div class="chart-error" id="chartError" hidden></div>
+  {% else %}
+  <div class="text-card" id="textCard">
+    <pre class="text-output" id="textOutput"></pre>
+    <p class="text-empty" id="textEmpty">{% if spec.input_kind == "none" %}Pick a template, then press Draw.{% else %}Choose files, then press Draw.{% endif %}</p>
+    <div class="chart-overlay text-overlay" id="textOverlay" hidden>
+      <span class="spinner"></span>
+      <div class="overlay-body">
+        <span class="overlay-title">Running… <span id="textElapsed">0s</span></span>
+        <pre class="overlay-log" id="textLogTail" hidden></pre>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+  <div class="chart-error" id="chartError" aria-live="polite" hidden></div>
+  <div class="chart-notice" id="chartNotice" role="status" aria-live="polite" hidden></div>
+
+  <section class="files-pane" id="filesPane" hidden aria-labelledby="filesTitle">
+    <h2 class="files-title" id="filesTitle">Files</h2>
+    <ul class="files-list" id="filesList"></ul>
+  </section>
 
   <details class="echo" id="echo" hidden>
     <summary><span class="mono" id="echoSummary"></span></summary>
     <pre class="run-log" id="echoPre"></pre>
   </details>
+
+  <section class="recent-pane" id="recentPane" hidden aria-labelledby="recentTitle">
+    <div class="recent-head">
+      <h2 class="recent-title" id="recentTitle">Recent</h2>
+      <span class="recent-hint">Runs of this session</span>
+    </div>
+    <div class="recent-strip" id="recentStrip"></div>
+  </section>
 </section>
 
-<aside class="column column-params" id="params" data-command="{{ spec.name }}">
+<aside class="column column-params" id="params" tabindex="-1" data-command="{{ spec.name }}">
   <div class="params-topbar">
     <span class="params-command mono">{{ spec.name }}</span>
-    <button class="btn btn-primary" type="submit" id="renderBtn" data-label="Draw">Draw</button>
+    <span class="draw-actions">
+      <button class="btn btn-sm" type="button" id="cancelBtn" hidden>Cancel</button>
+      <button class="btn btn-primary" type="submit" id="renderBtn" data-label="Draw" aria-keyshortcuts="Control+Enter Meta+Enter">Draw</button>
+    </span>
   </div>
-  <div class="params-tabs" role="tablist">
-    <button class="params-tab is-active" type="button" role="tab" aria-selected="true" data-tab="command">Command options</button>
-    <button class="params-tab" type="button" role="tab" aria-selected="false" data-tab="style">Plot style</button>
+  <p class="draw-summary" id="drawErrorSummary" role="alert" hidden></p>
+  <div class="params-tabs" role="tablist" aria-label="Parameter panel views">
+    <button class="params-tab is-active" type="button" role="tab" id="tabCommand" aria-controls="commandPanel" aria-selected="true" data-tab="command">Command options</button>
+    <button class="params-tab" type="button" role="tab" id="tabStyle" aria-controls="stylePanel" aria-selected="false" data-tab="style" tabindex="-1">Plot style</button>
   </div>
-  <div class="params-body" id="commandPanel" role="tabpanel">
+  <div class="params-body" id="commandPanel" role="tabpanel" aria-labelledby="tabCommand">
     <section class="columns-panel" id="columnsPanel" data-supported="{{ '1' if colns.has_columns else '0' }}" data-shared="{{ '1' if columns_shared else '0' }}"{% if not colns.has_columns %} hidden{% endif %}>
       <div class="columns-head">
-        <h3 class="columns-title">Columns</h3>
+        <h3 class="columns-title" id="columnsTitle">Columns</h3>
         <span class="tag mono" title="{{ columns_hint }}">-c</span>
       </div>
       <p class="columns-hint" id="columnsHint">Choose files to pick columns</p>
-      <div class="columns-body" id="columnsBody"></div>
-      <p class="field-error" id="columnsError" data-error-for="columns" hidden></p>
+      <div class="columns-body" id="columnsBody" role="group" aria-labelledby="columnsTitle"></div>
+      <p class="field-error" id="columnsError" data-error-for="columns" role="alert" hidden></p>
     </section>
 
     {% for param in visible_params %}
-    {% if param.name != "columns" %}
+    {% if param.name != "columns" or spec.columns_scope == "free" %}
     {{ widget(param, values.get(param.name), placeholders.get(param.name, ""), param_docs.get(param.name)) }}
     {% endif %}
     {% endfor %}
@@ -202,7 +282,7 @@
     <details class="advanced">
       <summary>Advanced</summary>
       {% for param in advanced_params %}
-      {% if param.name != "columns" %}
+      {% if param.name != "columns" or spec.columns_scope == "free" %}
       {{ widget(param, values.get(param.name), placeholders.get(param.name, ""), param_docs.get(param.name)) }}
       {% endif %}
       {% endfor %}
@@ -213,10 +293,15 @@
     <p class="muted">No options for this command.</p>
     {% endif %}
   </div>
-  <div class="params-body" id="stylePanel" role="tabpanel" hidden>
+  <div class="params-body" id="stylePanel" role="tabpanel" aria-labelledby="tabStyle" hidden>
+    <p class="style-shared-note">This style sheet is shared by every tab of this browser session.</p>
     {% include "_style.html" %}
   </div>
 </aside>
+
+<div class="draw-bar" id="drawBar">
+  <button class="btn btn-primary" type="button" id="renderBtnBottom" data-label="Draw">Draw</button>
+</div>
 
 <div class="cmd-tip" id="cmdTip" role="tooltip" hidden>
   <p class="cmd-tip-summary" id="cmdTipSummary"></p>

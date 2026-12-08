@@ -4,7 +4,7 @@ Test cases for web/app.py, the transport layer of the DIT web interface.
 The interface is a three column workbench, so the tests here pin down the
 contract of that shape:
 
-* the left column lists the nine plotting commands flat; each entry carries its
+* the left column lists the exposed commands flat; each entry carries its
   summary and example for the hover tip instead of a caption under the name;
 * the middle column is one dropzone of absolute paths the user browsed, dropped
   or typed; it starts empty (the big hint, no path row) and keeps no server side
@@ -38,6 +38,7 @@ import os
 import re
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -73,7 +74,8 @@ mplstyle = importlib.import_module(f"{PACKAGE}.mplstyle")
 
 FIXTURES = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "fixtures"))
 
-#: The nine commands of the left column, in ``core`` order (flat, no grouping).
+#: The commands of the left column, in ``core`` order: the plotting commands
+#: first, then the plain pilots of their group.
 COMMAND_ORDER = (
     "xvg_show",
     "xvg_compare",
@@ -83,7 +85,22 @@ COMMAND_ORDER = (
     "xvg_box_compare",
     "xvg_ave_bar",
     "xvg_rama",
+    "xvg_ave",
+    "xvg_combine",
+    "xvg_energy_compute",
     "xpm_show",
+    "xpm2csv",
+    "xpm2dat",
+    "xpm_diff",
+    "xpm_merge",
+    "ndx_show",
+    "ndx_add",
+    "ndx_split",
+    "find_center",
+    "dssp",
+    "dccm_ascii",
+    "mdp_gen",
+    "show_style",
 )
 
 SECURITY_HEADER_EXPECTATIONS = {
@@ -260,7 +277,7 @@ shutil.copy2(_fixture("xvg", "gyrate.xvg"), os.path.join(_WORKSPACE, "xvg", "gyr
 shutil.copy2(_fixture("xvg", "rmsd.xvg"), os.path.join(_WORKSPACE, "xvg", "rmsd.xvg"))
 shutil.copy2(_fixture("xvg", "rama.xvg"), os.path.join(_WORKSPACE, "xvg", "rama.xvg"))
 shutil.copy2(_fixture("xpm", "gibbs.xpm"), os.path.join(_WORKSPACE, "xpm", "gibbs.xpm"))
-# Kinds no web command consumes any more: they stay in the tree, unlisted.
+# The .ndx fixture is consumed by ndx_show; the .mdp fixture still stays unlisted.
 shutil.copy2(_fixture("ndx", "hbond.ndx"), os.path.join(_WORKSPACE, "hbond.ndx"))
 shutil.copy2(_fixture("mdp", "test.mdp"), os.path.join(_WORKSPACE, "test.mdp"))
 
@@ -461,8 +478,8 @@ def test_index_renders_the_three_column_workbench(mounted):
     assert "/static/app.js" in page.text
 
 
-def test_index_lists_the_nine_commands_flat(mounted):
-    """The left column is the nine commands, in ``core`` order, no grouping."""
+def test_index_lists_the_commands_flat(mounted):
+    """The left column is the catalogue, in ``core`` order, no grouping."""
     html = mounted.page().text
 
     assert _commands(html) == list(COMMAND_ORDER)
@@ -507,7 +524,7 @@ def test_the_chrome_stays_english_and_chinese_lives_in_the_docs(mounted):
     whose class is ``doc-zh`` -- the Chinese half of a parameter card or of a
     command guide. Anything else would mean Chinese leaked into the interface.
     """
-    assert len(core.COMMANDS) == 9
+    assert len(core.COMMANDS) == 24
     for name in core.COMMANDS:
         html = mounted.page(f"?command={name}").text
         cleaned = re.sub(
@@ -553,13 +570,64 @@ def test_the_dropzone_starts_empty_with_one_big_hint(mounted):
 
 
 def test_the_card_is_the_only_way_to_open_the_picker(mounted):
-    """The card itself is the button: no separate browse button is left."""
-    html = mounted.page().text
+    """The card itself is the button: no separate browse button is left.
+
+    ``Add file`` only belongs to a multi-file command now; a single-file command
+    hides it because the second row could never be rendered.
+    """
+    html = mounted.page("?command=xvg_compare").text
 
     assert "path-browse" not in html
     assert 'id="browseAll"' not in html
     assert 'id="addFile"' in html
     assert "Add file" in html
+
+
+def test_a_single_file_command_hides_the_add_file_tile(mounted):
+    """``xvg_show`` takes one file, so the page offers no second row."""
+    html = mounted.page("?command=xvg_show").text
+
+    assert 'data-multi-file="0"' in html
+    assert 'id="addFile"' not in html
+    assert "Add file" not in html
+    assert "This command takes one file." in html
+
+
+def test_a_multi_file_command_keeps_the_add_file_tile(mounted):
+    html = mounted.page("?command=xvg_show_scatter").text
+
+    assert 'data-multi-file="1"' in html
+    assert 'id="addFile"' in html
+    assert "This command takes one file." not in html
+
+
+def test_xvg_ave_bar_explains_that_a_row_is_a_group(mounted):
+    """The file area states the grouping rule the command line uses."""
+    html = mounted.page("?command=xvg_ave_bar").text
+
+    assert "One row = one group" in html
+    assert "Separate files of a group with commas." in html
+    assert 'data-multi-file="1"' in html
+
+
+def test_the_script_builds_one_scatter_group_per_file():
+    """The browser half of the scatter contract: no shared ``colX`` id."""
+    script = (app_module.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+
+    render = _function_body(script, "renderXyColumns")
+    assert "data-file-index" in render
+    assert "columns-group-title" in render
+    payload = _function_body(script, "columnsPayload")
+    assert "qsa('.columns-group'" in payload
+    assert "node('colX')" not in payload
+    assert "node('colY')" not in payload
+
+
+def test_the_script_clamps_a_single_file_command_to_one_row():
+    script = (app_module.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+
+    assert "allowsMultipleFiles" in script
+    assert "SINGLE_FILE_TEXT" in _function_body(script, "fillPaths")
 
 
 def test_the_draw_button_rides_a_sticky_topbar(mounted):
@@ -1039,6 +1107,37 @@ def test_inspect_reports_the_xy_column_pair(mounted):
     assert columns[0]["label"] == "Time (ps)"
 
 
+def test_inspect_reads_the_first_file_of_the_first_ave_bar_group(mounted):
+    """The groups share one ``-c`` list, so one file describes the columns."""
+    first = os.path.realpath(_fixture("xvg", "bar_0_0.xvg"))
+    second = os.path.realpath(_fixture("xvg", "bar_0_1.xvg"))
+
+    response = _inspect(mounted, "xvg_ave_bar", [first + "," + second])
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["columns_mode"] == "series"
+    assert [entry["path"] for entry in payload["files"]] == [first]
+    assert payload["defaults"]["columns"] == [["1"]]
+
+
+def test_inspect_reports_a_bad_part_of_a_later_ave_bar_group(mounted):
+    """A broken row stays visible even when an earlier group was readable."""
+    good = os.path.realpath(_fixture("xvg", "bar_0_0.xvg"))
+    missing = _fixture("xvg", "absent.xvg")
+
+    response = _inspect(
+        mounted, "xvg_ave_bar", [good, good + "," + missing]
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert [entry["path"] for entry in payload["files"]] == [good]
+    assert len(payload["errors"]) == 1
+    assert "file not found" in payload["errors"][0]["message"]
+    assert payload["errors"][0]["path"] == good + "," + missing
+
+
 def test_inspect_drops_columns_for_a_command_without_them(mounted):
     """A command with no ``-c`` gets no column member at all."""
     response = _inspect(mounted, "xvg_show", [_fixture("xvg", "gyrate.xvg")])
@@ -1047,6 +1146,51 @@ def test_inspect_drops_columns_for_a_command_without_them(mounted):
     payload = response.json()
     assert payload["columns_mode"] == "none"
     assert "columns" not in payload["defaults"]
+
+
+def test_inspect_reports_xvg_combine_columns_including_the_time_column(mounted):
+    """``xvg_combine`` gets the series panel and may copy column 0 as its x axis."""
+    files = [_fixture("xvg", "gyrate.xvg"), _fixture("xvg", "rmsd.xvg")]
+
+    response = _inspect(mounted, "xvg_combine", files)
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["kind"] == "xvg"
+    assert payload["columns_mode"] == "series"
+    assert payload["errors"] == []
+    assert [entry["name"] for entry in payload["files"]] == [
+        "gyrate.xvg",
+        "rmsd.xvg",
+    ]
+    first = payload["files"][0]["columns"]
+    assert first[0] == {"index": 0, "label": "Time (ps)", "selected": True}
+    assert payload["files"][1]["columns"][0] == {
+        "index": 0,
+        "label": "Time (ps)",
+        "selected": False,
+    }
+    assert payload["files"][1]["columns"][1]["selected"] is True
+    # One ``-c`` token per file; file 0 carries the time column.
+    assert payload["defaults"]["columns"] == [["0,1"], ["1"]]
+    # DIT wants one legend per copied data column, i.e. without that time column.
+    assert payload["defaults"]["legends"] == ["Rg", "RMSD (nm)"]
+
+
+def test_inspect_uses_one_scatter_legend_per_file(mounted):
+    """A scatter legend counts files, not columns: DIT refuses any other count."""
+    single = _inspect(
+        mounted, "xvg_show_scatter", [_fixture("xvg", "gyrate.xvg")]
+    )
+    assert single.status_code == 200, single.text
+    assert single.json()["defaults"]["legends"] == ["gyrate"]
+
+    files = [_fixture("xvg", "gyrate.xvg"), _fixture("xvg", "rmsd.xvg")]
+    double = _inspect(mounted, "xvg_show_scatter", files)
+    assert double.status_code == 200, double.text
+    legends = double.json()["defaults"]["legends"]
+    assert len(legends) == 2
+    assert legends == ["gyrate", "rmsd"]
 
 
 def test_inspect_keeps_the_readable_files_when_one_path_is_bad(mounted):
@@ -1070,6 +1214,22 @@ def test_inspect_rejects_an_unknown_command(mounted):
 
     assert response.status_code == 400
     assert "unknown command" in response.json()["error"]
+
+
+def test_inspect_offloads_the_file_reads_to_the_threadpool(mounted, monkeypatch):
+    """The synchronous header reader must not run on the event loop thread."""
+    calls = []
+    original = app_module.run_in_threadpool
+
+    async def spy(function, *args, **kwargs):
+        calls.append(function.__name__)
+        return await original(function, *args, **kwargs)
+
+    monkeypatch.setattr(app_module, "run_in_threadpool", spy)
+    response = _inspect(mounted, "xvg_show", [_fixture("xvg", "gyrate.xvg")])
+
+    assert response.status_code == 200, response.text
+    assert calls == ["_inspect_payload"]
 
 
 # --------------------------------------------------------------------------- #
@@ -1192,6 +1352,75 @@ def test_render_starts_one_job_inside_the_run_root(mounted, runs_dir):
     assert mounted.spawn.calls[0][0][2] == "xvg_show"
 
 
+def test_render_defaults_to_a_png_figure(mounted):
+    """An absent ``format`` keeps the historical PNG output."""
+    response = mounted.render(_xvg_render())
+
+    assert response.status_code == 200, response.text
+    argv = response.json()["argv"]
+    assert os.path.basename(argv[argv.index("-o") + 1]) == "xvg_show.png"
+
+
+@pytest.mark.parametrize("format_name", ("png", "svg", "pdf"))
+def test_render_suffixes_the_figure_with_the_requested_format(
+    mounted, format_name
+):
+    """``format`` decides the ``-o`` suffix of the figure command."""
+    response = mounted.render(_xvg_render(format=format_name))
+
+    assert response.status_code == 200, response.text
+    argv = response.json()["argv"]
+    assert os.path.basename(argv[argv.index("-o") + 1]) == (
+        f"xvg_show.{format_name}"
+    )
+
+
+def test_render_rejects_an_unknown_format(mounted):
+    """Only the three advertised formats are accepted; the error names it."""
+    response = mounted.render(_xvg_render(format="jpeg"))
+
+    assert response.status_code == 400
+    errors = response.json()["errors"]
+    assert [error["field"] for error in errors] == ["format"]
+    assert "png" in errors[0]["message"]
+    assert mounted.spawn.calls == []
+
+
+def test_a_pdf_figure_is_a_document_and_never_reaches_the_chart(mounted):
+    """A PDF cannot be shown in an ``<img>``: it is downloaded, not charted."""
+    response = mounted.render(_xvg_render(format="pdf"))
+    assert response.status_code == 200, response.text
+    job = mounted.settle(response.json()["job_id"])
+    (job.run_dir / "xvg_show.pdf").write_bytes(b"%PDF-1.4\n")
+
+    payload = mounted.client.get(f"/api/job/{job.id}").json()
+    kinds = {item["name"]: item["kind"] for item in payload["artifacts"]}
+    assert kinds["xvg_show.pdf"] == "document"
+
+    assert mounted.client.get(f"/chart/{job.id}").status_code == 404
+    download = mounted.client.get(f"/download/{job.id}/xvg_show.pdf")
+    assert download.status_code == 200
+    assert download.headers["content-type"] == "application/pdf"
+
+
+def test_an_svg_figure_stays_an_image(mounted):
+    """SVG is renderable in an ``<img>``, so ``/chart`` keeps serving it."""
+    response = mounted.render(_xvg_render(format="svg"))
+    assert response.status_code == 200, response.text
+    job = mounted.settle(response.json()["job_id"])
+    (job.run_dir / "xvg_show.svg").write_bytes(
+        b"<svg xmlns='http://www.w3.org/2000/svg'/>"
+    )
+
+    payload = mounted.client.get(f"/api/job/{job.id}").json()
+    kinds = {item["name"]: item["kind"] for item in payload["artifacts"]}
+    assert kinds["xvg_show.svg"] == "image"
+
+    chart = mounted.client.get(f"/chart/{job.id}")
+    assert chart.status_code == 200
+    assert chart.headers["content-type"] == "image/svg+xml"
+
+
 def test_render_turns_the_rows_into_column_tokens(mounted):
     """``["1,2", "1"]`` reaches DIT as ``-c 1,2 1``."""
     response = mounted.render(
@@ -1237,6 +1466,95 @@ def test_render_refuses_a_missing_column_row(mounted):
     assert response.json()["errors"][0]["field"] == "columns"
 
 
+def test_render_scatter_sends_one_column_row_per_file(mounted):
+    """A two-file scatter submits (and reaches DIT as) two ``-c`` rows."""
+    files = ("xvg/gyrate.xvg", "xvg/rmsd.xvg")
+    response = mounted.render(
+        _xvg_render(
+            files=files,
+            command="xvg_show_scatter",
+            values={"columns": ["1,2", "1,2"]},
+        )
+    )
+
+    assert response.status_code == 200, response.text
+    argv = response.json()["argv"]
+    start = argv.index("-c")
+    assert argv[start + 1:start + 3] == ["1,2", "1,2"]
+    assert argv[start + 3].startswith("-")
+    fstart = argv.index("-f")
+    assert argv[fstart + 1:fstart + 3] == [
+        os.path.realpath(os.path.join(_WORKSPACE, name)) for name in files
+    ]
+    # The job got exactly the argv the response echoes.
+    assert mounted.spawn.calls[0][0][2:] == argv
+
+
+def test_render_ave_bar_treats_every_row_as_one_group(mounted):
+    """``["a,b", "c"]`` reaches DIT as ``-f a,b c``: three files, two groups."""
+    a = os.path.realpath(_fixture("xvg", "bar_0_0.xvg"))
+    b = os.path.realpath(_fixture("xvg", "bar_0_1.xvg"))
+    c = os.path.realpath(_fixture("xvg", "bar_1_0.xvg"))
+    group = a + "," + b
+
+    response = mounted.render(
+        _xvg_render(
+            files=(group, c),
+            command="xvg_ave_bar",
+            values={"columns": ["1"]},
+        )
+    )
+
+    assert response.status_code == 200, response.text
+    argv = response.json()["argv"]
+    start = argv.index("-f")
+    assert argv[start + 1:start + 3] == [group, c]
+    columns = argv.index("-c")
+    assert argv[columns + 1] == "1"
+    assert argv[columns + 2].startswith("-")
+    assert mounted.spawn.calls[0][0][2:] == argv
+
+
+def test_render_ave_bar_reports_a_bad_part_with_its_row(mounted):
+    """The 400 names the group row, not just the missing absolute path."""
+    good = os.path.realpath(_fixture("xvg", "bar_0_0.xvg"))
+    missing = _fixture("xvg", "absent.xvg")
+    row = good + "," + missing
+
+    response = mounted.render(
+        _xvg_render(
+            files=(row,),
+            command="xvg_ave_bar",
+            values={"columns": ["1"]},
+        )
+    )
+
+    assert response.status_code == 400
+    errors = response.json()["errors"]
+    assert [error["field"] for error in errors] == ["input"]
+    assert row in errors[0]["message"]
+    assert "file not found" in errors[0]["message"]
+    assert mounted.spawn.calls == []
+
+
+def test_render_ave_bar_rejects_an_empty_group_part(mounted):
+    good = os.path.realpath(_fixture("xvg", "bar_0_0.xvg"))
+    row = good + ",," + good
+
+    response = mounted.render(
+        _xvg_render(
+            files=(row,),
+            command="xvg_ave_bar",
+            values={"columns": ["1"]},
+        )
+    )
+
+    assert response.status_code == 400
+    assert response.json()["errors"][0]["field"] == "input"
+    assert "empty file in group" in response.json()["errors"][0]["message"]
+    assert mounted.spawn.calls == []
+
+
 @pytest.mark.parametrize("columns", (["1,2"], ["1,2", "3"]))
 def test_render_sends_one_shared_column_list(mounted, columns):
     """``xvg_ave_bar`` reads only ``columns[0]``, so ``-c`` carries one value."""
@@ -1265,28 +1583,29 @@ def test_render_ignores_columns_for_a_command_without_the_flag(mounted):
     assert "-c" not in response.json()["argv"]
 
 
-def test_render_keeps_one_file_for_xvg_show(mounted):
-    """``xvg_show`` would save a timestamped second figure, so one file only."""
+def test_render_refuses_several_files_for_xvg_show(mounted):
+    """``xvg_show`` takes one file; silently dropping the rest would lie."""
     response = mounted.render(
         _xvg_render(files=("xvg/gyrate.xvg", "xvg/rmsd.xvg"))
     )
 
-    assert response.status_code == 200, response.text
-    argv = response.json()["argv"]
-    assert argv.count("-f") == 1
-    assert os.path.basename(argv[argv.index("-f") + 1]) == "gyrate.xvg"
+    assert response.status_code == 400
+    errors = response.json()["errors"]
+    assert [error["field"] for error in errors] == ["input"]
+    assert "one file" in errors[0]["message"]
+    assert "2 were given" in errors[0]["message"]
+    assert mounted.spawn.calls == []
 
 
-def test_render_keeps_one_file_for_a_single_file_command(mounted):
-    """Extra files on a single file command are dropped server side too."""
+def test_render_refuses_several_files_for_a_single_file_command(mounted):
+    """The one-file rule comes from ``multi_file``, not from the command name."""
     response = mounted.render(
         _xvg_render(files=("xvg/gyrate.xvg", "xvg/rmsd.xvg"), command="xvg_rama")
     )
 
-    assert response.status_code == 200
-    argv = response.json()["argv"]
-    assert argv.count("-f") == 1
-    assert os.path.basename(argv[argv.index("-f") + 1]) == "gyrate.xvg"
+    assert response.status_code == 400
+    assert response.json()["errors"][0]["field"] == "input"
+    assert mounted.spawn.calls == []
 
 
 def test_render_supersedes_the_running_job(mounted):
@@ -1354,7 +1673,7 @@ def test_api_list_shows_only_the_requested_kind(mounted, tmp_path):
 
 
 def test_api_list_rejects_an_unknown_kind(mounted, tmp_path):
-    """A kind outside the two suffixes is a 400 on the JSON channel."""
+    """A kind outside ``INPUT_SUFFIXES`` is a 400 on the JSON channel."""
     root = _browse_tree(tmp_path)
 
     response = mounted.client.get(
@@ -1445,13 +1764,28 @@ def test_upload_stores_a_copy_below_the_runs_root(mounted):
 
 
 def test_upload_rejects_an_unsupported_suffix(mounted):
-    """Only the two suffixes a plotting command reads are accepted."""
+    """Only the suffix families a web command reads are accepted."""
     response = mounted.client.post(
         "/api/upload", files={"file": ("a.txt", b"x", "text/plain")}
     )
 
     assert response.status_code == 400
     assert ".xvg" in response.json()["error"]
+
+
+def test_upload_is_refused_before_the_multipart_is_parsed(mounted, monkeypatch):
+    """An oversized Content-Length answers 413 before any part is buffered."""
+    monkeypatch.setattr(app_module, "MAX_UPLOAD_BYTES", 16)
+    response = mounted.client.post(
+        "/api/upload",
+        files={"file": ("a.xvg", b"@title\n0 1\n" * 10, "text/plain")},
+    )
+
+    assert response.status_code == 413
+    assert response.json()["error"]
+    assert not (
+        Path(mounted.runs_dir) / app_module.UPLOAD_DIR_NAME
+    ).exists()
 
 
 def test_uploaded_copies_disappear_with_the_runs_root(runs_dir):
@@ -1620,6 +1954,103 @@ def test_job_api_unknown_job_is_json(mounted):
 
     assert response.status_code == 404
     assert response.json()["error"]
+
+
+def test_jobs_api_is_empty_before_the_first_run(mounted):
+    """The history starts empty, and the list itself is never cached."""
+    response = mounted.client.get("/api/jobs")
+
+    assert response.status_code == 200
+    assert response.json() == {"jobs": []}
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_jobs_api_lists_two_runs_newest_first(mounted):
+    """Two kept jobs come back newest first with their state and timing."""
+    first = mounted.render_and_wait(_xvg_render())
+    second = mounted.render_and_wait(_xvg_render(values={"title": "second"}))
+
+    payload = mounted.client.get("/api/jobs").json()
+
+    assert [entry["job_id"] for entry in payload["jobs"]] == [second.id, first.id]
+    for entry in payload["jobs"]:
+        assert set(entry) == {
+            "job_id",
+            "command",
+            "status",
+            "started",
+            "elapsed",
+            "returncode",
+            "images",
+            "artifacts",
+        }
+        assert entry["command"] == "xvg_show"
+        assert entry["status"] == "done"
+        assert entry["returncode"] == 0
+        # ``started`` is Unix seconds; ``elapsed`` is the measured duration.
+        assert isinstance(entry["started"], float)
+        assert 0 < entry["started"] <= time.time()
+        assert isinstance(entry["elapsed"], float)
+
+
+def test_jobs_api_filters_images_out_of_the_scanned_artifacts(mounted):
+    """Images and artifacts are read from the run directory, never from a path."""
+    job = mounted.render_and_wait(_xvg_render())
+    _write_png(job)
+    (job.run_dir / "notes.txt").write_text("hello", encoding="utf-8")
+
+    entry = mounted.client.get("/api/jobs").json()["jobs"][0]
+
+    assert entry["job_id"] == job.id
+    assert entry["images"] == [
+        {"name": "xvg_show.png", "rel_path": "xvg_show.png"}
+    ]
+    kinds = {item["name"]: item["kind"] for item in entry["artifacts"]}
+    assert kinds["xvg_show.png"] == "image"
+    assert kinds["notes.txt"] == "text"
+    assert core.RUN_LOG_NAME not in kinds
+    for item in entry["artifacts"]:
+        assert set(item) == {"name", "rel_path", "size", "kind"}
+        assert item["size"] > 0
+
+
+def test_job_log_serves_the_full_run_log(mounted):
+    """``/log`` returns run.log as uncached plain text."""
+    job = mounted.render_and_wait(_xvg_render())
+    log_path = job.run_dir / core.RUN_LOG_NAME
+    for _ in range(500):
+        if "# exit:" in log_path.read_text(encoding="utf-8"):
+            break
+        time.sleep(0.01)
+
+    response = mounted.client.get(f"/api/job/{job.id}/log")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")
+    assert response.headers["cache-control"] == "no-store"
+    text = response.text
+    assert "# command: xvg_show" in text
+    assert "Info -> fake run" in text
+    assert "# exit: 0 status: done" in text
+    assert text == log_path.read_text(encoding="utf-8")
+
+
+def test_job_log_of_an_unknown_job_is_a_404(mounted):
+    """An unknown id never reaches the file system."""
+    response = mounted.client.get("/api/job/deadbeef/log")
+
+    assert response.status_code == 404
+    assert response.json()["error"]
+
+
+def test_job_log_is_a_404_when_the_file_is_missing(mounted):
+    """A job whose run directory lost its log has nothing to serve."""
+    job = mounted.render_and_wait(_xvg_render())
+    (job.run_dir / core.RUN_LOG_NAME).unlink()
+
+    response = mounted.client.get(f"/api/job/{job.id}/log")
+
+    assert response.status_code == 404
 
 
 def test_cancel_stops_the_running_job(runs_dir):
@@ -2080,6 +2511,16 @@ def test_web_help_is_parsed_by_the_app_module(capsys):
     assert "--runs" in printed
 
 
+def test_web_help_says_root_only_confines_the_browser(capsys):
+    """``--root`` is a browser boundary, not a restriction on typed paths."""
+    with pytest.raises(SystemExit):
+        app_module.serve(["-h"])
+
+    printed = capsys.readouterr().out
+    flat = " ".join(printed.split())
+    assert "hand typed or pasted absolute paths are not restricted" in flat
+
+
 def test_web_is_not_a_dit_command():
     """``web`` stays out of ``DIT.cmds``, which lists the 24 CLI commands."""
     with open(os.path.join(SRC_PATH, "DIT.py"), "r", encoding="utf-8") as handle:
@@ -2088,6 +2529,16 @@ def test_web_is_not_a_dit_command():
     assert 'if len(sys.argv) > 1 and sys.argv[1] == "web":' in text
     listed = text.split("self.cmds = [", 1)[1].split("]", 1)[0]
     assert '"web"' not in listed
+
+
+def test_web_dependencies_check_the_upload_parser():
+    """``dit web`` must also verify python-multipart (import name ``multipart``)."""
+    with open(os.path.join(SRC_PATH, "DIT.py"), "r", encoding="utf-8") as handle:
+        text = handle.read()
+
+    declared = text.split("WEB_DEPENDENCIES = ", 1)[1].split("\n", 1)[0]
+    assert '"multipart"' in declared
+    assert 'importlib.util.find_spec(name)' in text
 
 
 def test_port_probe_reports_a_busy_port():
@@ -2107,3 +2558,661 @@ def test_loopback_detection_matches_the_bind_names():
         assert app_module._is_loopback(host) is True
     for host in ("0.0.0.0", "192.168.1.5"):
         assert app_module._is_loopback(host) is False
+
+
+# --------------------------------------------------------------------------- #
+# Plain commands: page shape, render path and the new input kinds
+# --------------------------------------------------------------------------- #
+
+PLAIN_COMMANDS = (
+    "xpm2csv",
+    "xpm2dat",
+    "xvg_ave",
+    "xvg_combine",
+    "xvg_energy_compute",
+    "xpm_diff",
+    "xpm_merge",
+    "ndx_show",
+    "find_center",
+    "dssp",
+    "dccm_ascii",
+    "ndx_add",
+    "ndx_split",
+    "mdp_gen",
+    "show_style",
+)
+
+
+@pytest.mark.parametrize("command", PLAIN_COMMANDS)
+def test_every_plain_command_renders_a_workbench_page(mounted, command):
+    """Every plain command is a real page, never a 404 or a template error."""
+    response = mounted.client.get("/?command=" + command)
+
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize(
+    "command",
+    (
+        "xvg_ave",
+        "xvg_combine",
+        "xvg_energy_compute",
+        "xpm_diff",
+        "xpm_merge",
+        "ndx_show",
+        "xpm2csv",
+        "xpm2dat",
+        "show_style",
+        "find_center",
+        "dssp",
+        "dccm_ascii",
+        "ndx_add",
+        "ndx_split",
+    ),
+)
+def test_a_text_command_shows_text_output_and_no_chart(mounted, command):
+    """A plain command hides the chart card and shows the log pane instead."""
+    html = mounted.page("?command=" + command).text
+
+    assert 'id="textOutput"' in html
+    assert 'id="textEmpty"' in html
+    assert 'id="chartCard"' not in html
+    assert 'id="chartImg"' not in html
+    assert 'id="chartGallery"' not in html
+    assert 'id="formatSelect"' not in html
+
+
+def test_ndx_show_accepts_several_index_files(mounted):
+    """``ndx_show`` loops over ``-f``, so the page grows multiple rows."""
+    html = mounted.page("?command=ndx_show").text
+
+    assert 'data-kind="ndx"' in html
+    assert 'data-multi-file="1"' in html
+    assert 'id="addFile"' in html
+    assert "Drop .ndx files here" in html
+    assert 'id="columnsPanel"' in html
+
+
+def test_mdp_gen_has_no_file_area_and_lists_the_templates(mounted):
+    """``input_kind="none"``: no path rows, and ``-o`` is the template choice."""
+    html = mounted.page("?command=mdp_gen").text
+
+    assert 'id="dropzone"' not in html
+    assert 'id="pathRows"' not in html
+    assert 'data-needs-files="0"' in html
+    assert 'id="textOutput"' in html
+    assert 'name="output"' in html
+    assert 'value="nvt.mdp"' in html
+    assert "<select" in html
+
+
+def test_mdp_gen_reports_an_empty_template_catalogue(mounted, monkeypatch):
+    """A missing data/mdps tree becomes a page level notice, not a silent select."""
+    monkeypatch.setitem(core.COMMANDS, "mdp_gen", core.mdp_gen_spec(()))
+    html = mounted.page("?command=mdp_gen").text
+
+    assert 'id="pageNotice"' in html
+    assert app_module.NO_MDP_TEMPLATES in html
+    assert 'value="nvt.mdp"' not in html
+
+
+def test_xpm2csv_render_builds_the_server_owned_output(mounted, runs_dir):
+    """The fake runner records the argv; the output stays inside the run dir."""
+    response = mounted.render(
+        {
+            "command": "xpm2csv",
+            "files": [_fixture("xpm", "gibbs.xpm")],
+            "values": {"xlabel": "PC1", "xshrink": "0.001"},
+        }
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    argv = payload["argv"]
+    assert argv[0] == "xpm2csv"
+    assert "-ns" not in argv and "-eg" not in argv
+    assert argv[argv.index("-x") + 1] == "PC1"
+    assert argv[argv.index("-xs") + 1] == "0.001"
+    assert argv.count("-o") == 1
+    target = argv[argv.index("-o") + 1]
+    assert os.path.basename(target) == "xpm2csv.csv"
+    assert _inside(target, runs_dir)
+
+    job = mounted.settle(payload["job_id"])
+    assert _inside(target, job.run_dir)
+    assert list(Path(job.run_dir).glob("*.mplstyle")) == []
+    assert _inside(mounted.spawn.calls[0][1]["cwd"], runs_dir)
+
+    (job.run_dir / "xpm2csv.csv").write_text("x,y,z\n1,2,3\n", encoding="utf-8")
+    artifacts = mounted.client.get(f"/api/job/{job.id}").json()["artifacts"]
+    kinds = {item["name"]: item["kind"] for item in artifacts}
+    assert kinds["xpm2csv.csv"] == "text"
+    download = mounted.client.get(f"/download/{job.id}/xpm2csv.csv")
+    assert download.status_code == 200
+    assert download.text.startswith("x,y,z")
+
+
+def test_xvg_ave_render_keeps_the_result_on_stdout(mounted, runs_dir):
+    """No ``-o`` is invented: the table stays in the job log."""
+    files = [_fixture("xvg", "gyrate.xvg"), _fixture("xvg", "rmsd.xvg")]
+    response = mounted.render(
+        {"command": "xvg_ave", "files": files, "values": {"begin": "10"}}
+    )
+
+    assert response.status_code == 200, response.text
+    argv = response.json()["argv"]
+    assert argv[0] == "xvg_ave"
+    assert "-ns" not in argv and "-eg" not in argv
+    assert argv[argv.index("-f") + 1: argv.index("-f") + 3] == files
+    assert argv[argv.index("-b") + 1] == "10"
+    assert "-o" not in argv
+
+    job = mounted.settle(response.json()["job_id"])
+    assert list(Path(job.run_dir).glob("*.mplstyle")) == []
+    assert mounted.client.get(f"/api/job/{job.id}").json()["artifacts"] == []
+
+
+def test_ndx_show_render_accepts_the_ndx_suffix(mounted):
+    response = mounted.render(
+        {
+            "command": "ndx_show",
+            "files": [_fixture("ndx", "hbond.ndx")],
+            "values": {},
+        }
+    )
+
+    assert response.status_code == 200, response.text
+    argv = response.json()["argv"]
+    assert argv[0] == "ndx_show"
+    assert argv[1] == "-f"
+    assert argv[2] == os.path.realpath(_fixture("ndx", "hbond.ndx"))
+    assert "-ns" not in argv and "-eg" not in argv and "-o" not in argv
+
+
+def test_mdp_gen_render_needs_no_input_file(mounted):
+    """The empty file list is valid for an ``input_kind="none"`` command."""
+    response = mounted.render(
+        {"command": "mdp_gen", "files": [], "values": {"output": "nvt.mdp"}}
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["argv"] == ["mdp_gen", "-o", "nvt.mdp"]
+
+    job = mounted.settle(payload["job_id"])
+    assert list(Path(job.run_dir).glob("*.mplstyle")) == []
+    (job.run_dir / "nvt.mdp").write_text("integrator = md\n", encoding="utf-8")
+    artifacts = mounted.client.get(f"/api/job/{job.id}").json()["artifacts"]
+    assert {item["name"] for item in artifacts} == {"nvt.mdp"}
+
+
+def test_mdp_gen_rejects_a_template_it_did_not_offer(mounted):
+    response = mounted.render(
+        {"command": "mdp_gen", "files": [], "values": {"output": "nope.mdp"}}
+    )
+
+    assert response.status_code == 400
+    errors = response.json()["errors"]
+    assert [error["field"] for error in errors] == ["output"]
+    assert mounted.spawn.calls == []
+
+
+def test_a_plain_command_ignores_the_unused_format_member(mounted):
+    """``format`` only describes an image; it must not reject a text run."""
+    response = mounted.render(
+        {
+            "command": "xvg_ave",
+            "files": [_fixture("xvg", "gyrate.xvg")],
+            "format": "jpeg",
+            "values": {},
+        }
+    )
+
+    assert response.status_code == 200, response.text
+
+
+def test_inspect_accepts_an_ndx_file_without_reading_columns(mounted):
+    """``inspect.py`` does not parse an ndx; it reports the kind and no error."""
+    response = mounted.client.post(
+        "/api/inspect",
+        json={"command": "ndx_show", "files": [_fixture("ndx", "hbond.ndx")]},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["kind"] == "ndx"
+    assert payload["columns_mode"] == "none"
+    assert payload["errors"] == []
+    assert payload["files"][0]["columns"] == []
+    assert payload["files"][0]["name"] == "hbond.ndx"
+
+
+def test_api_list_offers_ndx_files(mounted, tmp_path):
+    """The browse dialog kind filter follows ``INPUT_SUFFIXES``."""
+    root = tmp_path / "browse-ndx"
+    root.mkdir()
+    (root / "index.ndx").write_text("[ system ]\n1 2 3\n", encoding="utf-8")
+    (root / "b.xvg").write_text("@title \"b\"\n0 1\n", encoding="utf-8")
+
+    payload = mounted.client.get(
+        "/api/list", params={"path": str(root), "kind": "ndx"}
+    ).json()
+
+    assert [item["name"] for item in payload["files"]] == ["index.ndx"]
+
+
+def test_upload_accepts_an_ndx_file(mounted):
+    response = mounted.client.post(
+        "/api/upload",
+        files={"file": ("index.ndx", b"[ system ]\n1 2\n", "text/plain")},
+    )
+
+    assert response.status_code == 200, response.text
+    uploaded = response.json()["paths"][0]
+    assert uploaded.endswith(".ndx")
+    assert Path(uploaded).read_text(encoding="utf-8").startswith("[ system ]")
+
+
+# --------------------------------------------------------------------------- #
+# Phase 3B: the remaining plain commands
+# --------------------------------------------------------------------------- #
+
+
+def test_xpm_diff_render_uses_two_real_fixtures_and_keeps_the_output_inside(
+    mounted, runs_dir
+):
+    """``xpm_diff`` needs exactly two files and writes xpm_diff.xpm in the run dir."""
+    files = [_fixture("xpm", "gibbs.xpm"), _fixture("xpm", "dccm.xpm")]
+    response = mounted.render(
+        {
+            "command": "xpm_diff",
+            "files": files,
+            "values": {"xlabel": "PC1", "xshrink": "0.001"},
+        }
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    argv = payload["argv"]
+    assert argv[0] == "xpm_diff"
+    start = argv.index("-f")
+    assert argv[start + 1:start + 3] == [os.path.realpath(f) for f in files]
+    assert argv[argv.index("-x") + 1] == "PC1"
+    assert argv[argv.index("-xs") + 1] == "0.001"
+    assert argv.count("-o") == 1
+    target = argv[argv.index("-o") + 1]
+    assert os.path.basename(target) == "xpm_diff.xpm"
+    assert _inside(target, runs_dir)
+
+    job = mounted.settle(payload["job_id"])
+    assert _inside(target, job.run_dir)
+    assert _inside(mounted.spawn.calls[0][1]["cwd"], runs_dir)
+
+    (job.run_dir / "xpm_diff.xpm").write_text("/* XPM */\n", encoding="utf-8")
+    artifacts = mounted.client.get(f"/api/job/{job.id}").json()["artifacts"]
+    kinds = {item["name"]: item["kind"] for item in artifacts}
+    assert kinds["xpm_diff.xpm"] == "text"
+
+
+def test_xvg_combine_render_sends_one_column_row_per_file(mounted, runs_dir):
+    """``xvg_combine`` reads ``-c`` per file and writes xvg_combine.xvg."""
+    files = [_fixture("xvg", "gyrate.xvg"), _fixture("xvg", "rmsd.xvg")]
+    response = mounted.render(
+        {
+            "command": "xvg_combine",
+            "files": files,
+            "values": {"columns": ["1", "1"], "legends": ["Rg", "RMSD"]},
+        }
+    )
+
+    assert response.status_code == 200, response.text
+    argv = response.json()["argv"]
+    assert argv[0] == "xvg_combine"
+    start = argv.index("-c")
+    assert argv[start + 1:start + 3] == ["1", "1"]
+    target = argv[argv.index("-o") + 1]
+    assert os.path.basename(target) == "xvg_combine.xvg"
+    assert _inside(target, runs_dir)
+
+
+@pytest.mark.parametrize(
+    ("command", "files", "count"),
+    (
+        (
+            "xpm_diff",
+            [_fixture("xpm", "gibbs.xpm")],
+            2,
+        ),
+        (
+            "xpm_diff",
+            [
+                _fixture("xpm", "gibbs.xpm"),
+                _fixture("xpm", "dccm.xpm"),
+                _fixture("xpm", "hbond.xpm"),
+            ],
+            2,
+        ),
+        (
+            "xvg_energy_compute",
+            [_fixture("xvg", "prolig_energy.xvg"), _fixture("xvg", "pro_energy.xvg")],
+            3,
+        ),
+    ),
+)
+def test_a_fixed_file_count_is_refused_before_spawning(
+    mounted, command, files, count
+):
+    response = mounted.render({"command": command, "files": files, "values": {}})
+
+    assert response.status_code == 400
+    errors = response.json()["errors"]
+    assert [error["field"] for error in errors] == ["input"]
+    assert f"exactly {count} files" in errors[0]["message"]
+    assert mounted.spawn.calls == []
+
+
+def test_xvg_ave_rejects_an_output_path(mounted):
+    """A user supplied -o must be a bare name, not a path into the run root."""
+    response = mounted.render(
+        _xvg_render(command="xvg_ave", values={"output": "../../evil.dat"})
+    )
+
+    assert response.status_code == 400
+    errors = response.json()["errors"]
+    assert [error["field"] for error in errors] == ["output"]
+    assert mounted.spawn.calls == []
+
+
+def test_xvg_ave_points_a_plain_output_name_into_the_run_dir(mounted, runs_dir):
+    response = mounted.render(_xvg_render(command="xvg_ave", values={"output": "ok.xvg"}))
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    argv = payload["argv"]
+    job = mounted.job(payload["job_id"])
+    assert target_of(argv) == os.path.join(
+        os.path.realpath(str(job.run_dir)), "ok.xvg"
+    )
+    assert _inside(target_of(argv), runs_dir)
+
+
+def test_show_style_output_options_follow_the_engine(mounted):
+    """The page paints the default engine list and embeds the engine -> list map."""
+    panel = _panel(mounted.page("?command=show_style").text)
+    field = _field(panel, "output")
+    select = re.search(r'<select[^>]*id="f_output"[^>]*>(.*?)</select>', field, re.S)
+    assert select, "show_style.output is not a select"
+    options = re.findall(r'<option value="([^"]*)"', select.group(1))
+    assert options == [""] + list(core.STYLE_TEMPLATES["matplotlib"])
+
+    assert 'data-choice-source="engine"' in field
+    assert 'data-choice-map=' in field
+    assert '"DIT.json"' in field
+    assert '"DIT.gpstyle"' in field
+    assert 'id="dropzone"' not in mounted.page("?command=show_style").text
+
+
+def test_show_style_render_validates_engine_and_output_as_a_pair(mounted):
+    accepted = mounted.render(
+        {
+            "command": "show_style",
+            "files": [],
+            "values": {"engine": "gnuplot", "output": "DIT.gpstyle"},
+        }
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["argv"] == [
+        "show_style",
+        "-o",
+        "DIT.gpstyle",
+        "-eg",
+        "gnuplot",
+    ]
+
+    refused = mounted.render(
+        {
+            "command": "show_style",
+            "files": [],
+            "values": {"engine": "plotly", "output": "DIT.mplstyle"},
+        }
+    )
+    assert refused.status_code == 400
+    errors = refused.json()["errors"]
+    assert [error["field"] for error in errors] == ["output"]
+    # The message is built from the plotly list, so the engine->choices map is
+    # what the server validated against.
+    assert "DIT.json" in errors[0]["message"]
+    assert "DIT.mplstyle" not in errors[0]["message"]
+
+
+def test_the_fixed_count_commands_show_the_add_file_tile(mounted):
+    for command, count in (("xpm_diff", 2), ("xpm_merge", 2), ("xvg_energy_compute", 3)):
+        html = mounted.page("?command=" + command).text
+        assert 'id="addFile"' in html, command
+        assert f"This command takes exactly {count} files." in html, command
+
+
+def target_of(argv):
+    """The ``-o`` value of an argv built by the server."""
+    return argv[argv.index("-o") + 1]
+
+
+# --------------------------------------------------------------------------- #
+# Phase 3C: the last five CLI commands
+# --------------------------------------------------------------------------- #
+
+
+def test_find_center_page_explains_the_group_and_the_index_file(mounted):
+    html = mounted.page("?command=find_center").text
+
+    assert 'data-kind="gro,ndx"' in html
+    assert 'data-input-required="1"' in html
+    assert "Drop .gro / .ndx files here" in html
+    assert app_module.FIND_CENTER_GROUP_NOTICE in html
+    assert 'id="f_group"' in html
+    assert 'name="group"' in html
+    assert 'id="addFile"' in html
+    assert "One file per type: .gro / .ndx." in html
+    assert "This command takes one file." not in html
+
+
+def test_find_center_needs_the_group_only_with_an_index_file(mounted):
+    gro = _fixture("gro", "test.gro")
+    ndx = _fixture("ndx", "index.ndx")
+
+    refused = mounted.render(
+        {"command": "find_center", "files": [gro, ndx], "values": {}}
+    )
+    assert refused.status_code == 400
+    assert [error["field"] for error in refused.json()["errors"]] == ["group"]
+    assert mounted.spawn.calls == []
+
+    accepted = mounted.render(
+        {
+            "command": "find_center",
+            "files": [gro, ndx],
+            "values": {"group": "Protein"},
+        }
+    )
+    assert accepted.status_code == 200, accepted.text
+    argv = accepted.json()["argv"]
+    assert argv[:2] == ["find_center", "-f"]
+    assert "Protein" not in argv
+    _, kwargs = mounted.spawn.calls[0]
+    assert kwargs["stdin"] is subprocess.PIPE
+    assert kwargs["cwd"] == str(mounted.job(accepted.json()["job_id"]).run_dir)
+
+
+def test_find_center_gro_only_uses_an_empty_stdin(mounted):
+    response = mounted.render(
+        {
+            "command": "find_center",
+            "files": [_fixture("gro", "test.gro")],
+            "values": {},
+        }
+    )
+
+    assert response.status_code == 200, response.text
+    _, kwargs = mounted.spawn.calls[0]
+    assert kwargs["stdin"] is subprocess.DEVNULL
+
+
+def test_ndx_add_page_marks_the_file_area_optional(mounted):
+    html = mounted.page("?command=ndx_add").text
+
+    assert 'data-kind="ndx"' in html
+    assert 'data-input-required="0"' in html
+    assert "input is optional" in html
+    assert 'name="columns"' in html
+    assert 'name="additional_list"' in html
+    assert 'data-supported="0"' in html
+    assert 'data-multi-file="0"' in html
+
+
+def test_ndx_add_render_starts_from_an_empty_index(mounted, runs_dir):
+    response = mounted.render(
+        {
+            "command": "ndx_add",
+            "files": [],
+            "values": {
+                "columns": ["1-10-2,20-23"],
+                "additional_list": ["lig"],
+            },
+        }
+    )
+
+    assert response.status_code == 200, response.text
+    argv = response.json()["argv"]
+    assert argv[0] == "ndx_add"
+    assert "-f" not in argv
+    assert argv[argv.index("-c") + 1] == "1-10-2,20-23"
+    assert argv[argv.index("-al") + 1] == "lig"
+    job = mounted.settle(response.json()["job_id"])
+    target = target_of(argv)
+    assert os.path.basename(target) == "index.ndx"
+    assert _inside(target, job.run_dir)
+
+
+def test_dssp_render_keeps_the_prefix_inside_the_run_dir(mounted, runs_dir):
+    response = mounted.render(
+        {
+            "command": "dssp",
+            "files": [_fixture("dssp", "2023dssp.dat")],
+            "values": {"columns": ["1-43"], "xlabel": "Time (ps)"},
+        }
+    )
+
+    assert response.status_code == 200, response.text
+    argv = response.json()["argv"]
+    assert argv[argv.index("-x") + 1] == "Time (ps)"
+    assert argv[argv.index("-c") + 1] == "1-43"
+    assert target_of(argv) == "dssp.xpm"
+    assert "-ns" not in argv and "-eg" not in argv
+
+    job = mounted.settle(response.json()["job_id"])
+    assert _inside(mounted.spawn.calls[0][1]["cwd"], runs_dir)
+    assert mounted.spawn.calls[0][1]["cwd"] == str(job.run_dir)
+    for name in ("dssp.xpm", "dssp_sc.xvg", "dssp_residue.xvg"):
+        (job.run_dir / name).write_text("x", encoding="utf-8")
+    artifacts = mounted.client.get(f"/api/job/{job.id}").json()["artifacts"]
+    assert [item["name"] for item in artifacts] == [
+        "dssp.xpm",
+        "dssp_residue.xvg",
+        "dssp_sc.xvg",
+    ]
+
+
+def test_dccm_ascii_render_names_its_own_output(mounted, runs_dir):
+    response = mounted.render(
+        {
+            "command": "dccm_ascii",
+            "files": [_fixture("dccm", "covapic.dat")],
+            "values": {"z_precision": "3"},
+        }
+    )
+
+    assert response.status_code == 200, response.text
+    argv = response.json()["argv"]
+    assert argv[argv.index("--z_precision") + 1] == "3"
+    target = target_of(argv)
+    assert os.path.basename(target) == "dccm.xpm"
+    assert _inside(target, mounted.job(response.json()["job_id"]).run_dir)
+
+
+def test_ndx_split_render_passes_the_group_and_the_count(mounted):
+    response = mounted.render(
+        {
+            "command": "ndx_split",
+            "files": [_fixture("ndx", "index.ndx")],
+            "values": {"additional_list": ["Protein", "3"]},
+        }
+    )
+
+    assert response.status_code == 200, response.text
+    argv = response.json()["argv"]
+    assert argv[argv.index("-al") + 1: argv.index("-al") + 3] == ["Protein", "3"]
+    assert os.path.basename(target_of(argv)) == "index.ndx"
+
+
+def test_ndx_split_render_refuses_a_missing_count(mounted):
+    response = mounted.render(
+        {
+            "command": "ndx_split",
+            "files": [_fixture("ndx", "index.ndx")],
+            "values": {"additional_list": ["Protein"]},
+        }
+    )
+
+    assert response.status_code == 400
+    assert [error["field"] for error in response.json()["errors"]] == [
+        "additional_list"
+    ]
+    assert mounted.spawn.calls == []
+
+
+def test_api_list_offers_the_union_of_a_multi_family_command(mounted, tmp_path):
+    root = tmp_path / "union"
+    root.mkdir()
+    (root / "a.gro").write_text("x\n", encoding="utf-8")
+    (root / "b.ndx").write_text("[ system ]\n1 2 3\n", encoding="utf-8")
+    (root / "c.xvg").write_text("@title\n0 1\n", encoding="utf-8")
+
+    payload = mounted.client.get(
+        "/api/list", params={"path": str(root), "kind": "gro,ndx"}
+    ).json()
+
+    assert [item["name"] for item in payload["files"]] == ["a.gro", "b.ndx"]
+
+
+def test_api_pick_offers_both_suffixes_of_a_multi_family_command(
+    mounted, monkeypatch
+):
+    seen = {}
+
+    def fake_pick(kind):
+        seen["kind"] = kind
+        return ""
+
+    monkeypatch.setattr(app_module, "pick_file", fake_pick)
+
+    response = mounted.client.post("/api/pick", json={"kind": "gro,ndx"})
+
+    assert response.status_code == 200
+    kind = seen["kind"]
+    assert kind == "gro+ndx"
+    patterns = [pattern for _label, pattern in app_module.picker.FILE_TYPES[kind]]
+    assert "*.gro" in patterns[0]
+    assert "*.ndx" in patterns[0]
+
+
+@pytest.mark.parametrize("name", ("a.gro", "b.ndx", "c.dat"))
+def test_upload_accepts_every_input_suffix_of_a_plain_command(mounted, name):
+    """The upload filter is the union of ``INPUT_SUFFIXES``, not xvg/xpm only."""
+    response = mounted.client.post(
+        "/api/upload",
+        files={"file": (name, b"data\n", "text/plain")},
+    )
+
+    assert response.status_code == 200, response.text
+    uploaded = response.json()["paths"][0]
+    assert os.path.basename(uploaded) == name

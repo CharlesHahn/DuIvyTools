@@ -1,0 +1,72 @@
+{
+  "command": "dccm_ascii",
+  "guide": {
+    "what": {
+      "en": "Convert the covariance ascii dump of gmx covar -ascii into a dynamic cross-correlation matrix xpm.",
+      "zh": "把 gmx covar -ascii 的协方差文本导出转成动力学互相关矩阵 xpm。"
+    },
+    "when": {
+      "en": "When gmx covar -ascii produced the covariance dump and you need the DCCM heatmap data as an xpm file.",
+      "zh": "已经用 gmx covar -ascii 导出了协方差，需要把 DCCM 热图存成 xpm 时用。"
+    },
+    "needs": {
+      "en": "One covariance ascii .dat file. The run writes dccm.xpm into the run folder.",
+      "zh": "需要一个协方差文本 .dat 文件。运行会在运行文件夹里写出 dccm.xpm。"
+    }
+  },
+  "params": {
+    "input": {
+      "plain": {
+        "en": "The covariance ascii dump written by gmx covar -ascii.",
+        "zh": "gmx covar -ascii 写出的协方差文本文件。"
+      },
+      "accepts": {
+        "en": "One .dat file of whitespace separated numbers. The command derives the residue count from the file length.",
+        "zh": "填一个 .dat 文件，里面是空格分隔的数字；命令按文件长度推算残基数。"
+      },
+      "blank": {
+        "en": "Required: the run stops when no dump is selected.",
+        "zh": "必填：没有选择协方差文件就会停止运行。"
+      },
+      "effect": {
+        "en": "The covariance values are normalized into correlations and written as a square matrix.",
+        "zh": "协方差数值会被归一化成相关系数，再写成方阵。"
+      },
+      "pitfall": {
+        "en": "Only the first file is read when several are given; the page accepts one file.",
+        "zh": "给多个文件时只读第一个；网页里也只允许一个文件。"
+      }
+    },
+    "z_precision": {
+      "plain": {
+        "en": "Decimal places kept in the DCCM values, default 3.",
+        "zh": "DCCM 数值保留的小数位数，默认 3 位。"
+      },
+      "accepts": {
+        "en": "An integer such as 2, 3 or 4; 3 is the suggested value.",
+        "zh": "填整数，例如 2、3 或 4；推荐 3。"
+      },
+      "blank": {
+        "en": "3.",
+        "zh": "默认 3。"
+      },
+      "effect": {
+        "en": "Rounds every correlation value written to the xpm.",
+        "zh": "把写进 xpm 的每个相关系数四舍五入到这么多位。"
+      },
+      "pitfall": {
+        "en": "Very few digits flatten weak correlations; many digits only make the file bigger.",
+        "zh": "位数太少会抹平弱相关，位数太多只会让文件更大。"
+      },
+      "relates": [
+        {
+          "param": "input",
+          "note": {
+            "en": "The residue count comes from the input length; z_precision only rounds the output values.",
+            "zh": "残基数由输入文件长度决定，z_precision 只影响输出数值的小数位。"
+          }
+        }
+      ]
+    }
+  }
+}

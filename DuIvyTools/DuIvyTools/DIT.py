@@ -18,7 +18,10 @@ from Commands.xpmCommands import *
 from Commands.xvgCommands import *
 from utils import Parameters, log
 
-WEB_DEPENDENCIES = ("fastapi", "uvicorn", "jinja2")
+#: ``multipart`` is the import name of the ``python-multipart`` distribution:
+#: Starlette parses the ``POST /api/upload`` body with it, and a missing package
+#: would turn every drag and drop into a 500.
+WEB_DEPENDENCIES = ("fastapi", "uvicorn", "jinja2", "multipart")
 WEB_INSTALL_HINT = "please install: pip install DuIvyTools[viz]"
 
 

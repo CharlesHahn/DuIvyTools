@@ -1,25 +1,31 @@
 """
 core module is part of DuIvyTools. This module provides the pure functions that
-back the local web interface: the declarative schema of the 9 plotting commands,
-the tiered parameters of their forms, argv assembly and validation, input path
-resolution, and read-only artifact scanning.
+back the local web interface: the declarative schema of the DIT commands it
+exposes, the tiered parameters of their forms, argv assembly and validation, input
+path resolution, and read-only artifact scanning.
 
 The left column lists DIT commands themselves, each with a one line Chinese label
 underneath: a command *is* the feature the user picks, so the interface never
 invents a second name for it. The file area is a list of absolute input paths,
 the right column the parameters of the selected command.
 
-Every parameter declares a *tier*: ``data`` options define what the figure is,
-``label`` options only annotate it, and ``advanced`` options are micro tuning the
-form keeps collapsed. Nothing here reads a file: ``inspect.py`` reads only the
-header of an input to pre-fill the form, and the command line stays the only
-thing that parses one.
+Every parameter declares a *tier*: ``data`` options define what the result is,
+``label`` options only annotate a figure, and ``advanced`` options are micro
+tuning the form keeps collapsed. Nothing here reads a file: ``inspect.py`` reads
+only the header of an input to pre-fill the form, and the command line stays the
+only thing that parses one.
 
-Only commands that end in a matplotlib figure are exposed here. The rest of the
-CLI — the commands that merely print numbers or write a converted file — is
-deliberately kept out of the web interface: a command that cannot show a figure
-only adds another form to the page. Those commands stay fully available on the
-command line (``dit <command> -h``).
+Two families of commands are exposed. Plotting commands end in a matplotlib
+figure. Plain commands (``figure=False``) produce text on stdout or a file
+instead, so the page shows their log and offers the produced files for download.
+A command carries the input families it reads in ``input_kinds`` (one or more of
+``xvg``, ``xpm``, ``dat``, ``ndx``, ``gro``, or ``none``); ``input_kind`` stays
+as the primary family for the pages that need a single name. ``input_required``
+says whether the file area may be left empty, and a command that must write a
+file carries a server owned ``output_name`` and ``requires_output`` flag.
+``INPUT_SUFFIXES`` is the single table every input suffix in the web layer is
+derived from. ``stdin_text`` is the one place a command reads its standard input
+(``find_center`` selects an index group there); every other run gets EOF.
 
 Nothing in this module starts a process, installs a dependency, or writes into a
 user workspace. Every path that the web layer may write is rebuilt inside the
@@ -48,17 +54,31 @@ if base not in sys.path:
 
 FIGURE_ENGINE = "matplotlib"
 
-#: Order of the file kinds in the sidebar: only the two kinds a plotting command
-#: reads. ``.ndx``/``.gro`` are gone because nothing in the web layer consumes one.
+#: The one input suffix table of the web layer. Every command declares its
+#: ``accepts`` from it, and the upload list, the browser filter and the native
+#: picker file types are derived from the same mapping. ``"none"`` means the
+#: command takes no input file, which is why its tuple is empty.
+INPUT_SUFFIXES: dict[str, tuple[str, ...]] = {
+    "xvg": (".xvg",),
+    "xpm": (".xpm",),
+    "dat": (".dat",),
+    "ndx": (".ndx",),
+    "gro": (".gro",),
+    "none": (),
+}
+
+#: Order of the file kinds in the legacy workspace sidebar: the two kinds the
+#: plotting commands read. ``scan_workspace`` and ``picker_files`` keep this
+#: scope; the path-driven file area, the browse dialog and the native picker use
+#: the per-command ``input_kinds`` / ``INPUT_SUFFIXES`` instead.
 SUPPORTED_INPUT_KINDS: tuple[str, ...] = ("xvg", "xpm")
 
-#: Suffix -> kind for every file DIT can read. ``.ndx``/``.gro`` stay known but
-#: ``scan_workspace`` only indexes ``SUPPORTED_INPUT_KINDS``.
+#: Suffix -> kind for every file DIT can read. ``scan_workspace`` still indexes
+#: only ``SUPPORTED_INPUT_KINDS``, so the extra entries stay unused here.
 _WORKSPACE_KIND_BY_SUFFIX: dict[str, str] = {
-    ".xvg": "xvg",
-    ".xpm": "xpm",
-    ".ndx": "ndx",
-    ".gro": "gro",
+    suffix: kind
+    for kind, suffixes in INPUT_SUFFIXES.items()
+    for suffix in suffixes
 }
 
 #: ``FileEntry.kind`` of a file collected in ``WorkspaceIndex.others``. Nothing
@@ -69,11 +89,27 @@ OTHER_KIND = "other"
 #: workspace (a directory with 10^6 siblings) without freezing the request thread.
 MAX_FILES_PER_DIR = 5000
 
+#: Separator that joins the files of one input group. ``xvg_ave_bar`` is the only
+#: command whose ``-f`` list is a list of groups; ``Parameters.__check_convert``
+#: splits every item on it and the command makes one bar per list.
+FILE_GROUP_SEPARATOR = ","
+
+#: Commands whose ``-f`` list is a list of comma joined file groups instead of a
+#: flat list of files. Keep it a set: the render route switches on it, not on a
+#: command name repeated at each call site.
+FILE_GROUP_COMMANDS: frozenset[str] = frozenset({"xvg_ave_bar"})
+
 #: Extensions used for the file pickers of the "ascii input" commands. Their
 #: input is a gmx ascii dump, so no single suffix can be required.
 _ASCII_INPUT_SUFFIXES: tuple[str, ...] = (".dat", ".txt", ".xvg", ".ascii")
 
-ARTIFACT_IMAGE_SUFFIXES: frozenset[str] = frozenset({".png", ".svg", ".pdf"})
+#: Formats the web layer can ask a figure command for. A PDF is a document, not
+#: an image: a browser cannot put it into an ``<img>``, so it is downloaded.
+FIGURE_FORMATS: tuple[str, ...] = ("png", "svg", "pdf")
+DEFAULT_FIGURE_FORMAT = "png"
+
+ARTIFACT_IMAGE_SUFFIXES: frozenset[str] = frozenset({".png", ".svg"})
+ARTIFACT_DOCUMENT_SUFFIXES: frozenset[str] = frozenset({".pdf"})
 ARTIFACT_TEXT_SUFFIXES: frozenset[str] = frozenset(
     {".csv", ".dat", ".xvg", ".xpm", ".ndx", ".mdp", ".style", ".mplstyle",
      ".gpstyle", ".json", ".txt"}
@@ -93,34 +129,105 @@ _PATH_SEPARATOR_RE = re.compile(r"[\\/]+")
 #: isolation.
 _BARE_OUTPUT_COMMANDS: frozenset[str] = frozenset({"mdp_gen", "show_style", "dssp"})
 
-#: Output name injected for every write command, so that no run can fall back on a
-#: DIT default name. Those defaults are built as
-#: ``f"dit_{input.split('.')[0]}.csv"``, i.e. from the *absolute* input path, and
-#: produce names such as ``dit_D:\data\gibbs.csv`` that cannot even be opened.
-#: The three bare-output commands list the catalog name DIT expects instead.
-_DEFAULT_OUTPUT_NAMES: dict[str, str] = {
-    "xvg_energy_compute": "xvg_energy_compute.xvg",
-    "xvg_combine": "xvg_combine.xvg",
-    "xpm2csv": "xpm2csv.csv",
-    "xpm2dat": "xpm2dat.dat",
-    "xpm_diff": "xpm_diff.xpm",
-    "xpm_merge": "xpm_merge.xpm",
-    "mdp_gen": "blank.mdp",
-    "show_style": "DIT.mplstyle",
-    "dccm_ascii": "dccm_ascii.xpm",
-    "dssp": "dssp.xpm",
-    "ndx_add": "ndx_add.ndx",
-    "ndx_split": "ndx_split.ndx",
+#: Directory of the bundled GROMACS mdp templates. ``mdp_gen`` offers exactly the
+#: ``*.mdp`` files found here at import time.
+MDP_DIR = Path(__file__).resolve().parent.parent / "data" / "mdps"
+
+
+def mdp_templates(directory: str | os.PathLike[str] | None = None) -> tuple[str, ...]:
+    """List the ``*.mdp`` template names of one directory, sorted.
+
+    Args:
+        directory: directory to scan; ``None`` means the packaged ``data/mdps``.
+
+    Returns:
+        tuple[str, ...]: the file names, sorted case sensitively; ``()`` when the
+        directory is missing or cannot be listed.
+    """
+    root = Path(directory) if directory is not None else MDP_DIR
+    try:
+        names = [
+            entry.name
+            for entry in root.iterdir()
+            if entry.suffix == ".mdp" and entry.is_file()
+        ]
+    except OSError:
+        return ()
+    return tuple(sorted(names))
+
+
+#: ``mdp_gen`` templates, scanned once at import time like the page requires.
+MDP_TEMPLATES: tuple[str, ...] = mdp_templates()
+
+
+#: Directory of the bundled plot style sheets. ``show_style`` copies one of these
+#: files, so the web form offers exactly the names the CLI can find.
+STYLE_DIR = Path(__file__).resolve().parent.parent / "data"
+
+#: The three engines ``show_style`` really distinguishes. The CLI accepts
+#: ``plotext`` too, but ``show_style.__call__`` treats everything except
+#: ``plotly`` and ``gnuplot`` as matplotlib, so offering ``plotext`` would lie.
+STYLE_ENGINES: tuple[str, ...] = ("matplotlib", "plotly", "gnuplot")
+
+#: Engine -> subdirectory and suffix of its bundled style sheets, from
+#: ``show_style.__call__``.
+STYLE_DIRS: dict[str, str] = {
+    "matplotlib": "mplstyle",
+    "plotly": "plotlystyle",
+    "gnuplot": "gnuplotstyle",
+}
+STYLE_SUFFIXES: dict[str, str] = {
+    "matplotlib": ".mplstyle",
+    "plotly": ".json",
+    "gnuplot": ".gpstyle",
 }
 
-_MDP_TEMPLATES: tuple[str, ...] = (
-    "blank.mdp",
-    "em.mdp",
-    "ions.mdp",
-    "md.mdp",
-    "npt.mdp",
-    "nvt.mdp",
-)
+#: Default file name ``show_style`` writes when ``-o`` is omitted, per engine.
+STYLE_DEFAULTS: dict[str, str] = {
+    "matplotlib": "DIT.mplstyle",
+    "plotly": "DIT.json",
+    "gnuplot": "DIT.gpstyle",
+}
+
+
+def style_templates(
+    engine: str,
+    directory: str | os.PathLike[str] | None = None,
+) -> tuple[str, ...]:
+    """List the bundled style sheets of one engine, sorted.
+
+    Args:
+        engine: ``"matplotlib"``, ``"plotly"`` or ``"gnuplot"``.
+        directory: directory to scan; ``None`` means the packaged directory of
+            the engine.
+
+    Returns:
+        tuple[str, ...]: the file names, sorted; ``()`` for an unknown engine or
+        a directory that is missing or cannot be listed.
+    """
+    suffix = STYLE_SUFFIXES.get(engine)
+    if suffix is None:
+        return ()
+    root = (
+        Path(directory)
+        if directory is not None
+        else STYLE_DIR / STYLE_DIRS[engine]
+    )
+    try:
+        names = [
+            entry.name
+            for entry in root.iterdir()
+            if entry.suffix == suffix and entry.is_file()
+        ]
+    except OSError:
+        return ()
+    return tuple(sorted(names))
+
+
+#: ``show_style`` choices per engine, scanned once at import time.
+STYLE_TEMPLATES: dict[str, tuple[str, ...]] = {
+    engine: style_templates(engine) for engine in STYLE_ENGINES
+}
 
 
 # --------------------------------------------------------------------------- #
@@ -168,6 +275,21 @@ class ParamSpec:
 
     ``-f`` is a ``"data"`` option like the others, but the parameter panel never
     renders it: the input path rows of the file area own it.
+
+    ``choices_source`` names another parameter whose submitted value selects the
+    allowed ``choices``: ``show_style`` lists the style sheets of the chosen
+    engine, so its ``output`` offers ``choices`` for the default engine and
+    ``choices_map`` for every engine. ``choice_defaults`` is the CLI default
+    output name per source value, used by the page when the engine changes.
+
+    ``filename_only`` marks a user supplied ``-o`` that must stay a name inside
+    the run directory: a path separator or a ``..`` is a validation error, not
+    something the server silently strips.
+
+    ``web_only`` marks a field that has no flag in ``utils.Parameters`` because
+    the web layer consumes it itself instead of forwarding it: ``find_center``
+    reads its index group from stdin, so the field feeds ``stdin_text`` and
+    ``build_argv`` never emits it.
     """
 
     name: str
@@ -177,6 +299,11 @@ class ParamSpec:
     help: str
     required: bool = False
     choices: tuple[str, ...] = ()
+    choices_source: str = ""
+    choices_map: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    choice_defaults: tuple[tuple[str, str], ...] = ()
+    filename_only: bool = False
+    web_only: bool = False
     default: object = None
     accepts: tuple[str, ...] = ()
     nargs: object = None
@@ -200,9 +327,11 @@ class CommandSpec:
     ``out.png`` *and* ``out_<timestamp>.png``. The chart route serves the first
     image only, so the second file would become an artifact the interface can
     never show. A command whose single figure covers every input declares
-    ``multi_file=True``; its file list is rendered as checkboxes. The others take
-    exactly one file and are rendered as radios, which is also what the render
-    route enforces before building the argv.
+    ``multi_file=True``; its file list is rendered as checkboxes. A command with
+    several ``input_kinds`` also grows the file list, one row per family
+    (``find_center`` takes a gro file plus an optional ndx file). Every other
+    command takes exactly one file and is rendered as a radio, which is also what
+    the render route enforces before building the argv.
 
     ``columns_scope`` says how the ``-c`` option is meant to be read:
 
@@ -216,7 +345,34 @@ class CommandSpec:
       one bar, but ``xvg_ave_bar.__call__`` keeps ``columns[0]`` and warns that
       any further list is ignored. The panel therefore renders a single row and
       the render route sends exactly one ``-c`` value (``-c 1,2``), which also
-      avoids the warning.
+      avoids the warning;
+    * ``"free"`` -- the ``-c`` rows are command specific expressions forwarded
+      verbatim, unrelated to the selected files (``ndx_add`` index syntax and
+      ``dssp`` residue numbers). The page therefore renders a plain text field
+      per row instead of the inspected column checkboxes.
+
+    ``figure`` is ``True`` for a command whose result is a matplotlib figure and
+    ``False`` for a plain command whose result is text or a file. ``build_argv``
+    only adds ``-ns`` / ``-eg`` / an image ``-o`` to a figure command, and
+    ``app.py`` only writes the style sheet for one.
+
+    ``input_kinds`` names every input family the command reads, in the order the
+    file area lists them; each entry is one key of ``INPUT_SUFFIXES``. The first
+    family is the required one, so a command that reads a gro file plus an
+    optional index file declares ``("gro", "ndx")``: the run must contain one
+    .gro file, may contain one .ndx file, and ``input`` accepts the union of the
+    two suffix lists. ``input_kind`` is the primary family derived from the tuple
+    for the pages that still need one name, and ``"none"`` means the command
+    reads no file at all. ``input_required`` says whether at least one file must
+    be submitted; ``False`` is what lets ``ndx_add`` start from an empty index
+    file. ``input_count`` is the exact number of files a command requires when it
+    is not a variable list (``xpm_diff`` / ``xpm_merge`` take two,
+    ``xvg_energy_compute`` three); zero means the usual required-but-unbounded
+    list. It is checked by ``validate`` and ``build_argv``, so the render route
+    refuses a wrong count instead of letting DIT warn and use its first files.
+    ``requires_output`` tells the server to append ``-o <run_dir>/<output_name>``
+    itself; the matching ``output`` parameter is then not rendered. ``output_name``
+    is that default artifact name and empty for every other command.
     """
 
     name: str
@@ -229,6 +385,17 @@ class CommandSpec:
     example: str = ""
     multi_file: bool = False
     columns_scope: str = "none"
+    figure: bool = True
+    input_kinds: tuple[str, ...] = ("xvg",)
+    input_required: bool = True
+    input_count: int = 0
+    requires_output: bool = False
+    output_name: str = ""
+
+    @property
+    def input_kind(self) -> str:
+        """The primary input family, i.e. the first of ``input_kinds``."""
+        return self.input_kinds[0] if self.input_kinds else "none"
 
 
 @dataclass(frozen=True)
@@ -254,11 +421,11 @@ class FileEntry:
 class WorkspaceIndex:
     """The workspace tree grouped by file kind; every supported kind is present.
 
-    ``groups`` holds exactly the kinds the sidebar shows, i.e.
-    ``SUPPORTED_INPUT_KINDS``. ``others`` used to hold the ascii dumps offered to
-    the file pickers of ``dssp``/``dccm_ascii``; no web command consumes such a
-    file any more, so the tuple is always empty. The field is kept (defaulted) so
-    that existing construction sites stay valid.
+    ``groups`` holds exactly the kinds the legacy sidebar shows, i.e.
+    ``SUPPORTED_INPUT_KINDS``. ``others`` is a retained, always empty field: the
+    plain commands read their ``.dat`` / ``.ndx`` / ``.gro`` inputs from the
+    path-driven file area, so no workspace index fills it any more. Keeping the
+    field (defaulted) leaves existing construction sites valid.
     """
 
     root: str
@@ -469,9 +636,60 @@ def _P(name: str, **overrides: Any) -> ParamSpec:
     return replace(_FLAGS[name], **overrides)
 
 
+#: ``find_center`` selects its index group by reading a line from stdin, so the
+#: field is not a command line option: it is a web-only value that ``stdin_text``
+#: turns into the line the child reads. ``build_argv`` skips it.
+_GROUP_PARAM = ParamSpec(
+    name="group",
+    flag="--group",
+    long_flag="--group",
+    kind="text",
+    help="index group DIT should read from stdin: a group name or group number",
+    tier="data",
+    web_only=True,
+)
+
+
 # --------------------------------------------------------------------------- #
-# The 9 plotting commands
+# The command catalogue
 # --------------------------------------------------------------------------- #
+
+
+def mdp_gen_spec(
+    templates: Sequence[str] = MDP_TEMPLATES,
+) -> CommandSpec:
+    """Build the ``mdp_gen`` command for one template catalogue.
+
+    The output of ``mdp_gen`` is not a free path: DIT copies a bundled template
+    and matches ``-o`` against its own file list, so the parameter is a closed
+    choice instead of a text field. The factory keeps "scan at start up" honest:
+    an empty catalogue produces a valid spec whose choice has no options.
+
+    Args:
+        templates (Sequence[str]): the ``*.mdp`` names to offer.
+
+    Returns:
+        CommandSpec: the plain command; ``requires_output`` stays ``False``
+        because the chosen template name *is* the output name and the process
+        writes it in its own working directory (the run directory).
+    """
+    return CommandSpec(
+        name="mdp_gen",
+        summary="Generate one GROMACS mdp template in the run directory.",
+        label="生成 GROMACS mdp 模板",
+        group="other",
+        output_kind="file",
+        writes_files=True,
+        multi_file=False,
+        columns_scope="none",
+        figure=False,
+        input_kinds=("none",),
+        params=(
+            _P("output", kind="choice", choices=tuple(templates), tier="data"),
+        ),
+        example="dit mdp_gen -o nvt.mdp",
+    )
+
 
 _COMMAND_SPECS: tuple[CommandSpec, ...] = (
     # ---------------------------------------------------------------- xvg ---
@@ -485,7 +703,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         multi_file=False,
         columns_scope="none",
         params=(
-            _P("input", accepts=(".xvg",), required=True),
+            _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("legends"),
             _P("begin"),
             _P("end"),
@@ -520,7 +738,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         multi_file=True,
         columns_scope="per_file",
         params=(
-            _P("input", accepts=(".xvg",), required=True),
+            _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("columns", required=True),
             _P("legends"),
             _P("begin"),
@@ -562,7 +780,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         multi_file=True,
         columns_scope="per_file",
         params=(
-            _P("input", accepts=(".xvg",), required=True),
+            _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("columns", required=True),
             _P("legends"),
             _P("begin"),
@@ -599,7 +817,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         multi_file=True,
         columns_scope="per_file",
         params=(
-            _P("input", accepts=(".xvg",), required=True),
+            _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("columns", required=True),
             _P("legends"),
             _P("begin"),
@@ -645,7 +863,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         multi_file=True,
         columns_scope="per_file",
         params=(
-            _P("input", accepts=(".xvg",), required=True),
+            _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("columns", required=True),
             _P("legends"),
             _P("begin"),
@@ -683,7 +901,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         multi_file=True,
         columns_scope="per_file",
         params=(
-            _P("input", accepts=(".xvg",), required=True),
+            _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("columns", required=True),
             _P("legends"),
             _P("begin"),
@@ -726,7 +944,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         multi_file=True,
         columns_scope="shared",
         params=(
-            _P("input", accepts=(".xvg",), required=True),
+            _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("columns", required=True),
             _P("legends"),
             _P("begin"),
@@ -761,7 +979,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         multi_file=False,
         columns_scope="none",
         params=(
-            _P("input", accepts=(".xvg",), required=True),
+            _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("xlabel"),
             _P("ylabel"),
             _P("title"),
@@ -781,8 +999,9 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         writes_files=False,
         multi_file=False,
         columns_scope="none",
+        input_kinds=("xpm",),
         params=(
-            _P("input", accepts=(".xpm",), required=True),
+            _P("input", accepts=INPUT_SUFFIXES["xpm"], required=True),
             _P("xlabel"),
             _P("ylabel"),
             _P("zlabel"),
@@ -816,12 +1035,359 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         ),
         example="dit xpm_show -f FEL.xpm",
     ),
+    # -------------------------------------------------------------- plain ---
+    CommandSpec(
+        name="xpm2csv",
+        summary="Convert one xpm matrix into a csv table of (X, Y, Z) rows.",
+        label="把 xpm 矩阵导出成 csv",
+        group="xpm",
+        output_kind="file",
+        writes_files=True,
+        multi_file=False,
+        columns_scope="none",
+        figure=False,
+        input_kinds=("xpm",),
+        requires_output=True,
+        output_name="xpm2csv.csv",
+        params=(
+            _P("input", accepts=INPUT_SUFFIXES["xpm"], required=True),
+            _P("xlabel"),
+            _P("ylabel"),
+            _P("zlabel"),
+            _P("xshrink"),
+            _P("yshrink"),
+            _P("zshrink"),
+            _P("xplus"),
+            _P("yplus"),
+            _P("zplus"),
+        ),
+        example="dit xpm2csv -f FEL.xpm -x Time(ns) -xs 0.001",
+    ),
+    CommandSpec(
+        name="xpm2dat",
+        summary="Convert one xpm matrix into a dat file in matrix layout.",
+        label="把 xpm 矩阵导出成 dat",
+        group="xpm",
+        output_kind="file",
+        writes_files=True,
+        multi_file=False,
+        columns_scope="none",
+        figure=False,
+        input_kinds=("xpm",),
+        requires_output=True,
+        output_name="xpm2dat.dat",
+        params=(
+            _P("input", accepts=INPUT_SUFFIXES["xpm"], required=True),
+            _P("xlabel"),
+            _P("ylabel"),
+            _P("zlabel"),
+            _P("xshrink"),
+            _P("yshrink"),
+            _P("zshrink"),
+            _P("xplus"),
+            _P("yplus"),
+            _P("zplus"),
+        ),
+        example="dit xpm2dat -f FEL.xpm -x Time(ns) -xs 0.001",
+    ),
+    CommandSpec(
+        name="xpm_diff",
+        summary="Subtract the value matrix of the second xpm from the first one.",
+        label="两个 xpm 矩阵相减",
+        group="xpm",
+        output_kind="file",
+        writes_files=True,
+        multi_file=False,
+        columns_scope="none",
+        figure=False,
+        input_kinds=("xpm",),
+        input_count=2,
+        requires_output=True,
+        output_name="xpm_diff.xpm",
+        params=(
+            _P("input", accepts=INPUT_SUFFIXES["xpm"], required=True),
+            _P("xlabel"),
+            _P("ylabel"),
+            _P("zlabel"),
+            _P("xshrink"),
+            _P("yshrink"),
+            _P("zshrink"),
+            _P("xplus"),
+            _P("yplus"),
+            _P("zplus"),
+        ),
+        example="dit xpm_diff -f DCCM0.xpm DCCM1.xpm",
+    ),
+    CommandSpec(
+        name="xpm_merge",
+        summary="Merge two xpm matrices half by half into one new matrix.",
+        label="两个 xpm 矩阵拼成一张",
+        group="xpm",
+        output_kind="file",
+        writes_files=True,
+        multi_file=False,
+        columns_scope="none",
+        figure=False,
+        input_kinds=("xpm",),
+        input_count=2,
+        requires_output=True,
+        output_name="xpm_merge.xpm",
+        params=(
+            _P("input", accepts=INPUT_SUFFIXES["xpm"], required=True),
+            _P("xlabel"),
+            _P("ylabel"),
+            _P("zlabel"),
+            _P("xshrink"),
+            _P("yshrink"),
+            _P("zshrink"),
+            _P("xplus"),
+            _P("yplus"),
+            _P("zplus"),
+        ),
+        example="dit xpm_merge -f DCCM0.xpm DCCM1.xpm",
+    ),
+    CommandSpec(
+        name="xvg_ave",
+        summary="Compute the average, standard deviation and standard error of"
+                " every data column of one or more xvg files.",
+        label="算 xvg 各列的平均值",
+        group="xvg",
+        output_kind="text",
+        writes_files=False,
+        multi_file=True,
+        columns_scope="none",
+        figure=False,
+        input_kinds=("xvg",),
+        params=(
+            _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
+            _P("output", filename_only=True),
+            _P("begin"),
+            _P("end"),
+            _P("dt"),
+        ),
+        example="dit xvg_ave -f RMSD.xvg -b 1000 -e 2001",
+    ),
+    CommandSpec(
+        name="xvg_combine",
+        summary="Combine the selected data columns of several xvg files into one"
+                " new xvg file.",
+        label="把多个 xvg 的列拼成一个",
+        group="xvg",
+        output_kind="file",
+        writes_files=True,
+        multi_file=True,
+        columns_scope="per_file",
+        figure=False,
+        input_kinds=("xvg",),
+        requires_output=True,
+        output_name="xvg_combine.xvg",
+        params=(
+            _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
+            _P("output", filename_only=True),
+            _P("columns", required=True),
+            _P("legends"),
+            _P("begin"),
+            _P("end"),
+            _P("dt"),
+            _P("xlabel"),
+            _P("ylabel"),
+            _P("title"),
+            _P("yshrink"),
+            _P("yplus"),
+        ),
+        example="dit xvg_combine -f RMSD.xvg Gyrate.xvg -c 0,1 1 -l RMSD Gyrate",
+    ),
+    CommandSpec(
+        name="xvg_energy_compute",
+        summary="Compute the protein-ligand binding energy from three GROMACS"
+                " energy xvg files.",
+        label="由三个能量 xvg 算结合能",
+        group="xvg",
+        output_kind="file",
+        writes_files=True,
+        multi_file=False,
+        columns_scope="none",
+        figure=False,
+        input_kinds=("xvg",),
+        input_count=3,
+        requires_output=True,
+        output_name="xvg_energy_compute.xvg",
+        params=(
+            _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
+        ),
+        example="dit xvg_energy_compute -f prolig.xvg pro.xvg lig.xvg",
+    ),
+    CommandSpec(
+        name="ndx_show",
+        summary="List the group names and atom numbers of one or more index files.",
+        label="列出 ndx 的组名",
+        group="other",
+        output_kind="text",
+        writes_files=False,
+        multi_file=True,
+        columns_scope="none",
+        figure=False,
+        input_kinds=("ndx",),
+        params=(
+            _P("input", accepts=INPUT_SUFFIXES["ndx"], required=True),
+        ),
+        example="dit ndx_show -f index.ndx",
+    ),
+    CommandSpec(
+        name="find_center",
+        summary="Find the atom nearest the geometric center of a gro file, or of"
+                " one index group, and print it.",
+        label="找离几何中心最近的原子",
+        group="other",
+        output_kind="text",
+        writes_files=False,
+        multi_file=False,
+        columns_scope="none",
+        figure=False,
+        # Two families means two rows at most: one gro file and one optional
+        # ndx file, which core.validate then checks one file apiece.
+        input_kinds=("gro", "ndx"),
+        params=(
+            _P(
+                "input",
+                accepts=INPUT_SUFFIXES["gro"] + INPUT_SUFFIXES["ndx"],
+                required=True,
+            ),
+            _P("mode", choices=("AllAtoms",)),
+            _GROUP_PARAM,
+        ),
+        example="dit find_center -f test.gro index.ndx -m AllAtoms",
+    ),
+    CommandSpec(
+        name="dssp",
+        summary="Convert the symbol matrix of `gmx2023 dssp` into one dssp xpm"
+                " and the two xvg series of `gmx2022 do_dssp`.",
+        label="dssp 矩阵转 xpm 和两个 xvg",
+        group="other",
+        output_kind="file",
+        writes_files=True,
+        multi_file=False,
+        columns_scope="free",
+        figure=False,
+        input_kinds=("dat",),
+        requires_output=True,
+        output_name="dssp.xpm",
+        params=(
+            _P("input", accepts=INPUT_SUFFIXES["dat"], required=True),
+            _P("columns"),
+            _P("begin"),
+            _P("end"),
+            _P("dt"),
+            _P("xlabel"),
+            _P("ylabel"),
+            _P("title"),
+        ),
+        example="dit dssp -f 2023dssp.dat -x 'Time (ps)' -y Residue",
+    ),
+    CommandSpec(
+        name="dccm_ascii",
+        summary="Convert the covariance ascii dump of `gmx covar -ascii` into a"
+                " dynamic cross-correlation matrix xpm.",
+        label="协方差矩阵转 DCCM xpm",
+        group="other",
+        output_kind="file",
+        writes_files=True,
+        multi_file=False,
+        columns_scope="none",
+        figure=False,
+        input_kinds=("dat",),
+        requires_output=True,
+        output_name="dccm.xpm",
+        params=(
+            _P("input", accepts=INPUT_SUFFIXES["dat"], required=True),
+            _P("z_precision"),
+        ),
+        example="dit dccm_ascii -f covapic.dat --z_precision 3",
+    ),
+    CommandSpec(
+        name="ndx_add",
+        summary="Generate one or more atom groups from index syntax and append"
+                " them to an index file, or start a new one.",
+        label="往 ndx 里加一个组",
+        group="other",
+        output_kind="file",
+        writes_files=True,
+        multi_file=False,
+        # `-c` here is one index expression per group name, not a list of data
+        # columns, so it must reach DIT exactly as typed.
+        columns_scope="free",
+        figure=False,
+        input_kinds=("ndx",),
+        input_required=False,
+        requires_output=True,
+        output_name="index.ndx",
+        params=(
+            _P("input", accepts=INPUT_SUFFIXES["ndx"], required=False),
+            _P("columns", required=True),
+            _P("additional_list", required=True),
+        ),
+        example="dit ndx_add -al lig mol -c 1-10-3,11-21 21-42",
+    ),
+    CommandSpec(
+        name="ndx_split",
+        summary="Split one index group into N equally sized groups.",
+        label="把 ndx 组等分成 N 份",
+        group="other",
+        output_kind="file",
+        writes_files=True,
+        multi_file=False,
+        columns_scope="none",
+        figure=False,
+        input_kinds=("ndx",),
+        requires_output=True,
+        output_name="index.ndx",
+        params=(
+            _P("input", accepts=INPUT_SUFFIXES["ndx"], required=True),
+            _P("additional_list", required=True, nargs=2),
+        ),
+        example="dit ndx_split -f index.ndx -al Protein 2",
+    ),
+    mdp_gen_spec(),
+    CommandSpec(
+        name="show_style",
+        summary="Copy one of the bundled plot style sheets of an engine into the"
+                " run directory.",
+        label="导出内置绘图样式表",
+        group="other",
+        output_kind="file",
+        writes_files=True,
+        multi_file=False,
+        columns_scope="none",
+        figure=False,
+        input_kinds=("none",),
+        params=(
+            _P(
+                "output",
+                kind="choice",
+                choices=STYLE_TEMPLATES["matplotlib"],
+                choices_source="engine",
+                choices_map=tuple(STYLE_TEMPLATES.items()),
+                choice_defaults=tuple(STYLE_DEFAULTS.items()),
+                default=STYLE_DEFAULTS["matplotlib"],
+                tier="data",
+            ),
+            _P(
+                "engine",
+                choices=STYLE_ENGINES,
+                default="matplotlib",
+                tier="data",
+            ),
+        ),
+        example="dit show_style -eg plotly -o DIT.json",
+    ),
 )
 
 
 COMMANDS: dict[str, CommandSpec] = {spec.name: spec for spec in _COMMAND_SPECS}
 
-#: Commands bound to one input kind, in the order the sidebar shows them.
+#: Commands bound to one sidebar group, in the order the sidebar shows them.
+#: ``"other"`` collects the plain commands that read neither an xvg nor an xpm
+#: (``ndx_show``) or no file at all (``mdp_gen``, ``show_style``).
 COMMANDS_FOR_INPUT: dict[str, tuple[str, ...]] = {
     "xvg": (
         "xvg_show",
@@ -832,39 +1398,58 @@ COMMANDS_FOR_INPUT: dict[str, tuple[str, ...]] = {
         "xvg_box_compare",
         "xvg_ave_bar",
         "xvg_rama",
+        "xvg_ave",
+        "xvg_combine",
+        "xvg_energy_compute",
     ),
-    "xpm": ("xpm_show",),
+    "xpm": (
+        "xpm_show",
+        "xpm2csv",
+        "xpm2dat",
+        "xpm_diff",
+        "xpm_merge",
+    ),
+    "other": (
+        "ndx_show",
+        "ndx_add",
+        "ndx_split",
+        "find_center",
+        "dssp",
+        "dccm_ascii",
+        "mdp_gen",
+        "show_style",
+    ),
 }
 
-#: Commands bound to no standard input. The web layer exposes none of them: they
-#: all wrote a file or printed text instead of drawing a figure. The constant
-#: stays because the sidebar uses it to decide whether to render the toolbox
-#: section at all, so an empty tuple is a meaningful value.
+#: Sidebar groups in render order. The plotting commands stay in ``xvg`` /
+#: ``xpm``; a plain command joins its input group or ``other``.
+COMMAND_GROUPS: tuple[str, ...] = tuple(COMMANDS_FOR_INPUT)
+
+#: Commands bound to no standard input. An empty tuple keeps the sidebar loop
+#: from rendering a toolbox section that does not exist.
 TOOLBOX_COMMANDS: tuple[str, ...] = ()
 
-#: Commands whose result is a figure the web layer can embed.
+#: Commands whose result is a figure the web layer can embed. Derived from the
+#: per command ``figure`` flag, so the two cannot drift apart.
 FIGURE_COMMANDS: frozenset[str] = frozenset(
-    {
-        "xvg_show",
-        "xvg_compare",
-        "xvg_show_distribution",
-        "xvg_show_scatter",
-        "xvg_show_stack",
-        "xvg_box_compare",
-        "xvg_ave_bar",
-        "xvg_rama",
-        "xpm_show",
-    }
+    name for name, spec in COMMANDS.items() if spec.figure
 )
 
-#: Commands whose result is at least one written data file and no figure. Every
-#: such command is excluded from the web layer, so the set is empty. The three
-#: figure commands that can also dump a ``-csv`` table stay in ``FIGURE_COMMANDS``:
-#: they do draw a figure, the table is an extra.
-WRITE_COMMANDS: frozenset[str] = frozenset()
+#: Plain commands whose result is at least one written data file and no figure.
+#: The three figure commands that can also dump a ``-csv`` table stay in
+#: ``FIGURE_COMMANDS``: they do draw a figure, the table is an extra.
+WRITE_COMMANDS: frozenset[str] = frozenset(
+    name
+    for name, spec in COMMANDS.items()
+    if not spec.figure and spec.output_kind == "file"
+)
 
-#: Commands whose result is text printed to stdout. Excluded from the web layer.
-TEXT_COMMANDS: frozenset[str] = frozenset()
+#: Plain commands whose result is text printed to stdout.
+TEXT_COMMANDS: frozenset[str] = frozenset(
+    name
+    for name, spec in COMMANDS.items()
+    if not spec.figure and spec.output_kind == "text"
+)
 
 _DEFAULT_COMMANDS: dict[str, str] = {
     "xvg": "xvg_show",
@@ -895,25 +1480,61 @@ def default_command(input_kind: str) -> str:
         raise ValueError(f"unsupported input kind: {input_kind!r}") from None
 
 
-def input_kind_of(spec: CommandSpec) -> str:
-    """Return the file kind a command consumes (``"xvg"`` or ``"xpm"``).
+def input_kinds_of(spec: CommandSpec) -> tuple[str, ...]:
+    """Return every input family a command consumes, in declared order.
 
-    The left column lists the commands themselves, and the file area must only
-    accept files the selected command can read; the app asks this instead of
-    deriving the kind from the flags.
+    The file area accepts the union of these suffix lists, and a command with
+    more than one family owns exactly one file of each family (the first one is
+    required, the others optional). The check lives here instead of at each call
+    site so an unknown family fails loudly.
 
     Args:
         spec (CommandSpec): the selected command.
 
     Returns:
-        str: one of ``SUPPORTED_INPUT_KINDS``.
+        tuple[str, ...]: one or more keys of ``INPUT_SUFFIXES``.
 
     Raises:
-        ValueError: if the command declares a group that is not an input kind.
+        ValueError: if the command declares an unknown input family.
     """
-    if spec.group not in SUPPORTED_INPUT_KINDS:
-        raise ValueError(f"unsupported input kind: {spec.group!r}")
-    return spec.group
+    for kind in spec.input_kinds:
+        if kind not in INPUT_SUFFIXES:
+            raise ValueError(f"unsupported input kind: {kind!r}")
+    return tuple(spec.input_kinds)
+
+
+def input_kind_of(spec: CommandSpec) -> str:
+    """Return the primary input family of a command (a key of ``INPUT_SUFFIXES``).
+
+    The left column lists the commands themselves, and the file area must only
+    accept files the selected command can read; the app asks this for the single
+    name its widgets still use. ``group`` is the sidebar section, which is
+    ``"other"`` for a plain command that reads no xvg or xpm.
+
+    Args:
+        spec (CommandSpec): the selected command.
+
+    Returns:
+        str: the first of ``input_kinds``.
+
+    Raises:
+        ValueError: if the command declares an unknown input family.
+    """
+    kinds = input_kinds_of(spec)
+    return kinds[0] if kinds else "none"
+
+
+def input_suffixes_of(spec: CommandSpec) -> tuple[str, ...]:
+    """Return the union of the suffix lists of every input family of a command.
+
+    This is what the file area, the upload filter and the native picker offer for
+    one command, so ``find_center`` shows both ``.gro`` and ``.ndx``.
+    """
+    return tuple(
+        suffix
+        for kind in input_kinds_of(spec)
+        for suffix in INPUT_SUFFIXES[kind]
+    )
 
 
 def allows_columns(spec: CommandSpec) -> bool:
@@ -927,8 +1548,8 @@ def allows_columns(spec: CommandSpec) -> bool:
         spec (CommandSpec): the selected command.
 
     Returns:
-        bool: ``True`` for ``"per_file"`` and ``"shared"``, ``False`` for
-        ``"none"``.
+        bool: ``True`` for ``"per_file"``, ``"shared"`` and ``"free"``,
+        ``False`` for ``"none"``.
     """
     return spec.columns_scope != "none"
 
@@ -936,9 +1557,9 @@ def allows_columns(spec: CommandSpec) -> bool:
 def shares_columns(spec: CommandSpec) -> bool:
     """Tell whether the whole file selection shares a single ``-c`` list.
 
-    Only ``xvg_ave_bar`` does: DIT keeps ``columns[0]`` for every file group and
-    warns about the rest, so the interface must send one list and render one
-    group of checkboxes.
+    ``xvg_ave_bar`` does: DIT keeps ``columns[0]`` for every file group and warns
+    about the rest, so the interface must send one list and render one group of
+    checkboxes.
 
     Args:
         spec (CommandSpec): the selected command.
@@ -947,6 +1568,23 @@ def shares_columns(spec: CommandSpec) -> bool:
         bool: ``True`` only for ``columns_scope == "shared"``.
     """
     return spec.columns_scope == "shared"
+
+
+def free_columns(spec: CommandSpec) -> bool:
+    """Tell whether ``-c`` is a free list of command specific expressions.
+
+    ``ndx_add`` (index syntax such as ``1-10-3,11-21``) and ``dssp`` (the residue
+    numbers of the xpm y axis) read ``-c`` tokens verbatim, so the page renders a
+    plain text row per token instead of the inspected column checkboxes and the
+    count is never tied to the number of files.
+
+    Args:
+        spec (CommandSpec): the selected command.
+
+    Returns:
+        bool: ``True`` only for ``columns_scope == "free"``.
+    """
+    return spec.columns_scope == "free"
 
 
 # --------------------------------------------------------------------------- #
@@ -1027,7 +1665,11 @@ def _split_file_token(token: object) -> list[str]:
     how ``xvg_ave_bar`` groups files, so validation has to look at the parts.
     """
     text = str(token).strip()
-    return [part.strip() for part in text.split(",") if part.strip()]
+    return [
+        part.strip()
+        for part in text.split(FILE_GROUP_SEPARATOR)
+        if part.strip()
+    ]
 
 
 # --------------------------------------------------------------------------- #
@@ -1096,14 +1738,145 @@ def resolve_inputs(
     ]
 
 
+def takes_file_groups(spec: CommandSpec) -> bool:
+    """Tell whether ``-f`` of ``spec`` is a list of comma joined file groups.
+
+    ``xvg_ave_bar`` reads ``-f a1.xvg,a2.xvg b1.xvg,b2.xvg``: one group per
+    argument, one bar per group. Every other command reads one file per row, so
+    the render route resolves their rows with ``resolve_inputs`` instead.
+
+    Args:
+        spec (CommandSpec): the selected command.
+
+    Returns:
+        bool: ``True`` only for the commands in ``FILE_GROUP_COMMANDS``.
+    """
+    return spec.name in FILE_GROUP_COMMANDS
+
+
+def resolve_grouped_inputs(
+    raw_values: Sequence[object], accepts: tuple[str, ...]
+) -> list[str]:
+    """Resolve the rows of a grouped ``-f`` list, one token per row.
+
+    The file area still shows one row per group, so the browser submits
+    ``["a1.xvg,a2.xvg", "b1.xvg"]``. DIT must receive each row as one ``-f``
+    argument and splits it on commas itself, so every part is resolved like a
+    single input and the row is rebuilt from the real absolute paths with the
+    commas kept: ``"<abs a1>,<abs a2>"`` and ``"<abs b1>"``. Whitespace around a
+    comma is dropped; an empty part (``a,,b``) is a client error.
+
+    Args:
+        raw_values (Sequence[object]): submitted rows, one group per row.
+        accepts (tuple[str, ...]): suffixes the command reads.
+
+    Returns:
+        list[str]: comma joined absolute paths, one token per row.
+
+    Raises:
+        ValueError: an empty row or group part, or the first file that cannot
+            be resolved. The message starts with the submitted row, so the form
+            can show which row is wrong.
+    """
+    tokens: list[str] = []
+    for value in raw_values:
+        row = "" if value is None else str(value).strip()
+        if not row:
+            raise ValueError("path is empty")
+        parts = [part.strip() for part in row.split(FILE_GROUP_SEPARATOR)]
+        if any(not part for part in parts):
+            raise ValueError(f"{row}: empty file in group")
+        try:
+            resolved = [resolve_input(part, accepts) for part in parts]
+        except ValueError as error:
+            raise ValueError(f"{row}: {error}") from None
+        tokens.append(FILE_GROUP_SEPARATOR.join(resolved))
+    return tokens
+
+
 def _lowered(accepts: tuple[str, ...]) -> frozenset[str]:
     """The accepted suffixes as a lowercase set for a case insensitive match."""
     return frozenset(suffix.lower() for suffix in accepts)
 
 
 # --------------------------------------------------------------------------- #
+# stdin selection
+# --------------------------------------------------------------------------- #
+
+
+def _input_param(spec: CommandSpec) -> ParamSpec | None:
+    """Return the ``-f`` parameter of a command, if it declares one."""
+    for param in spec.params:
+        if param.name == "input":
+            return param
+    return None
+
+
+def submitted_inputs(
+    spec: CommandSpec, form: Mapping[str, object]
+) -> list[str]:
+    """The input paths of one form, non-empty and in submission order.
+
+    ``validate`` and ``stdin_text`` both read the file list through this helper
+    so that a raw string, a one item list and a comma joined group row cannot be
+    interpreted differently by two call sites.
+    """
+    param = _input_param(spec)
+    value = _form_value(form, param) if param is not None else None
+    if _is_empty(value):
+        return []
+    return [str(item) for item in _as_sequence(value)]
+
+
+def _input_suffixes(spec: CommandSpec, form: Mapping[str, object]) -> list[str]:
+    """The lower-cased suffixes of the submitted inputs, in order."""
+    return [
+        os.path.splitext(os.path.basename(name))[1].lower()
+        for name in submitted_inputs(spec, form)
+    ]
+
+
+def _ndx_supplied(spec: CommandSpec, form: Mapping[str, object]) -> bool:
+    """Tell whether an index file is among the submitted inputs."""
+    return ".ndx" in _input_suffixes(spec, form)
+
+
+def stdin_text(spec: CommandSpec, form: Mapping[str, object]) -> str | None:
+    """Return the line the child should read from stdin, or ``None``.
+
+    ``find_center`` reads ``input()`` once whenever an index file is among its
+    inputs, whatever ``-m`` says: ``AllAtoms`` only widens the search for the
+    nearest atom, the group still picks the atoms whose center is computed. The
+    web form therefore forwards the selected group as one line and leaves every
+    other run on an empty stdin (which gives DIT EOF instead of a hang).
+    """
+    param = next((item for item in spec.params if item.web_only), None)
+    if param is None or ".ndx" not in _input_suffixes(spec, form):
+        return None
+    selection = str(_form_value(form, param) or "").strip()
+    return f"{selection}\n" if selection else None
+
+
+# --------------------------------------------------------------------------- #
 # Validation
 # --------------------------------------------------------------------------- #
+
+
+def resolved_choices(
+    param: ParamSpec, form: Mapping[str, object]
+) -> tuple[str, ...]:
+    """Return the choices of ``param`` for the source value in ``form``.
+
+    A plain choice has a fixed tuple. A mapped choice (``show_style.output``)
+    depends on another field of the same form (``show_style.engine``): the map
+    holds one option list per source value, and an unknown source keeps the
+    default list so that the source field itself reports the first error.
+    """
+    if not param.choices_map or not param.choices_source:
+        return param.choices
+    source = form.get(param.choices_source)
+    key = "" if source is None else str(source).strip()
+    return dict(param.choices_map).get(key, param.choices)
 
 
 def validate(spec: CommandSpec, form: Mapping[str, object]) -> list[FieldError]:
@@ -1122,18 +1895,84 @@ def validate(spec: CommandSpec, form: Mapping[str, object]) -> list[FieldError]:
     """
     errors: list[FieldError] = []
     for param in spec.params:
-        error = _validate_param(param, _form_value(form, param))
+        value = _form_value(form, param)
+        error = _validate_param(param, value, form)
+        if (
+            error is None
+            and param.web_only
+            and _is_empty(value)
+            and _ndx_supplied(spec, form)
+        ):
+            # The stdin selection is only meaningful when an index file is read;
+            # a gro-only run leaves DIT on the all-atoms branch and needs none.
+            error = FieldError(
+                param.name, "required when an .ndx file is given"
+            )
+        if error is not None:
+            errors.append(error)
+    input_failed = any(error.field == "input" for error in errors)
+    if spec.input_count and not input_failed:
+        # A fixed-count command (two xpm files, three energy xvg files) is not a
+        # variable file list: DIT would only warn and use the files it got.
+        count = len(submitted_inputs(spec, form))
+        if count != spec.input_count:
+            errors.append(
+                FieldError(
+                    "input",
+                    f"exactly {spec.input_count} files are required",
+                )
+            )
+    elif len(spec.input_kinds) > 1 and not input_failed:
+        error = _validate_input_kinds(spec, form)
         if error is not None:
             errors.append(error)
     return errors
 
 
-def _validate_param(param: ParamSpec, value: object) -> FieldError | None:
+def _validate_input_kinds(
+    spec: CommandSpec, form: Mapping[str, object]
+) -> FieldError | None:
+    """Check the one-file-per-family rule of a multi-family command.
+
+    ``find_center`` reads exactly one gro file and at most one index file: the
+    command uses the first file of each suffix and silently ignores a duplicated
+    one, so the server refuses the ambiguity instead. The first declared family
+    is the required one.
+    """
+    files = submitted_inputs(spec, form)
+    if not files:
+        return None
+    counts: dict[str, int] = {}
+    for suffix in _input_suffixes(spec, form):
+        counts[suffix] = counts.get(suffix, 0) + 1
+    declared = tuple(INPUT_SUFFIXES[kind][0] for kind in spec.input_kinds)
+    required = declared[0]
+    if counts.get(required, 0) < 1:
+        return FieldError("input", f"a {required} file is required")
+    for suffix in declared:
+        if counts.get(suffix, 0) > 1:
+            return FieldError(
+                "input", f"at most one {suffix} file is allowed"
+            )
+    return None
+
+
+def _validate_param(
+    param: ParamSpec,
+    value: object,
+    form: Mapping[str, object],
+) -> FieldError | None:
     """Validate a single field; return at most one error so the UI stays readable."""
     if _is_empty(value):
         if param.required:
             return FieldError(param.name, "required")
         return None
+    if param.filename_only:
+        text = str(value).strip()
+        if "/" in text or "\\" in text or ".." in text or text == ".":
+            return FieldError(
+                param.name, "use a plain file name without a directory"
+            )
     if param.kind == "flag":
         return None
     if param.kind == "int":
@@ -1149,9 +1988,10 @@ def _validate_param(param: ParamSpec, value: object) -> FieldError | None:
             return FieldError(param.name, "must be a number")
         return None
     if param.kind == "choice":
-        if str(value) not in param.choices:
+        choices = resolved_choices(param, form)
+        if str(value) not in choices:
             return FieldError(
-                param.name, "choose one of: " + " / ".join(param.choices)
+                param.name, "choose one of: " + " / ".join(choices)
             )
         return None
     if param.kind in ("file", "file_multi"):
@@ -1194,35 +2034,84 @@ def _validate_files(param: ParamSpec, value: object) -> FieldError | None:
 # --------------------------------------------------------------------------- #
 
 
+def figure_format(raw: object = None) -> str:
+    """Validate one requested figure format; a blank value means ``png``.
+
+    Args:
+        raw (object): the ``format`` member of a render request, or ``None``.
+
+    Returns:
+        str: one of ``FIGURE_FORMATS``.
+
+    Raises:
+        ValueError: if the value is not a supported format name.
+    """
+    text = "" if raw is None else str(raw).strip()
+    if not text:
+        return DEFAULT_FIGURE_FORMAT
+    if text not in FIGURE_FORMATS:
+        raise ValueError("format must be one of: " + " / ".join(FIGURE_FORMATS))
+    return text
+
+
 def build_argv(
     spec: CommandSpec,
     form: Mapping[str, object],
     run_dir: str | os.PathLike[str],
+    format_name: str = DEFAULT_FIGURE_FORMAT,
 ) -> list[str]:
     """Build the argv of one run, with every output path forced into ``run_dir``.
 
     The returned list starts with the command name and carries no interpreter and
-    no module name: ``jobs.py`` prepends ``[sys.executable, "-m", "…DIT"]`` and
-    runs the result with ``cwd=run_dir``.
+    no module name: ``jobs.py`` prepends ``[sys.executable, "<DIT.py>"]`` and runs
+    the result with ``cwd=run_dir``.
 
-    Every command here is a figure command, so it gets ``-ns`` (never open a
-    window), ``-eg matplotlib`` (the only engine whose ``final()`` saves) and an
-    ``-o`` inside ``run_dir``. The three that can also dump a table get an explicit
-    ``-csv``. DIT's own default names are derived from the absolute input path
-    (``f"dit_{input.split('.')[0]}.csv"``) and are unusable, so the web layer never
-    relies on them.
+    A figure command gets ``-ns`` (never open a window), ``-eg matplotlib`` (the
+    only engine whose ``final()`` saves) and an ``-o`` inside ``run_dir``; the
+    suffix of that ``-o`` is the requested figure format, ``png`` by default. The
+    three that can also dump a table get an explicit ``-csv``.
+
+    A plain command gets none of the figure flags. When it declares
+    ``requires_output`` the server appends ``-o <run_dir>/<output_name>`` itself,
+    so that the run can never fall back on DIT's defaults (built from the
+    absolute input path and therefore unusable) nor write outside the run
+    directory; ``dssp`` is the exception that keeps a bare name because DIT
+    truncates its ``-o`` at the first dot, and ``cwd=run_dir`` still places the
+    three files inside the run directory. An ``output`` field that the form
+    *does* render (``xvg_ave``) still goes through ``_output_token``, which
+    refuses a directory and keeps the file inside ``run_dir``; ``show_style`` is
+    also a bare name command because DIT matches ``-o`` against its bundled
+    catalog, so ``cwd=run_dir`` supplies the isolation.
 
     Args:
         spec (CommandSpec): the command to run.
         form (Mapping[str, object]): field id -> submitted value.
         run_dir (str | os.PathLike[str]): the per-job scratch directory.
+        format_name (str): ``"png"``, ``"svg"`` or ``"pdf"``; ``png`` when omitted
+            and ignored for a plain command.
 
     Returns:
         list[str]: the argv, ready to be prefixed by the interpreter.
+
+    Raises:
+        ValueError: if ``format_name`` is not a supported figure format, a fixed
+            input count is not met, a rendered output is a path rather than a
+            name, or ``requires_output`` names no usable artifact name.
     """
+    suffix = figure_format(format_name) if spec.figure else ""
     target_dir = Path(os.path.realpath(str(run_dir)))
+    if spec.input_count:
+        count = len(submitted_inputs(spec, form))
+        if count != spec.input_count:
+            raise ValueError(
+                f"{spec.name}: exactly {spec.input_count} files are required"
+            )
     argv: list[str] = [spec.name]
     for param in spec.params:
+        if param.web_only:
+            # The web layer consumes this field itself (stdin selection); it has
+            # no flag in Parameters and must never reach the argv.
+            continue
         value = _form_value(form, param)
         if param.name == "legends" and _is_blank_legend(value):
             # An explicitly blank legend list is not "unset": DIT hides the
@@ -1238,19 +2127,44 @@ def build_argv(
         if param.kind == "flag":
             argv.append(param.flag)
             continue
-        if spec.name in FIGURE_COMMANDS and param.name == "output":
-            # A figure always lands in <run_dir>/<command>.png, so a user supplied
-            # path must not leak a second -o into the argv.
+        if param.name == "output" and (spec.figure or spec.requires_output):
+            # A figure lands in <run_dir>/<command>.<format> and a requires_output
+            # plain command in <run_dir>/<output_name>; both are appended below.
+            # A user supplied path must not leak a second -o into the argv.
             continue
         tokens = _value_tokens(param, value)
         if param.name in ("output", "csv"):
             tokens = [_output_token(spec, param, tokens[0], target_dir)]
         argv.append(param.flag)
         argv.extend(tokens)
-    if spec.name in FIGURE_COMMANDS:
+    if spec.figure:
         argv.extend(
-            ["-ns", "-eg", FIGURE_ENGINE, "-o", str(target_dir / f"{spec.name}.png")]
+            [
+                "-ns",
+                "-eg",
+                FIGURE_ENGINE,
+                "-o",
+                str(target_dir / f"{spec.name}.{suffix}"),
+            ]
         )
+    elif spec.requires_output:
+        raw_name = str(spec.output_name).strip()
+        if (
+            raw_name in ("", ".", "..")
+            or "/" in raw_name
+            or "\\" in raw_name
+            or ".." in raw_name
+        ):
+            raise ValueError(
+                f"{spec.name}: requires_output without a usable output_name"
+            )
+        if spec.name in _BARE_OUTPUT_COMMANDS:
+            # DIT derives the artifact names from `-o` itself (dssp splits it at
+            # the first dot), so a directory component would escape or truncate;
+            # cwd=run_dir keeps the bare name inside the run directory.
+            argv.extend(["-o", raw_name])
+        else:
+            argv.extend(["-o", str(target_dir / raw_name)])
     return argv
 
 
@@ -1260,14 +2174,23 @@ def _implicit_output(spec: CommandSpec, param: ParamSpec) -> str | None:
     ``-csv`` is not among them: a blank csv field means "no table", so the run
     writes exactly the figure the user asked for. Leaving the extra file out is
     the default because a table nobody asked for is noise in the run directory.
+    A ``requires_output`` command normally does not declare ``output`` at all (the
+    server appends it); ``xvg_combine`` declares it for flag fidelity, and the
+    form value is ignored, so this is a defensive fallback for a future schema.
     """
-    if param.name == "output" and spec.name in WRITE_COMMANDS:
-        return _DEFAULT_OUTPUT_NAMES[spec.name]
+    if param.name == "output" and spec.requires_output:
+        return spec.output_name
     return None
 
 
 def _value_tokens(param: ParamSpec, value: object) -> list[str]:
-    """Render one non-empty form value as the argv tokens that follow its flag."""
+    """Render one non-empty form value as the argv tokens that follow its flag.
+
+    A ``file_multi`` value is a list of rows, and one row is one argv token.
+    ``xvg_ave_bar`` therefore reaches the CLI unchanged: its row already holds
+    the comma joined files of one group (``a,b``), and DIT splits that argument
+    itself instead of receiving one token per file.
+    """
     if param.kind in ("multi_text", "file_multi"):
         items = _as_sequence(value)
         if param.kind == "file_multi":
@@ -1291,7 +2214,14 @@ def _output_token(
     target_dir: Path,
 ) -> str:
     """Rebuild one output argument so that it cannot leave ``target_dir``."""
-    name = os.path.basename(str(raw).strip().replace("\\", "/")).strip()
+    text = str(raw).strip()
+    if param.filename_only and (
+        "/" in text or "\\" in text or ".." in text or text == "."
+    ):
+        raise ValueError(
+            f"{spec.name}: output must be a plain file name: {raw!r}"
+        )
+    name = os.path.basename(text.replace("\\", "/")).strip()
     if name in ("", ".", ".."):
         # A name with only path junk would otherwise resolve outside the run dir.
         name = f"{spec.name}.{'csv' if param.name == 'csv' else 'dat'}"
@@ -1401,13 +2331,12 @@ def _file_entry(full: Path, root_path: Path, kind: str) -> FileEntry | None:
 
 
 def scan_workspace(root: str | os.PathLike[str]) -> WorkspaceIndex:
-    """Index the files of a workspace: the two kinds a plotting command reads.
+    """Index the files of a workspace: the two kinds the plotting commands read.
 
-    Only ``.xvg`` and ``.xpm`` reach ``groups``. Every other suffix is skipped: no
-    web command consumes a ``.ndx`` or ``.gro`` any more, no command reads ``.pdb``
-    or ``.mdp``, and listing what cannot be acted on would break the "one entry per
-    command" rule. ``others`` is consequently always empty — the ascii dump
-    commands that used to fill it are not part of the web layer.
+    Only ``.xvg`` and ``.xpm`` reach ``groups``. Every other suffix is skipped
+    because this legacy index only feeds the two plotting families; commands that
+    read a ``.dat``, ``.ndx`` or ``.gro`` take their paths straight from the
+    path-driven file area. ``others`` is consequently always empty.
 
     Directories are walked without following symlinks, hidden entries are skipped,
     and a single directory contributes at most ``MAX_FILES_PER_DIR`` indexed files.
@@ -1475,10 +2404,16 @@ def picker_files(index: WorkspaceIndex) -> list[dict[str, str]]:
 
 
 def _artifact_kind(filename: str) -> str:
-    """Classify one produced file for the result panel."""
+    """Classify one produced file for the result panel.
+
+    ``.png`` / ``.svg`` stay ``"image"`` because a browser can render them in an
+    ``<img>``; a ``.pdf`` is a ``"document"``, offered as a download instead.
+    """
     suffix = os.path.splitext(filename)[1].lower()
     if suffix in ARTIFACT_IMAGE_SUFFIXES:
         return "image"
+    if suffix in ARTIFACT_DOCUMENT_SUFFIXES:
+        return "document"
     if suffix in ARTIFACT_TEXT_SUFFIXES:
         return "text"
     return "other"
@@ -1495,7 +2430,7 @@ def scan_artifacts(run_dir: str | os.PathLike[str]) -> list[Artifact]:
 
     Returns:
         list[Artifact]: artifacts sorted by relative path, each with size and kind
-        in ``{"image", "text", "other"}``.
+        in ``{"image", "document", "text", "other"}``.
     """
     root = Path(os.path.realpath(str(run_dir)))
     artifacts: list[Artifact] = []

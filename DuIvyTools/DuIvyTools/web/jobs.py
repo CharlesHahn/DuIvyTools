@@ -2,11 +2,19 @@
 jobs module is part of DuIvyTools. This module runs DIT commands in background
 subprocesses and buffers their output for the local web interface.
 
+A run starts on ``DEVNULL`` stdin, so a command that calls ``input()`` gets EOF
+instead of blocking the server. The one exception is an explicit ``stdin_text``
+(``find_center`` reads its index group there): the pipe is then fed one line and
+closed before the output watcher starts.
+
 Written by DuIvy and provided to you by GPLv3 license.
 """
 
+import logging
+import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -14,6 +22,10 @@ import time
 from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple, Union
+
+from .core import OutOfRoot, confine
+
+_LOG = logging.getLogger(__name__)
 
 LOG_LIMIT = 2000  # log lines kept in memory for one job
 MAX_JOBS = 18  # jobs kept in memory; only finished ones are evicted
@@ -25,6 +37,10 @@ REPLACE_GRACE_SECONDS = 2.0  # how long a replaced run gets before kill()
 # through sys.path and silently hits an installed copy in site-packages.
 DIT_ENTRY = Path(__file__).resolve().parent.parent / "DIT.py"
 LOG_FILENAME = "run.log"
+#: Marker ``app.py`` writes into the runs root it prepared. Retention only
+#: removes a run directory below a marked tree, i.e. scratch this application
+#: created, never a directory a mistyped ``--runs`` happened to point at.
+RUN_MARKER_NAME = ".dit_web"
 JOB_ID_BYTES = 4
 LINE_SEPARATORS = "\r\n"
 POLL_INTERVAL = 0.02  # exit polling step while a cancelled process drains
@@ -250,7 +266,8 @@ class JobManager:
         self._jobs: Dict[str, Job] = {}
 
     def start(self, command: str, command_argv: List[str],
-              run_dir: PathLike, *, replace: bool = False) -> Job:
+              run_dir: PathLike, *, replace: bool = False,
+              stdin_text: Optional[str] = None) -> Job:
         """Launch one run; ``command_argv`` already carries the DIT command name.
 
         With ``replace=True`` an active job is retired instead of raising
@@ -258,6 +275,12 @@ class JobManager:
         REPLACE_GRACE_SECONDS, killed. It stays in the table as cancelled
         history. The retirement runs outside ``self._lock``, so the manager
         keeps answering status polls while the old process dies.
+
+        ``stdin_text`` is the one line a command may read from its standard
+        input (``find_center`` asks for an index group). ``None`` keeps the
+        child on ``DEVNULL``, so DIT's ``input()`` gets EOF instead of blocking;
+        otherwise the text is written once and the pipe is closed before the
+        output watcher starts.
         """
         # The fixed prefix is the only part built here: core.build_argv() owns
         # the flags, so `command` stays display metadata for logs and the UI.
@@ -279,7 +302,7 @@ class JobManager:
                 self._retire(superseded)
                 with self._lock:
                     job = self._add_job_locked(command, argv, run_dir)
-            return self._launch(job)
+            return self._launch(job, stdin_text)
 
     def get(self, job_id: str) -> Optional[Job]:
         """The job with this id, or None."""
@@ -362,12 +385,16 @@ class JobManager:
             return
         _force_exit(process)
 
-    def _launch(self, job: Job) -> Job:
+    def _launch(self, job: Job, stdin_text: Optional[str] = None) -> Job:
         """Create the subprocess and the watcher, or mark the job as failed."""
         try:
             job.run_dir.mkdir(parents=True, exist_ok=True)
             job.open_log()
-            job.process = self._spawn(job.argv, **_popen_kwargs(job.run_dir))
+            job.process = self._spawn(
+                job.argv, **_popen_kwargs(job.run_dir, stdin_text)
+            )
+            if stdin_text is not None:
+                _feed_stdin(job.process, stdin_text)
         except OSError as error:
             job.fail_start(SPAWN_ERROR.format(error))
             return job
@@ -385,13 +412,48 @@ class JobManager:
             job.finish(_reap(process))
 
     def _trim_locked(self) -> None:
-        """Drop the oldest finished job while over capacity (never an active one)."""
+        """Drop the oldest finished job while over capacity (never an active one).
+
+        An evicted job is history: its in-memory log goes with it and so does its
+        run directory. ``_remove_run_dir`` confines that delete to ``runs_root``,
+        so a job that was handed a directory from somewhere else cannot make the
+        manager remove user data.
+        """
         while len(self._jobs) > self._max_jobs:
             stale = next((key for key, job in self._jobs.items()
                           if job.status not in ACTIVE_STATUSES), None)
             if stale is None:
                 return
-            del self._jobs[stale]
+            evicted = self._jobs.pop(stale)
+            evicted.close_log()
+            self._remove_run_dir(evicted.run_dir)
+
+    def _remove_run_dir(self, run_dir: PathLike) -> None:
+        """Delete one evicted run directory, strictly below ``runs_root``.
+
+        ``core.confine`` resolves the candidate and refuses anything outside the
+        runs root; the root itself is refused as well, because deleting the whole
+        scratch tree is the shutdown path's job, not retention's. A directory
+        that is already gone or that cannot be removed is only logged: cleanup
+        must never break the start of the run that triggered the eviction.
+        """
+        root = Path(os.path.realpath(str(self.runs_root)))
+        try:
+            target = confine(root, run_dir)
+        except OutOfRoot:
+            _LOG.warning("not removing %s: outside the runs root", run_dir)
+            return
+        if not (root / RUN_MARKER_NAME).is_file():
+            _LOG.warning(
+                "not removing %s: %s is missing", target, RUN_MARKER_NAME
+            )
+            return
+        if target == root or not target.is_dir():
+            return
+        try:
+            shutil.rmtree(target)
+        except OSError as error:
+            _LOG.warning("could not remove the run directory %s: %s", target, error)
 
     def _kill_after_grace_in_background(self, process: Optional[Any]) -> None:
         """Wait out the grace period off the request thread, then kill."""
@@ -409,12 +471,18 @@ class JobManager:
         _force_exit(process)
 
 
-def _popen_kwargs(run_dir: Path) -> Dict[str, Any]:
-    """Popen keyword arguments shared by every run."""
+def _popen_kwargs(run_dir: Path,
+                  stdin_text: Optional[str] = None) -> Dict[str, Any]:
+    """Popen keyword arguments shared by every run.
+
+    ``find_center()`` calls ``input()``: with an inherited stdin the child would
+    block forever, so an absent selection keeps ``DEVNULL`` and gets EOF. A
+    selection opens a pipe instead and :func:`_feed_stdin` writes it once.
+    """
     return {
-        # find_center() calls input(); with an inherited stdin the child would
-        # block forever, with DEVNULL it gets EOF and fails fast instead.
-        "stdin": subprocess.DEVNULL,
+        "stdin": (
+            subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL
+        ),
         "stdout": subprocess.PIPE,
         "stderr": subprocess.STDOUT,
         "text": True,
@@ -425,6 +493,27 @@ def _popen_kwargs(run_dir: Path) -> Dict[str, Any]:
         "encoding": "utf-8",
         "errors": "replace",
     }
+
+
+def _feed_stdin(process: Any, text: str) -> None:
+    """Write the one stdin line and close the pipe.
+
+    A process that already exited, or a fake whose stdin is not a writable
+    stream, must never turn a started run into a failed one: the child sees EOF
+    either way, so write errors are logged and swallowed.
+    """
+    stream = getattr(process, "stdin", None)
+    if stream is None:
+        return
+    try:
+        stream.write(text)
+    except (OSError, ValueError) as error:
+        _LOG.warning("could not write the stdin selection: %s", error)
+    finally:
+        try:
+            stream.close()
+        except (OSError, ValueError):
+            pass
 
 
 def _clamp_cursor(cursor: Any, low: int, high: int) -> int:

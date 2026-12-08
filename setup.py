@@ -3,7 +3,7 @@ author : charlie
 date : 20220220
 """
 
-from setuptools import setup
+from setuptools import find_packages, setup
 
 INSTALL_REQUIRES = ["matplotlib", "plotly", "numpy", "pandas", "scipy", "argparse", "colorama", "plotext"]
 
@@ -48,7 +48,7 @@ setup(
     url="https://github.com/CharlesHahn/DuIvyTools",
     download_url="https://github.com/CharlesHahn/DuIvyTools",
     platforms="cross-platform",
-    packages=["DuIvyTools"],
+    packages=find_packages(),
     install_requires=INSTALL_REQUIRES,
     extras_require={
         "test": TEST_REQUIRES + INSTALL_REQUIRES,

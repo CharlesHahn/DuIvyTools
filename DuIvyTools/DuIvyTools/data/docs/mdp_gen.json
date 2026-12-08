@@ -1,0 +1,41 @@
+{
+  "command": "mdp_gen",
+  "guide": {
+    "what": {
+      "en": "Copy one of the bundled GROMACS mdp templates into the run folder, keeping the template file name.",
+      "zh": "把内置的 GROMACS mdp 模板复制到运行文件夹里，文件名沿用模板名。"
+    },
+    "when": {
+      "en": "Use it to start a new mdp from a working template such as em.mdp, nvt.mdp, npt.mdp or md.mdp.",
+      "zh": "想从可用的模板开始改 mdp 时用它，例如 em.mdp、nvt.mdp、npt.mdp 或 md.mdp。"
+    },
+    "needs": {
+      "en": "No input file. Pick a template with -o; the page lists the templates found in data/mdps.",
+      "zh": "不需要输入文件。用 -o 选一个模板；网页会列出 data/mdps 里找到的模板。"
+    }
+  },
+  "params": {
+    "output": {
+      "plain": {
+        "en": "The bundled mdp template to copy into the run folder.",
+        "zh": "要复制到运行文件夹里的内置 mdp 模板。"
+      },
+      "accepts": {
+        "en": "Pick one of the template names the page lists, for example nvt.mdp. Free text is rejected.",
+        "zh": "从网页列出的模板名里选一个，例如 nvt.mdp；手填别的名字会被拒绝。"
+      },
+      "blank": {
+        "en": "Empty runs mdp_gen without -o, which only prints the available template names.",
+        "zh": "留空等于不带 -o 运行，只会打印可用的模板名。"
+      },
+      "effect": {
+        "en": "The chosen template is copied under the same name; the copy appears in the Files list.",
+        "zh": "选中的模板会以同名文件复制出来，出现在 Files 列表里。"
+      },
+      "pitfall": {
+        "en": "A name that is not in the shipped data/mdps list is refused instead of creating an empty file.",
+        "zh": "名字不在内置 data/mdps 列表里会被拒绝，不会生成空文件。"
+      }
+    }
+  }
+}

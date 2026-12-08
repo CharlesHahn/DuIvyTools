@@ -45,7 +45,7 @@ SERIES_MODE = "series"
 XY_MODE = "xy"
 NONE_MODE = "none"
 
-#: How each plotted command reads ``-c``. ``series`` ticks one y column per file,
+#: How each column command reads ``-c``. ``series`` ticks one y column per file,
 #: ``xy`` one x/y pair, ``none`` has no column selection at all.
 COLUMNS_MODE_BY_COMMAND: dict[str, str] = {
     "xvg_compare": SERIES_MODE,
@@ -54,6 +54,7 @@ COLUMNS_MODE_BY_COMMAND: dict[str, str] = {
     "xvg_box_compare": SERIES_MODE,
     "xvg_ave_bar": SERIES_MODE,
     "xvg_show_scatter": XY_MODE,
+    "xvg_combine": SERIES_MODE,
     "xvg_show": NONE_MODE,
     "xvg_rama": NONE_MODE,
     "xpm_show": NONE_MODE,
@@ -62,6 +63,12 @@ DEFAULT_COLUMNS_MODE = NONE_MODE
 
 #: Commands whose single ``-c`` value applies to the whole file selection.
 SHARED_COLUMN_COMMANDS: frozenset[str] = frozenset({"xvg_ave_bar"})
+
+#: Series commands whose ``-c`` also accepts column 0. ``xvg_combine`` is the
+#: only one: it copies every ticked column into its output, so the time column of
+#: the first file becomes the x axis of the combined file. A plotting command
+#: draws its own x axis and keeps ``-c`` for y columns only.
+TIME_COLUMN_COMMANDS: frozenset[str] = frozenset({"xvg_combine"})
 
 #: Defaults a command applies in its own body instead of declaring them on the
 #: argparse option. They are only a fallback: a value already present in the
@@ -75,11 +82,25 @@ COMMAND_DEFAULTS: dict[str, dict[str, str]] = {
 #: Commands that tick every y column by default (a stack shows all layers).
 STACK_COLUMN_COMMANDS: frozenset[str] = frozenset({"xvg_show_stack"})
 
-KIND_BY_SUFFIX: dict[str, str] = {".xvg": "xvg", ".xpm": "xpm"}
-COMMAND_KIND_BY_PREFIX: dict[str, str] = {"xvg": "xvg", "xpm": "xpm"}
+#: Every suffix the web layer can inspect. Only ``xvg`` / ``xpm`` are parsed:
+#: an ``ndx`` / ``gro`` / ``dat`` input has no column concept, so it is accepted
+#: without touching the file and contributes no metadata or columns.
+KIND_BY_SUFFIX: dict[str, str] = {
+    ".xvg": "xvg",
+    ".xpm": "xpm",
+    ".dat": "dat",
+    ".ndx": "ndx",
+    ".gro": "gro",
+}
+COMMAND_KIND_BY_PREFIX: dict[str, str] = {
+    "xvg": "xvg",
+    "xpm": "xpm",
+    "ndx": "ndx",
+}
 DEFAULT_COMMAND_KIND = "xvg"
 
 #: Column 0 is the x axis, so the first tickable y column is index 1.
+TIME_COLUMN_INDEX = 0
 FIRST_COLUMN_INDEX = 1
 XY_COLUMN_COUNT = 2
 COLUMN_SEPARATOR = ","
@@ -151,7 +172,7 @@ def command_kind(command: str) -> str:
         command (str): the DIT command name.
 
     Returns:
-        str: ``"xvg"`` or ``"xpm"``.
+        str: one of the ``KIND_BY_SUFFIX`` values.
     """
     prefix = command.split("_", 1)[0]
     return COMMAND_KIND_BY_PREFIX.get(prefix, DEFAULT_COMMAND_KIND)
@@ -350,15 +371,23 @@ def _iter_lines(path: str) -> Iterator[str]:
 def _inspect_file(path: str) -> tuple[FileHeader | None, str]:
     """Parse one file's header, turning every failure into an error message.
 
+    An input kind without a header parser (``ndx``, ``gro``, ``dat``) is accepted
+    as-is: those files have no columns, so the module must not read them at all
+    and cannot fail on a format it does not understand. ``FileHeader.kind`` still
+    names the family, so the payload stays truthful.
+
     Args:
         path (str): the absolute path of the file.
 
     Returns:
         tuple[FileHeader | None, str]: the header, or ``None`` and the message.
     """
-    parser = _PARSERS_BY_KIND.get(_kind_of(path))
-    if parser is None:
+    kind = _kind_of(path)
+    if not kind:
         return None, UNSUPPORTED_FILE
+    parser = _PARSERS_BY_KIND.get(kind)
+    if parser is None:
+        return FileHeader(kind=kind), ""
     try:
         return parser(_iter_lines(path)), ""
     except OSError:
@@ -372,7 +401,7 @@ def _kind_of(path: str) -> str:
         path (str): the absolute path of the file.
 
     Returns:
-        str: ``"xvg"``, ``"xpm"`` or ``""``.
+        str: one of the ``KIND_BY_SUFFIX`` values, or ``""``.
     """
     return KIND_BY_SUFFIX.get(os.path.splitext(path)[1].lower(), "")
 
@@ -385,7 +414,7 @@ def _kind_of(path: str) -> str:
 def _selected_indices(
     command: str, mode: str, header: FileHeader, position: int
 ) -> tuple[int, ...]:
-    """Return the y column indices one file ticks by default.
+    """Return the column indices one file ticks by default.
 
     Args:
         command (str): the DIT command name.
@@ -396,6 +425,8 @@ def _selected_indices(
     Returns:
         tuple[int, ...]: the selected column indices, empty when none is ticked.
     """
+    if command in TIME_COLUMN_COMMANDS:
+        return _combined_indices(header, position)
     available = tuple(range(FIRST_COLUMN_INDEX, header.column_count))
     if not available or mode == NONE_MODE:
         return ()
@@ -406,6 +437,30 @@ def _selected_indices(
     if command in SHARED_COLUMN_COMMANDS and position:
         return ()
     return available[:1]
+
+
+def _combined_indices(header: FileHeader, position: int) -> tuple[int, ...]:
+    """Return the default columns of one ``xvg_combine`` input.
+
+    The command copies the ticked columns into the output, and the first data
+    column becomes its x axis, so the first file contributes its time column
+    (0) plus the first y column. Every later file contributes the first y column
+    only: its time column would be a second x axis, which the output cannot hold.
+    A file without any data line has nothing to tick.
+
+    Args:
+        header (FileHeader): the parsed header of the file.
+        position (int): index of the file among the readable ones.
+
+    Returns:
+        tuple[int, ...]: the ticked indices in ascending order.
+    """
+    if not header.column_count:
+        return ()
+    y_columns = tuple(range(FIRST_COLUMN_INDEX, header.column_count))[:1]
+    if position:
+        return y_columns
+    return (TIME_COLUMN_INDEX,) + y_columns
 
 
 def _column_defaults(
@@ -468,8 +523,12 @@ def inspection_payload(
         ``errors``, as documented for the route.
     """
     mode = columns_mode(command)
-    headers, selections, files, failures = _inspect_all(paths, command, mode, errors)
-    metadata = _metadata(command, mode, headers, selections, param_defaults)
+    headers, selections, files, failures, readable_paths = _inspect_all(
+        paths, command, mode, errors
+    )
+    metadata = _metadata(
+        command, mode, headers, readable_paths, selections, param_defaults
+    )
     defaults = _defaults_payload(
         command, param_defaults, metadata, _column_defaults(command, mode, selections)
     )
@@ -486,6 +545,7 @@ def _inspect_all(
     list[tuple[int, ...]],
     list[dict[str, Any]],
     list[dict[str, str]],
+    list[str],
 ]:
     """Inspect the first files of one request, skipping the unreadable ones.
 
@@ -497,12 +557,15 @@ def _inspect_all(
 
     Returns:
         tuple[list[FileHeader], list[tuple[int, ...]], list[dict[str, Any]],
-        list[dict[str, str]]]: headers, selections, file entries and errors.
+        list[dict[str, str]], list[str]]: headers, selections, file entries,
+        errors and the paths of the readable files, in file order.
     """
     headers: list[FileHeader] = []
     selections: list[tuple[int, ...]] = []
     files: list[dict[str, Any]] = []
+    readable_paths: list[str] = []
     failures = [dict(error) for error in errors]
+    include_x = command in TIME_COLUMN_COMMANDS
     for path in list(paths)[:MAX_INSPECT_FILES]:
         header, message = _inspect_file(path)
         if header is None:
@@ -511,12 +574,17 @@ def _inspect_all(
         selected = _selected_indices(command, mode, header, len(headers))
         headers.append(header)
         selections.append(selected)
-        files.append(_file_payload(path, header, selected, mode))
-    return headers, selections, files, failures
+        readable_paths.append(path)
+        files.append(_file_payload(path, header, selected, mode, include_x))
+    return headers, selections, files, failures, readable_paths
 
 
 def _file_payload(
-    path: str, header: FileHeader, selected: tuple[int, ...], mode: str = "series"
+    path: str,
+    header: FileHeader,
+    selected: tuple[int, ...],
+    mode: str = "series",
+    include_x: bool = False,
 ) -> dict[str, Any]:
     """Build one entry of the ``files`` array.
 
@@ -524,6 +592,8 @@ def _file_payload(
         path (str): the absolute path of the file.
         header (FileHeader): the parsed header of the file.
         selected (tuple[int, ...]): the y column indices ticked by default.
+        mode (str): the column mode of the command.
+        include_x (bool): offer column 0 (the x axis) as a tickable column.
 
     Returns:
         dict[str, Any]: the file entry, with its tickable y columns.
@@ -535,24 +605,29 @@ def _file_payload(
         "xlabel": header.xlabel,
         "ylabel": header.ylabel,
         "rows": header.rows,
-        "columns": _columns_payload(header, selected, mode),
+        "columns": _columns_payload(header, selected, mode, include_x),
     }
 
 
 def _columns_payload(
-    header: FileHeader, selected: tuple[int, ...], mode: str = "series"
+    header: FileHeader,
+    selected: tuple[int, ...],
+    mode: str = "series",
+    include_x: bool = False,
 ) -> list[dict[str, Any]]:
-    """Build the tickable y columns of one file, in column order.
+    """Build the tickable columns of one file, in column order.
 
     Args:
         header (FileHeader): the parsed header of the file.
-        selected (tuple[int, ...]): the y column indices ticked by default.
+        selected (tuple[int, ...]): the column indices ticked by default.
+        mode (str): the column mode of the command.
+        include_x (bool): offer column 0 (the x axis) as a tickable column.
 
     Returns:
         list[dict[str, Any]]: ``index`` (0-based, x is 0), ``label`` and
-        ``selected`` entries; empty when the file has no y column.
+        ``selected`` entries; empty when the file has no column to offer.
     """
-    first = 0 if mode == "xy" else FIRST_COLUMN_INDEX
+    first = 0 if mode == "xy" or include_x else FIRST_COLUMN_INDEX
     indices = range(first, header.column_count)
     labels = _unique_labels([_column_label(header, index) for index in indices])
     return [
@@ -630,14 +705,27 @@ def _legends(
     command: str,
     mode: str,
     headers: Sequence[FileHeader],
+    paths: Sequence[str],
     selections: Sequence[tuple[int, ...]],
 ) -> list[str]:
     """Return the labels of the selected columns, in the order ``-l`` takes them.
+
+    A scatter takes one legend per file, not per column: DIT refuses any other
+    count and defaults each legend to the input path it was given. The basename
+    without its suffix is the readable part of that default, since the web layer
+    always passes absolute paths.
+
+    ``xvg_combine`` copies the ticked columns into a new xvg file. Its first file
+    also ticks column 0, the time column that becomes the new x axis, and DIT
+    expects one legend per *data* column, i.e. one less than the ticked columns.
+    That time column therefore contributes no legend.
 
     Args:
         command (str): the DIT command name.
         mode (str): the column mode of the command.
         headers (Sequence[FileHeader]): the parsed headers, in file order.
+        paths (Sequence[str]): the absolute paths of the readable files, in the
+            same order as ``headers``.
         selections (Sequence[tuple[int, ...]]): selected indices per file.
 
     Returns:
@@ -645,20 +733,44 @@ def _legends(
     """
     if mode == NONE_MODE:
         return []
+    if mode == XY_MODE:
+        return [_file_legend(path) for path in paths]
     pairs = list(zip(headers, selections))
-    if mode == XY_MODE or command in SHARED_COLUMN_COMMANDS:
+    if command in SHARED_COLUMN_COMMANDS:
         pairs = pairs[:1]
+    drop_time = command in TIME_COLUMN_COMMANDS
     return [
         _column_label(header, index)
-        for header, selected in pairs
+        for position, (header, selected) in enumerate(pairs)
         for index in selected
+        if not (drop_time and not position and index == TIME_COLUMN_INDEX)
     ]
+
+
+def _file_legend(path: str) -> str:
+    """Return the legend a scatter shows for one file.
+
+    DIT's own default is ``xvg.xvgfile``, the path exactly as written on the
+    command line. The web layer passes absolute paths, so the file name is the
+    readable part of that default; the suffix is dropped because a legend names
+    the data, not the container.
+
+    Args:
+        path (str): the absolute path of one input file.
+
+    Returns:
+        str: the basename without its suffix.
+    """
+    name = os.path.basename(path)
+    stem, _suffix = os.path.splitext(name)
+    return stem or name
 
 
 def _metadata(
     command: str,
     mode: str,
     headers: Sequence[FileHeader],
+    paths: Sequence[str],
     selections: Sequence[tuple[int, ...]],
     declared: Mapping[str, str],
 ) -> dict[str, Any]:
@@ -668,6 +780,8 @@ def _metadata(
         command (str): the DIT command name.
         mode (str): the column mode of the command.
         headers (Sequence[FileHeader]): the parsed headers, in file order.
+        paths (Sequence[str]): the absolute paths of the readable files, in the
+            same order as ``headers``.
         selections (Sequence[tuple[int, ...]]): selected indices per file.
         declared (Mapping[str, str]): every declared parameter name.
 
@@ -683,7 +797,7 @@ def _metadata(
         "xlabel": first.xlabel,
         "ylabel": first.ylabel,
     }
-    legends = _legends(command, mode, headers, selections)
+    legends = _legends(command, mode, headers, paths, selections)
     if legends:
         found["legends"] = legends
     return {key: value for key, value in found.items() if value and key in declared}

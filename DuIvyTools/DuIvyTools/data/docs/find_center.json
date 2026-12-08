@@ -1,0 +1,85 @@
+{
+  "command": "find_center",
+  "guide": {
+    "what": {
+      "en": "Find the atom nearest the geometric center of a gro file, or of one index group, and print it.",
+      "zh": "在 gro 的全部原子或某个 ndx 组里，找出离几何中心最近的原子并打印出来。"
+    },
+    "when": {
+      "en": "When a structure is available and you need the atom closest to a group center, e.g. to pick a reference atom.",
+      "zh": "手头有结构文件、需要找某个组中心附近的原子时用，例如挑一个参考原子。"
+    },
+    "needs": {
+      "en": "One .gro file is required; one .ndx file is optional and adds the group selection. With an ndx, fill Group with a group name or number.",
+      "zh": "必须有一个 .gro 文件，可再给一个 .ndx 文件来选组。给了 ndx 就要在 Group 里填组名或组号。"
+    }
+  },
+  "params": {
+    "input": {
+      "plain": {
+        "en": "The structure file, and optionally one index file that selects the atom group.",
+        "zh": "结构文件，可选再加一个 index 文件来指定原子组。"
+      },
+      "accepts": {
+        "en": "One .gro file is required. Add at most one .ndx file to choose a group; without it the center covers every atom.",
+        "zh": "必须有一个 .gro 文件；最多再加一个 .ndx 文件选组，不选则用全部原子。"
+      },
+      "blank": {
+        "en": "Required: a run without a .gro file stops before it starts.",
+        "zh": "必填：没有 .gro 文件会在开始前就报错。"
+      },
+      "effect": {
+        "en": "The gro file supplies the coordinates; the ndx file supplies the group whose geometric center is computed.",
+        "zh": "gro 提供坐标，ndx 提供要计算几何中心的原子组。"
+      },
+      "pitfall": {
+        "en": "Only one file per suffix: two .gro or two .ndx files are refused instead of silently using the first.",
+        "zh": "每种后缀只能一个文件：两个 .gro 或两个 .ndx 会被拒绝，不会悄悄只用第一个。"
+      }
+    },
+    "mode": {
+      "plain": {
+        "en": "Widen the search for the nearest atom from the selected group to every atom of the gro file.",
+        "zh": "把最近原子的搜索范围从所选组扩大到 gro 的全部原子。"
+      },
+      "accepts": {
+        "en": "Choose AllAtoms. Leave Default to search only inside the group whose center is computed.",
+        "zh": "选 AllAtoms；留空 Default 就只在算中心的那个组里找。"
+      },
+      "blank": {
+        "en": "Default: search the selected group, or every atom when no .ndx file is given.",
+        "zh": "默认：在所选组里找；没有 .ndx 时在全部原子里找。"
+      },
+      "effect": {
+        "en": "The printed center stays the center of the group; only the candidate atoms change.",
+        "zh": "打印的中心不变，仍是被选组的中心；变的只是参与比较的原子。"
+      },
+      "pitfall": {
+        "en": "AllAtoms still needs the group when an ndx file is given: that group supplies the center.",
+        "zh": "给了 ndx 时 AllAtoms 仍然需要选组，因为中心由该组算出。"
+      }
+    },
+    "group": {
+      "plain": {
+        "en": "The index group whose geometric center is computed, typed as the name or number ndx_show prints.",
+        "zh": "要算几何中心的 ndx 组，填 ndx_show 列出的组名或组号。"
+      },
+      "accepts": {
+        "en": "Type a name such as Protein or a number such as 1. Run ndx_show first to see the exact names. Required whenever an .ndx file is selected.",
+        "zh": "填组名（例如 Protein）或组号（例如 1）；先用 ndx_show 看准确名字。选了 .ndx 就必填。"
+      },
+      "blank": {
+        "en": "Ignored when no .ndx file is selected; the center then covers every atom.",
+        "zh": "没选 .ndx 时忽略；此时中心按全部原子计算。"
+      },
+      "effect": {
+        "en": "The line is written to the command's stdin, which is where find_center asks for the group.",
+        "zh": "这一行会写进命令的 stdin，find_center 正是从那里读取组选择。"
+      },
+      "pitfall": {
+        "en": "A wrong name makes DIT ask again on an exhausted stdin and the run fails; check the name with ndx_show.",
+        "zh": "组名写错时 DIT 会再次询问，但 stdin 已空，运行会失败；先用 ndx_show 核对。"
+      }
+    }
+  }
+}

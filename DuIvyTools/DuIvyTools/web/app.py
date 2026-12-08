@@ -3,17 +3,18 @@ app module is part of DuIvyTools. This module is the transport layer of the loca
 web interface: the FastAPI application factory, the routes, the response headers
 and the three error channels.
 
-The interface is a workbench with the nine DIT plotting commands on the left and
-the parameters of the selected command plus the one button that draws on the
-right. The right column has two tabs: the command options of the selected
+The interface is a workbench with the DIT commands on the left and the
+parameters of the selected command plus the one button that runs it on the right.
+Plotting commands draw a figure; plain commands (``figure=False``) print text or
+write a file, so their result area is a log pane plus the download list. The right column has two tabs: the command options of the selected
 command, and the Plot style sheet of the session. The style sheet is edited
 through ``POST /api/style`` (state only) and is written into the run directory
 as ``{preset}.mplstyle`` when a run starts, where DIT's own ``load_style()``
 picks it up. The file area is path driven: every input row is one absolute path
 the user browsed through the native dialog (picker mode), through the browser
 dialog backed by ``fsbrowse.py`` (server mode), dropped onto the page (a copy is
-stored under ``<runs>/uploads``) or typed by hand. Six of the nine commands take
-several files, so the rows are a list the user adds to and removes from, much
+stored under ``<runs>/uploads``) or typed by hand. Several commands take more
+than one file, so the rows are a list the user adds to and removes from, much
 like ``-c``. A command is chosen by navigating to ``/?command=<name>``; the
 browser edits the form locally and ``static/app.js`` posts one
 ``POST /api/render`` when the user clicks that button. Nothing is drawn on page
@@ -46,11 +47,15 @@ the application shuts down.
 
 Template contract (variable names ``workbench.html`` relies on):
 
-* ``spec``, ``input_kind``, ``browse_mode``, ``browse_start``, ``values`` (the
+* ``spec``, ``input_kind`` (the primary family), ``input_kinds`` (every family
+  the file area and the dialogs accept), ``input_hint`` (the rendered suffix
+  hint), ``input_required`` (``False`` lets the file area stay empty),
+  ``browse_mode``, ``browse_start``, ``values`` (the
   argparse defaults of the command), ``placeholders``, ``columns_shared``;
 * ``visible_params`` / ``advanced_params`` (``ParamSpec`` objects, data tier
   first);
-* ``commands`` (the nine left column entries), ``error``;
+* ``commands`` (the left column entries), ``page_notice`` (a banner the plain
+  command may need, empty otherwise), ``error``;
 * ``param_docs`` (the merged bilingual entry of every rendered parameter, keyed
   by name) and ``command_guides`` (every command guide, injected as JSON);
 * ``error.html``: ``code``, ``message``.
@@ -98,8 +103,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.templating import Jinja2Templates
 
-from . import core, docs, fsbrowse, inspect, mplstyle
-from .jobs import Job, JobManager, Spawn
+from . import core, docs, fsbrowse, inspect, mplstyle, picker
+from .jobs import Job, JobManager, RUN_MARKER_NAME, Spawn
 from .picker import pick_file, picker_available
 
 # --------------------------------------------------------------------------- #
@@ -121,13 +126,10 @@ MISSING_TEMPLATE = "missing template: {}"
 #: directory ``dit web`` was started in when the application is built.
 RUNS_DIR_NAME = "DIT_web_run"
 
-#: Marker written into the runs root. It is what proves "this directory is ours",
-#: so neither the start-up wipe nor the shutdown delete ever touches a directory
-#: that ``--runs`` was pointed at by accident.
-RUN_MARKER_NAME = ".dit_web"
-
 #: Probe written (and removed again) to prove the runs root is really writable
 #: before anything else happens, instead of failing when the user clicks Draw.
+#: The ownership marker itself (``RUN_MARKER_NAME``) lives in ``jobs.py``, whose
+#: retention delete reads it too.
 RUN_PROBE_NAME = ".dit_web_probe"
 
 _LOGGER = logging.getLogger(__name__)
@@ -144,6 +146,19 @@ BROWSER_DELAY = 0.5
 #: Command the workbench opens on when ``?command=`` is absent.
 DEFAULT_COMMAND = "xvg_show"
 
+#: Notice rendered above the workbench when a plain command offers no choice at
+#: all, e.g. ``mdp_gen`` in an install whose ``data/mdps`` tree is missing.
+NO_MDP_TEMPLATES = (
+    "No .mdp template was found in data/mdps: mdp_gen cannot generate a file."
+)
+
+#: ``find_center`` asks DIT for a group name only when an index file is given;
+#: the page points at ``ndx_show`` so the user can look the names up first.
+FIND_CENTER_GROUP_NOTICE = (
+    "With an .ndx file, fill Group with a group name or number. Run ndx_show"
+    " first if you do not know the names."
+)
+
 #: Style preset a session opens on: the DIT sheet. ``custom`` therefore starts
 #: out equal to DIT, and the shipped names are the ones the panel offers.
 DEFAULT_STYLE_PRESET = "DIT"
@@ -152,9 +167,11 @@ STYLE_PRESET_NAMES: tuple[str, ...] = mplstyle.PRESET_NAMES + (
 )
 
 #: Fields the parameter panel never renders. ``-f`` belongs to the path rows of
-#: the file area, and ``-o`` is rebuilt by ``build_argv`` inside the run
-#: directory, so a user supplied value would be dropped without notice.
-HIDDEN_PARAMS = frozenset({"input", "output"})
+#: the file area. ``-o`` is hidden for a figure command (``build_argv`` owns the
+#: figure path) and for a ``requires_output`` plain command (``build_argv`` owns
+#: ``output_name``); the plain commands that do render it (``xvg_ave``,
+#: ``mdp_gen``, ``show_style``) declare their own field.
+HIDDEN_PARAMS = frozenset({"input"})
 
 #: Rendering order of the visible tiers: what the figure *is* comes first, the
 #: annotations it only carries come second.
@@ -183,9 +200,16 @@ DEFAULT_BROWSE_MODE = "server"
 DEFAULT_BROWSE_KIND = "xvg"
 
 #: Uploaded copies live below the runs root, so the existing shutdown delete of
-#: that tree removes them without a second lifecycle to maintain.
+#: that tree removes them without a second lifecycle to maintain. The accepted
+#: suffixes are derived from ``core.INPUT_SUFFIXES``, i.e. exactly the families
+#: a web command can read.
 UPLOAD_DIR_NAME = "uploads"
-UPLOAD_SUFFIXES: tuple[str, ...] = (".xvg", ".xpm")
+UPLOAD_SUFFIXES: tuple[str, ...] = tuple(
+    suffix
+    for kind, suffixes in core.INPUT_SUFFIXES.items()
+    if kind != "none"
+    for suffix in suffixes
+)
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 UPLOAD_DIR_TOKEN_LENGTH = 8
 
@@ -219,8 +243,12 @@ SECURITY_HEADERS: dict[str, str] = {
 
 STATUS_INTERNAL_ERROR = 500
 STATUS_UNAUTHORIZED = 401
+STATUS_TOO_LARGE = 413
 STATUS_UNPROCESSABLE = 422
 ELAPSED_DECIMALS = 1
+
+#: How many recent jobs ``GET /api/jobs`` reports, newest first.
+JOBS_HISTORY_LIMIT = 20
 
 INTERNAL_ERROR = "internal error"
 JOB_NOT_FOUND = "job not found"
@@ -239,11 +267,15 @@ BAD_BODY = "request body is not valid JSON"
 BAD_FORM = "form must be an object"
 BAD_FILES = "files must be a list of file paths"
 NO_FILES = "select at least one file"
+ONE_FILE_ONLY = "this command takes one file; {} were given"
 NO_CHART = "this job has no image artifact"
 COLUMN_MISMATCH = "fill one column row per file ({} files)"
 NO_UPLOAD = "no file was uploaded"
 BAD_UPLOAD_NAME = "invalid upload file name"
 UPLOAD_TOO_LARGE = "file exceeds 200 MB: {}"
+UPLOAD_TOO_LARGE_REQUEST = "upload request exceeds {} MB".format(
+    MAX_UPLOAD_BYTES // (1024 * 1024)
+)
 UPLOAD_FAILED = "cannot save the uploaded file: {}"
 UPLOAD_TYPE = "file type must be: {}"
 
@@ -537,7 +569,11 @@ def _register_routes(application: FastAPI) -> None:
     application.add_api_route(
         COLORMAP_PREFIX + "{name}.png", _api_colormap, methods=["GET"]
     )
+    application.add_api_route("/api/jobs", _api_jobs, methods=["GET"])
     application.add_api_route("/api/job/{job_id}", _api_job, methods=["GET"])
+    application.add_api_route(
+        "/api/job/{job_id}/log", _api_job_log, methods=["GET"]
+    )
     application.add_api_route(
         "/api/job/{job_id}/cancel", _api_cancel, methods=["POST"]
     )
@@ -564,6 +600,13 @@ def _index(request: Request) -> Response:
         {
             "spec": spec,
             "input_kind": core.input_kind_of(spec),
+            "input_kinds": list(core.input_kinds_of(spec)),
+            "input_hint": " / ".join(
+                "." + kind for kind in core.input_kinds_of(spec)
+                if kind != "none"
+            ),
+            "input_required": spec.input_required,
+            "page_notice": _page_notice(spec),
             "commands": _command_rows(spec.name),
             "columns_hint": COLUMNS_HINT,
             "param_docs": _param_docs(spec),
@@ -583,21 +626,27 @@ def _resolve_command(raw: str | None) -> core.CommandSpec:
 
 
 def _accepts_multiple(spec: core.CommandSpec) -> bool:
-    """Tell whether a command draws one figure from several input files."""
-    return spec.multi_file
+    """Tell whether the file area may hand this command several rows.
+
+    A multi-file figure command takes a list of files; a multi-family command
+    (``find_center`` reads a gro file plus an optional ndx file) needs one row
+    per family, so it also grows the list even though it draws no figure.
+    """
+    return spec.multi_file or len(spec.input_kinds) > 1
 
 
 def _command_rows(current: str) -> list[dict[str, Any]]:
-    """The nine left column entries, flat and in ``core`` order.
+    """The left column entries, grouped (``xvg`` / ``xpm`` / ``other``).
 
     The href only carries the command: the input paths live in the form of the
     page, and switching command keeps whatever the user already typed, because
     that is client side state. ``summary`` and ``example`` feed the hover tip of
-    one entry; both are English help strings of the CLI.
+    one entry; both are English help strings of the CLI. ``group`` lets a caller
+    style the three blocks without inventing a second command name.
     """
     rows: list[dict[str, Any]] = []
-    for kind in core.SUPPORTED_INPUT_KINDS:
-        for name in core.COMMANDS_FOR_INPUT.get(kind, ()):
+    for group in core.COMMAND_GROUPS:
+        for name in core.COMMANDS_FOR_INPUT.get(group, ()):
             spec = core.COMMANDS[name]
             rows.append(
                 {
@@ -605,10 +654,30 @@ def _command_rows(current: str) -> list[dict[str, Any]]:
                     "label": spec.label,
                     "summary": spec.summary,
                     "example": spec.example,
+                    "group": group,
                     "active": name == current,
                 }
             )
     return rows
+
+
+def _page_notice(spec: core.CommandSpec) -> str:
+    """The page level warning of one command, empty when it has none.
+
+    ``find_center`` always says how the group is chosen, because the form field
+    is meaningless until an index file is added. ``mdp_gen`` can only offer the
+    templates that were found at start up: when the packaged ``data/mdps`` tree
+    is missing, the choice is empty and the page must say why instead of showing
+    a selector whose only option is ``Default``.
+    """
+    if spec.name == "find_center":
+        return FIND_CENTER_GROUP_NOTICE
+    if spec.name != "mdp_gen":
+        return ""
+    for param in spec.params:
+        if param.name == "output":
+            return "" if param.choices else NO_MDP_TEMPLATES
+    return NO_MDP_TEMPLATES
 
 
 # --------------------------------------------------------------------------- #
@@ -628,15 +697,24 @@ async def _api_render(request: Request) -> Response:
     stack up runs.
     """
     context = _context(request)
-    spec, files, values = _render_request(await _json_body(request))
+    payload = await _json_body(request)
+    spec, files, values = _render_request(payload)
+    if spec.figure:
+        format_name, format_error = _render_format(payload)
+    else:
+        # A plain command has no image to save, so an unrelated format member
+        # must not reject an otherwise valid run.
+        format_name, format_error = core.DEFAULT_FIGURE_FORMAT, None
     form, errors = _render_form(spec, files, values)
+    if format_error is not None:
+        errors.insert(0, format_error)
     if not errors:
         errors = core.validate(spec, form)
     if errors:
         return JSONResponse(
             {"errors": _field_errors_payload(errors)}, status_code=400
         )
-    return _start_render(context, spec, form)
+    return _start_render(context, spec, form, format_name)
 
 
 async def _api_style(request: Request) -> Response:
@@ -730,15 +808,45 @@ def _render_request(
     return spec, files, values
 
 
+def _render_format(
+    payload: Mapping[str, object],
+) -> tuple[str, core.FieldError | None]:
+    """The requested figure format, or the field error that rejects it.
+
+    The member is optional: an absent or blank ``format`` means ``png``, so every
+    existing client keeps working. Only the three names ``core`` advertises are
+    accepted; anything else is a client error on the ``format`` field.
+    """
+    try:
+        return core.figure_format(payload.get("format")), None
+    except ValueError as error:
+        return core.DEFAULT_FIGURE_FORMAT, core.FieldError("format", str(error))
+
+
 def _start_render(
-    context: _Context, spec: core.CommandSpec, form: Mapping[str, object]
+    context: _Context,
+    spec: core.CommandSpec,
+    form: Mapping[str, object],
+    format_name: str = core.DEFAULT_FIGURE_FORMAT,
 ) -> Response:
-    """Mint the run directory, drop the style sheet in, build argv, launch."""
+    """Mint the run directory, drop the style sheet in, build argv, launch.
+
+    Only a figure command receives the session style sheet: a plain command does
+    not plot, and a stray ``.mplstyle`` in its run directory would only become an
+    artifact the interface never asked for.
+    """
     try:
         run_dir = _new_run_dir(context.runs_root)
-        _write_style_file(context, run_dir)
-        argv = core.build_argv(spec, form, run_dir)
-        job = context.manager.start(spec.name, argv, run_dir, replace=True)
+        if spec.figure:
+            _write_style_file(context, run_dir)
+        argv = core.build_argv(spec, form, run_dir, format_name)
+        job = context.manager.start(
+            spec.name,
+            argv,
+            run_dir,
+            replace=True,
+            stdin_text=core.stdin_text(spec, form),
+        )
     except (OSError, ValueError) as error:
         return JSONResponse({"error": str(error)}, status_code=400)
     return JSONResponse({"job_id": job.id, "argv": argv})
@@ -754,8 +862,10 @@ def _render_form(
     The submitted values are kept by ``ParamSpec.name`` and only for parameters
     the command actually declares; the file list is derived from the ``files``
     member instead. Every row is resolved once here, so the validation errors and
-    the argv both see the same absolute path. A single file command keeps the
-    first row and drops the rest.
+    the argv both see the same absolute path. A command that takes one file
+    refuses a longer row list instead of silently dropping rows; a grouped
+    command (``xvg_ave_bar``) keeps one comma joined token per row, exactly the
+    argument DIT splits into the files of one group.
 
     ``-c`` is an ordinary text field, so it arrives inside ``values`` as the rows
     the user typed. ``columns_scope`` decides what they mean: ``"per_file"``
@@ -763,11 +873,19 @@ def _render_form(
     the rows into the single value DIT reads, and ``"none"`` drops the member so
     that no ``-c`` reaches the argv.
     """
-    inputs, errors = _resolved_inputs(spec, files)
-    if not _accepts_multiple(spec):
-        inputs = inputs[:1]
+    inputs: list[str] = []
+    errors: list[core.FieldError] = []
+    if _needs_files(spec):
+        inputs, errors = _resolved_inputs(spec, files)
+        if not _accepts_multiple(spec) and not spec.input_count and len(inputs) > 1:
+            # Dropping the extra rows would lie about what runs, so the request is
+            # refused and the browser can tell the user which file to remove. A
+            # fixed-count command is the exception: ``core.validate`` owns its
+            # exact arity (two xpm files, three energy xvg files).
+            errors.append(core.FieldError("input", ONE_FILE_ONLY.format(len(inputs))))
     form = _submitted_values(spec, values)
-    form["input"] = inputs
+    if _needs_files(spec):
+        form["input"] = inputs
     form.pop("columns", None)
     columns, column_error = _submitted_columns(spec, values, len(inputs))
     if columns:
@@ -777,15 +895,32 @@ def _render_form(
     return form, errors
 
 
+def _needs_files(spec: core.CommandSpec) -> bool:
+    """Tell whether a command reads an input file at all."""
+    return spec.input_kind != "none"
+
+
 def _resolved_inputs(
     spec: core.CommandSpec, files: Sequence[object]
 ) -> tuple[list[str], list[core.FieldError]]:
-    """Resolve every submitted row, or report the one error that stopped it."""
+    """Resolve every submitted row, or report the one error that stopped it.
+
+    A grouped command (``xvg_ave_bar``) keeps one token per row: the files of a
+    group are resolved one by one and joined back with the commas DIT splits on.
+    Every other command keeps the one path per row rule of ``core.resolve_inputs``.
+    A command whose input is optional (``ndx_add``) accepts an empty row list; a
+    required one still reports the missing files here, before any process starts.
+    """
+    resolve = (
+        core.resolve_grouped_inputs
+        if core.takes_file_groups(spec)
+        else core.resolve_inputs
+    )
     try:
-        inputs = core.resolve_inputs(files, _input_accepts(spec))
+        inputs = resolve(files, _input_accepts(spec))
     except ValueError as error:
         return [], [core.FieldError("input", str(error))]
-    if not inputs:
+    if not inputs and spec.input_required:
         return [], [core.FieldError("input", NO_FILES)]
     return inputs, []
 
@@ -816,10 +951,15 @@ def _submitted_columns(
         return [], None
     rows = _column_rows(values.get("columns"))
     if core.shares_columns(spec):
-        rows = rows[:1]
+        # One list for the whole selection: extra rows would only be warned on.
+        return rows[:1], None
+    if core.free_columns(spec):
+        # ndx_add / dssp read `-c` expressions of their own, so the rows are
+        # forwarded verbatim and the count is unrelated to the number of files.
+        return rows, None
     if not rows or not file_count:
         return rows, None
-    if not core.shares_columns(spec) and len(rows) != file_count:
+    if len(rows) != file_count:
         return rows, core.FieldError("columns", COLUMN_MISMATCH.format(file_count))
     return rows, None
 
@@ -846,15 +986,24 @@ async def _api_inspect(request: Request) -> Response:
     Paths are resolved exactly like a render request. A row that cannot be
     resolved is reported in ``errors`` with a 200, so the browser can still show
     the files that were readable; a command outside ``core.COMMANDS`` is a 400.
+    Reading the file headers is synchronous, so it runs in the threadpool and
+    never blocks the event loop while a slow or network path is read.
     """
     payload = await _json_body(request)
     spec = _inspect_command(payload)
     rows = _inspect_rows(payload)
+    body = await run_in_threadpool(_inspect_payload, spec, rows)
+    return JSONResponse(body)
+
+
+def _inspect_payload(
+    spec: core.CommandSpec, rows: Sequence[object]
+) -> dict[str, Any]:
+    """Resolve and inspect the rows off the event loop thread."""
     paths, errors = _inspect_targets(spec, rows)
-    body = inspect.inspection_payload(
+    return inspect.inspection_payload(
         spec.name, paths, _param_defaults(spec), errors
     )
-    return JSONResponse(body)
 
 
 def _inspect_command(payload: Mapping[str, object]) -> core.CommandSpec:
@@ -877,12 +1026,40 @@ def _inspect_rows(payload: Mapping[str, object]) -> list[object]:
 def _inspect_targets(
     spec: core.CommandSpec, rows: Sequence[object]
 ) -> tuple[list[str], list[dict[str, str]]]:
-    """Resolve the submitted rows, keeping the readable ones when some fail."""
+    """Resolve the submitted rows, keeping the readable ones when some fail.
+
+    ``xvg_ave_bar`` reads one group per row, so its rows are resolved through
+    ``core.resolve_grouped_inputs`` first. The groups share a single ``-c`` list,
+    which means the columns of the first file of the first group describe the
+    whole selection; the remaining rows are still resolved so that a bad path
+    reaches ``errors`` instead of being hidden behind the first good group.
+    """
     accepts = _input_accepts(spec)
+    if core.takes_file_groups(spec):
+        return _inspect_group_targets(rows, accepts)
     try:
         return list(core.resolve_inputs(rows, accepts)), []
     except ValueError:
         return _resolve_rows(rows, accepts)
+
+
+def _inspect_group_targets(
+    rows: Sequence[object], accepts: tuple[str, ...]
+) -> tuple[list[str], list[dict[str, str]]]:
+    """Resolve grouped rows and pick the first file of the first group to inspect."""
+    targets: list[str] = []
+    errors: list[dict[str, str]] = []
+    for row in rows:
+        try:
+            token = core.resolve_grouped_inputs([row], accepts)[0]
+        except ValueError as error:
+            errors.append(
+                {"path": "" if row is None else str(row), "message": str(error)}
+            )
+            continue
+        if not targets:
+            targets.append(token.split(core.FILE_GROUP_SEPARATOR)[0])
+    return targets, errors
 
 
 def _resolve_rows(
@@ -972,16 +1149,37 @@ def _api_list(
     ``path`` empty means the browse start of the application, which ``serve()``
     set from ``--root`` (or from the current directory). Nothing is confined: the
     tool is local and single user, and the listing only reads directory entries.
+    ``kind`` may name several families joined by commas (``gro,ndx``): the union
+    of their suffix lists is what a multi-family command offers.
     """
     context = _context(request)
-    browse_kind = _browse_kind(kind)
+    kinds = _browse_kinds(kind)
     try:
-        return fsbrowse.list_directory(
+        listing = fsbrowse.list_directory(
             path,
             start=context.browse_start,
             root=context.browse_root,
-            kind=browse_kind,
+            kind=kinds[0],
         )
+        if len(kinds) > 1:
+            files = list(listing["files"])
+            truncated = bool(listing["truncated"])
+            for extra in kinds[1:]:
+                other = fsbrowse.list_directory(
+                    path,
+                    start=context.browse_start,
+                    root=context.browse_root,
+                    kind=extra,
+                )
+                files.extend(other["files"])
+                truncated = truncated or bool(other["truncated"])
+            files.sort(key=lambda item: item["name"])
+            cap = fsbrowse.LIST_LIMIT
+            if len(files) > cap:
+                files = files[:cap]
+                truncated = True
+            listing = {**listing, "files": files, "truncated": truncated}
+        return listing
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
 
@@ -991,12 +1189,14 @@ async def _api_pick(request: Request) -> Response:
 
     The dialog blocks for as long as the user keeps it open, so it runs in the
     threadpool. A headless host fails inside the child process and becomes a 400
-    instead of a request that never returns.
+    instead of a request that never returns. A multi-family command registers one
+    combined file type filter (``*.gro *.ndx``) before the dialog opens, so both
+    of its suffixes are offered in one dialog.
     """
     body_kind = _body_kind(await request.body())
-    kind = _browse_kind(body_kind or request.query_params.get("kind", ""))
+    kinds = _browse_kinds(body_kind or request.query_params.get("kind", ""))
     try:
-        path = await run_in_threadpool(pick_file, kind)
+        path = await run_in_threadpool(pick_file, _picker_kind(kinds))
     except (RuntimeError, ValueError, OSError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
     return JSONResponse({"path": _picked_path(path)})
@@ -1010,11 +1210,17 @@ def _picked_path(path: str) -> str:
 async def _api_upload(request: Request) -> Response:
     """Store uploaded copies below the runs root and return their absolute paths.
 
-    The body is multipart/form-data, field name ``file``, possibly repeated. The
-    whole batch is validated (name, suffix, size) before any byte is written, so
-    a rejected file cannot leave a half upload behind. The copies live under
+    The body is multipart/form-data, field name ``file``, possibly repeated. A
+    declared body larger than ``MAX_UPLOAD_BYTES`` is refused before the multipart
+    is parsed, so an oversized request never lands on disk. The whole batch is
+    then validated (name, suffix, size) before any byte is written, so a rejected
+    file cannot leave a half upload behind. The copies live under
     ``<runs>/uploads`` and disappear with the runs root at shutdown.
     """
+    if _request_too_large(request):
+        raise HTTPException(
+            status_code=STATUS_TOO_LARGE, detail=UPLOAD_TOO_LARGE_REQUEST
+        )
     uploads = _uploaded_files(await request.form())
     if not uploads:
         raise HTTPException(status_code=400, detail=NO_UPLOAD)
@@ -1031,14 +1237,62 @@ async def _api_upload(request: Request) -> Response:
     return JSONResponse({"paths": paths})
 
 
-def _browse_kind(raw: str) -> str:
-    """Validate one ``kind`` parameter; an unknown kind is a client error."""
-    kind = (raw or "").strip() or DEFAULT_BROWSE_KIND
-    if kind not in fsbrowse.KIND_SUFFIXES:
-        raise HTTPException(
-            status_code=400, detail=f"unsupported kind: {kind}"
+def _request_too_large(request: Request) -> bool:
+    """Tell whether the declared body size already exceeds the upload limit.
+
+    Only the header is read here: parsing the multipart body would buffer every
+    part first, which is exactly what an oversized request must not cause. A
+    missing, malformed or negative header defers to the per-file checks.
+    """
+    raw = request.headers.get("content-length")
+    if raw is None:
+        return False
+    try:
+        declared = int(raw)
+    except (TypeError, ValueError):
+        return False
+    return declared > MAX_UPLOAD_BYTES
+
+
+def _browse_kinds(raw: str) -> tuple[str, ...]:
+    """Validate one comma joined ``kind`` list; an unknown kind is a 400.
+
+    One entry means the ordinary single family dialog. Several entries are the
+    union of a multi-family command (``gro,ndx``), in the order the page lists
+    them and without duplicates.
+    """
+    text = (raw or "").strip() or DEFAULT_BROWSE_KIND
+    kinds = tuple(
+        dict.fromkeys(part.strip() for part in text.split(",") if part.strip())
+    )
+    if not kinds:
+        kinds = (DEFAULT_BROWSE_KIND,)
+    for kind in kinds:
+        if kind not in fsbrowse.KIND_SUFFIXES:
+            raise HTTPException(
+                status_code=400, detail=f"unsupported kind: {kind}"
+            )
+    return kinds
+
+
+def _picker_kind(kinds: tuple[str, ...]) -> str:
+    """The native dialog key of one command, combining several families if needed.
+
+    ``picker.FILE_TYPES`` holds one filetype filter per family; a multi-family
+    command needs one dialog whose pattern covers every suffix. The combined key
+    is registered next to the shipped ones (``"gro+ndx"`` -> ``*.gro *.ndx``),
+    so the dialog module itself stays the single place that owns the Tk call.
+    """
+    if len(kinds) == 1:
+        return kinds[0]
+    key = "+".join(kinds)
+    if key not in picker.FILE_TYPES:
+        label = "/".join(kind.upper() for kind in kinds) + " files"
+        pattern = " ".join(
+            "*" + core.INPUT_SUFFIXES[kind][0] for kind in kinds
         )
-    return kind
+        picker.FILE_TYPES[key] = [(label, pattern), ("All files", "*")]
+    return key
 
 
 def _body_kind(body: bytes) -> str:
@@ -1137,6 +1391,23 @@ def _free_upload_path(path: Path) -> Path:
     return candidate
 
 
+def _api_jobs(request: Request) -> Response:
+    """List the kept jobs, newest first, with the artifacts of their run dirs.
+
+    The handler is synchronous on purpose: FastAPI runs it in the threadpool, so
+    scanning up to ``JOBS_HISTORY_LIMIT`` run directories never blocks the event
+    loop. Every path in the answer is relative to a ``job.run_dir`` and comes from
+    ``core.scan_artifacts``; the request carries no path at all, so the route can
+    never be turned into an arbitrary read. Evicted jobs are already gone from
+    the manager table and therefore never appear here.
+    """
+    jobs = _context(request).manager.recent()[:JOBS_HISTORY_LIMIT]
+    return JSONResponse(
+        {"jobs": [_job_payload(job) for job in jobs]},
+        headers={"Cache-Control": PAGE_CACHE_CONTROL},
+    )
+
+
 async def _api_job(request: Request, job_id: str, since: int = 0) -> Response:
     """Log delta plus artifacts of one job, for the polling client."""
     job = _context(request).manager.get(job_id)
@@ -1156,6 +1427,30 @@ async def _api_job(request: Request, job_id: str, since: int = 0) -> Response:
             ],
             "error": job.error,
         }
+    )
+
+
+def _api_job_log(request: Request, job_id: str) -> Response:
+    """Serve the full ``run.log`` of one job as uncached plain text.
+
+    The handler is synchronous on purpose: FastAPI runs it in the threadpool, so
+    reading a long log never blocks the event loop. ``core.confine`` rebuilds the
+    path inside the job's own run directory, so the route can never read another
+    file; a missing log (a job that never launched, or an evicted run directory)
+    is a 404.
+    """
+    job = _context(request).manager.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=JOB_NOT_FOUND)
+    try:
+        target = core.confine(job.run_dir, core.RUN_LOG_NAME)
+        text = target.read_text(encoding="utf-8", errors="replace")
+    except (core.OutOfRoot, OSError):
+        raise HTTPException(
+            status_code=404, detail=MISSING_FILE.format(core.RUN_LOG_NAME)
+        ) from None
+    return PlainTextResponse(
+        text, headers={"Cache-Control": PAGE_CACHE_CONTROL}
     )
 
 
@@ -1352,16 +1647,16 @@ def _workbench_model(spec: core.CommandSpec) -> dict[str, Any]:
         "advanced_params": advanced,
         "placeholders": PLACEHOLDERS,
         "columns_shared": core.shares_columns(spec),
+        "multi_input": _accepts_multiple(spec),
     }
 
 
 def _param_docs(spec: core.CommandSpec) -> dict[str, dict[str, Any]]:
     """The merged bilingual documentation of every rendered parameter.
 
-    ``input`` / ``output`` are excluded like everywhere else: neither has a field
-    in the panel, so neither has a hover card to fill. A parameter whose entry is
-    missing (or malformed) stays out of the mapping and the template keeps the
-    old argparse help for it.
+    A hidden parameter has no field in the panel, so it has no hover card to
+    fill. A parameter whose entry is missing (or malformed) stays out of the
+    mapping and the template keeps the old argparse help for it.
     """
     visible, advanced = _param_layout(spec)
     documents: dict[str, dict[str, Any]] = {}
@@ -1456,19 +1751,39 @@ def _style_presets() -> dict[str, dict[str, str]]:
     return {name: mplstyle.load_preset(name) for name in mplstyle.PRESET_NAMES}
 
 
+def _hidden_params(spec: core.CommandSpec) -> frozenset[str]:
+    """The fields the panel never renders for this command.
+
+    ``-f`` always belongs to the file area. ``-o`` is hidden while the web layer
+    owns the output path: every figure command and every ``requires_output``
+    plain command. A plain command whose output the user may name (``xvg_ave``),
+    ``mdp_gen`` (whose ``-o`` is the template choice) and ``show_style`` (whose
+    ``-o`` is the style sheet choice) keep their field.
+    """
+    hidden = set(HIDDEN_PARAMS)
+    if spec.figure or spec.requires_output:
+        hidden.add("output")
+    return frozenset(hidden)
+
+
+def _hidden_for(spec: core.CommandSpec, param: core.ParamSpec) -> bool:
+    """Tell whether one parameter is owned by the web layer."""
+    return param.name in _hidden_params(spec)
+
+
 def _param_layout(
     spec: core.CommandSpec,
 ) -> tuple[list[core.ParamSpec], list[core.ParamSpec]]:
     """Split the parameters into the visible block and the collapsed one.
 
-    ``-f`` and ``-o`` are never rendered (the file area and the run directory own
-    them). Every other option is an ordinary widget, ``-c`` included: it is a
-    plain text field now that no input file is parsed.
+    ``-f`` is never rendered (the file area owns it) and ``-o`` is hidden while
+    the web layer owns the path. Every other option is an ordinary widget, ``-c``
+    included: it is a plain text field now that no input file is parsed.
     """
     visible: list[core.ParamSpec] = []
     advanced: list[core.ParamSpec] = []
     for param in spec.params:
-        if param.name in HIDDEN_PARAMS:
+        if _hidden_for(spec, param):
             continue
         if param.tier == "advanced":
             advanced.append(param)
@@ -1545,6 +1860,31 @@ def _artifact_payload(artifact: core.Artifact) -> dict[str, Any]:
     }
 
 
+def _job_payload(job: Job) -> dict[str, Any]:
+    """One history entry: the run state, its timing and its artifacts.
+
+    ``started`` is the wall clock time the job was created, i.e. Unix seconds;
+    ``elapsed`` is the monotonic duration the runner measured, rounded like the
+    detail route reports it. ``images`` is the image subset of ``artifacts``,
+    carrying only the two members ``/chart/{job_id}`` needs to address one.
+    """
+    artifacts = core.scan_artifacts(job.run_dir)
+    return {
+        "job_id": job.id,
+        "command": job.command,
+        "status": job.status,
+        "started": job.created,
+        "elapsed": _elapsed(job),
+        "returncode": job.returncode,
+        "images": [
+            {"name": artifact.name, "rel_path": artifact.rel_path}
+            for artifact in artifacts
+            if artifact.kind == "image"
+        ],
+        "artifacts": [_artifact_payload(artifact) for artifact in artifacts],
+    }
+
+
 # --------------------------------------------------------------------------- #
 # `dit web`
 # --------------------------------------------------------------------------- #
@@ -1569,8 +1909,9 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--root",
         default="",
         help=(
-            "restrict file browsing to DIR (default: the whole filesystem,"
-            " which is only safe on a machine you control)"
+            "restrict the file browser to DIR only (default: the whole"
+            " filesystem); hand typed or pasted absolute paths are not"
+            " restricted by --root"
         ),
     )
     parser.add_argument(
@@ -1628,6 +1969,11 @@ def serve(argv: Sequence[str] | None = None) -> None:
                 " pass --root DIR to confine it",
                 flush=True,
             )
+    print(
+        "note: --root only limits the file browser; hand typed or pasted"
+        " absolute paths are not restricted",
+        flush=True,
+    )
     print(f"browse mode: {browse_mode}", flush=True)
     print(f"runs: {application.state.runs_root} (removed on exit)", flush=True)
     if _auto_open_browser(arguments.host, arguments.no_browser):

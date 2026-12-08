@@ -28,6 +28,7 @@ from DuIvyTools.DuIvyTools.web.jobs import (
     LOG_LIMIT,
     MAX_JOBS,
     REPLACE_GRACE_SECONDS,
+    RUN_MARKER_NAME,
     STATUS_CANCELLED,
     STATUS_DONE,
     STATUS_FAILED,
@@ -76,6 +77,23 @@ class FakeStream:
                     return
                 line = self._lines.popleft()
             yield line
+
+
+class FakeStdin:
+    """Write end of a fake stdin pipe: records what the runner sends."""
+
+    def __init__(self, fail: bool = False) -> None:
+        self.data = ""
+        self.closed = False
+        self._fail = fail
+
+    def write(self, text: str) -> None:
+        if self._fail:
+            raise BrokenPipeError("child already exited")
+        self.data += text
+
+    def close(self) -> None:
+        self.closed = True
 
 
 class FakeProcess:
@@ -293,6 +311,39 @@ class TestContract:
         assert kwargs["encoding"] == "utf-8"
         assert kwargs["errors"] == "replace"
         wait_finished(job)
+
+    def test_spawn_pipes_stdin_and_writes_the_selection(self, tmp_path):
+        """``find_center`` gets its group line and then EOF on the same pipe."""
+        process = FakeProcess()
+        process.stdin = FakeStdin()
+        manager, spawn = make_manager(tmp_path, process)
+
+        job = manager.start(
+            "find_center", ["find_center"], tmp_path / "run",
+            stdin_text="Protein\n",
+        )
+        _, kwargs = spawn.calls[0]
+
+        assert kwargs["stdin"] is subprocess.PIPE
+        assert process.stdin.data == "Protein\n"
+        assert process.stdin.closed is True
+        wait_finished(job)
+        assert job.status == STATUS_DONE
+
+    def test_stdin_thread_never_turns_a_run_into_a_failed_one(self, tmp_path):
+        """A child that already closed its pipe must not fail the started job."""
+        process = FakeProcess()
+        process.stdin = FakeStdin(fail=True)
+        manager, spawn = make_manager(tmp_path, process)
+
+        job = manager.start(
+            "find_center", ["find_center"], tmp_path / "run",
+            stdin_text="Protein\n",
+        )
+
+        assert spawn.calls[0][1]["stdin"] is subprocess.PIPE
+        wait_finished(job)
+        assert job.status == STATUS_DONE
 
 
 # ============================================================================
@@ -848,7 +899,12 @@ class TestConcurrency:
         wait_finished(spawned)
 
     def test_max_jobs_evicts_oldest_finished_only(self, tmp_path):
-        """Retention drops the oldest finished job from memory, not from disk."""
+        """Retention drops the oldest finished job from memory.
+
+        These run directories are outside the manager's own runs root, so the
+        cleanup must leave them untouched: only the scratch tree of the manager
+        belongs to it.
+        """
         manager, _ = make_manager(
             tmp_path, FakeProcess(), FakeProcess(), FakeProcess(), max_jobs=2)
 
@@ -862,6 +918,64 @@ class TestConcurrency:
         assert manager.get(jobs[0].id) is None
         assert [item.id for item in manager.recent()] == [jobs[2].id, jobs[1].id]
         assert (tmp_path / "run-0" / LOG_FILENAME).is_file()
+
+    def test_max_jobs_removes_the_run_dir_inside_the_runs_root(self, tmp_path):
+        """An evicted job takes its own scratch directory with it."""
+        manager, _ = make_manager(
+            tmp_path, FakeProcess(), FakeProcess(), FakeProcess(), max_jobs=2)
+        manager.runs_root.mkdir(parents=True, exist_ok=True)
+        (manager.runs_root / RUN_MARKER_NAME).write_text("0\n", encoding="utf-8")
+
+        jobs = []
+        for index in range(3):
+            job = manager.start("xvg_show", ["xvg_show"],
+                                manager.runs_root / f"run-{index}")
+            wait_terminal(job)
+            jobs.append(job)
+
+        assert manager.get(jobs[0].id) is None
+        assert not jobs[0].run_dir.exists()
+        assert jobs[1].run_dir.is_dir()
+        assert jobs[2].run_dir.is_dir()
+
+    def test_eviction_never_removes_a_directory_outside_the_runs_root(
+            self, tmp_path):
+        """A run directory handed in from elsewhere is not the manager's to delete."""
+        manager, _ = make_manager(tmp_path, FakeProcess())
+        manager.runs_root.mkdir(parents=True, exist_ok=True)
+        (manager.runs_root / RUN_MARKER_NAME).write_text("0\n", encoding="utf-8")
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        keep = outside / "keep.txt"
+        keep.write_text("keep", encoding="utf-8")
+
+        manager._remove_run_dir(outside)
+
+        assert keep.is_file()
+
+    def test_eviction_never_removes_the_runs_root_itself(self, tmp_path):
+        """Deleting the whole scratch tree stays the shutdown path's job."""
+        manager, _ = make_manager(tmp_path, FakeProcess())
+        manager.runs_root.mkdir(parents=True, exist_ok=True)
+        (manager.runs_root / RUN_MARKER_NAME).write_text("0\n", encoding="utf-8")
+        keep = manager.runs_root / "keep.txt"
+        keep.write_text("keep", encoding="utf-8")
+
+        manager._remove_run_dir(manager.runs_root)
+
+        assert keep.is_file()
+
+    def test_eviction_requires_the_ownership_marker(self, tmp_path):
+        """An unmarked tree is not proven to be scratch, so nothing is removed."""
+        manager, _ = make_manager(tmp_path, FakeProcess())
+        run_dir = manager.runs_root / "run"
+        run_dir.mkdir(parents=True)
+        keep = run_dir / "keep.txt"
+        keep.write_text("keep", encoding="utf-8")
+
+        manager._remove_run_dir(run_dir)
+
+        assert keep.is_file()
 
     def test_max_jobs_never_evicts_active_job(self, tmp_path):
         """Even a tiny limit keeps the running job reachable."""

@@ -1,0 +1,41 @@
+{
+  "command": "show_style",
+  "guide": {
+    "what": {
+      "en": "Copy one of the bundled style sheets for matplotlib, plotly or gnuplot into the run directory.",
+      "zh": "把 matplotlib、plotly 或 gnuplot 的内置样式表复制到运行文件夹里。"
+    },
+    "when": {
+      "en": "Start a custom style from a known sheet, or take the shipped DIT style for another plotting script.",
+      "zh": "想从现成的样式表开始改，或把内置的 DIT 样式拿到别的绘图脚本里使用时使用。"
+    },
+    "needs": {
+      "en": "No input file. Pick an engine and one style sheet of that engine; the page lists only valid names.",
+      "zh": "不需要输入文件。选一个引擎和该引擎的一张样式表；网页只列出合法的文件名。"
+    }
+  },
+  "params": {
+    "output": {
+      "plain": {
+        "en": "The bundled style sheet to copy into the run directory.",
+        "zh": "要复制到运行文件夹里的内置样式表。"
+      },
+      "accepts": {
+        "en": "Pick a name from the list for the selected engine, for example DIT.mplstyle or DIT.gpstyle.",
+        "zh": "从所选引擎的列表里选一个名字，例如 DIT.mplstyle 或 DIT.gpstyle。"
+      },
+      "blank": {
+        "en": "Blank lets the command copy the default sheet of the engine: DIT.mplstyle, DIT.json or DIT.gpstyle.",
+        "zh": "留空则由命令复制该引擎的默认样式表：DIT.mplstyle、DIT.json 或 DIT.gpstyle。"
+      },
+      "effect": {
+        "en": "The chosen sheet is copied under the same name and appears in the Files list.",
+        "zh": "选中的样式表会以同名文件复制出来，并出现在 Files 列表里。"
+      },
+      "pitfall": {
+        "en": "A name from another engine is refused: engine and output are validated as a pair.",
+        "zh": "别的引擎的文件名会被拒绝：引擎和输出会成对校验。"
+      }
+    }
+  }
+}

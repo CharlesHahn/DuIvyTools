@@ -1,0 +1,191 @@
+{
+  "command": "dssp",
+  "guide": {
+    "what": {
+      "en": "Convert a gmx2023 dssp symbol matrix into a normal dssp xpm and the two xvg files that gmx2022 do_dssp produced.",
+      "zh": "把 gmx2023 dssp 的符号矩阵转成普通 dssp xpm，以及 gmx2022 do_dssp 产出的两个 xvg。"
+    },
+    "when": {
+      "en": "When GROMACS 2023 or later wrote a dssp symbol matrix and you need the older xpm and xvg outputs for plotting or analysis.",
+      "zh": "GROMACS 2023 或更新版本只写了 dssp 符号矩阵，而你还想要旧版 xpm 和 xvg 来画图或分析时用。"
+    },
+    "needs": {
+      "en": "One .dat symbol matrix. The run writes dssp.xpm, dssp_sc.xvg and dssp_residue.xvg into the run folder.",
+      "zh": "需要一个 .dat 符号矩阵。运行会在运行文件夹里写出 dssp.xpm、dssp_sc.xvg 和 dssp_residue.xvg。"
+    }
+  },
+  "params": {
+    "input": {
+      "plain": {
+        "en": "The dssp symbol matrix written by gmx dssp: one symbol per residue per frame.",
+        "zh": "gmx dssp 写出的符号矩阵：每一帧每一残基一个符号。"
+      },
+      "accepts": {
+        "en": "One .dat file. The first line sets the residue count, and every later line must have the same length.",
+        "zh": "填一个 .dat 文件；第一行决定残基数量，后面每行长度都必须和它一致。"
+      },
+      "blank": {
+        "en": "Required: the run stops when no matrix is selected.",
+        "zh": "必填：没有选矩阵就会停止运行。"
+      },
+      "effect": {
+        "en": "Frames become the x axis of the xpm and residues its y axis; the two xvg files count the same symbols.",
+        "zh": "帧是 xpm 的横轴、残基是纵轴；两个 xvg 统计同一批符号。"
+      },
+      "pitfall": {
+        "en": "Only the first file is read when several are given; the page accepts one file.",
+        "zh": "给多个文件时只读第一个；网页里也只允许一个文件。"
+      }
+    },
+    "columns": {
+      "plain": {
+        "en": "Residue numbers written on the y axis of the xpm.",
+        "zh": "写在 xpm 纵轴上的残基编号。"
+      },
+      "accepts": {
+        "en": "One row holding one number or a range such as 1-43; it must contain exactly one number per residue of the matrix. Leave it empty to use 1..N.",
+        "zh": "填一行，一个数字或 1-43 这样的范围；数字个数必须等于矩阵的残基数。留空就用 1..N。"
+      },
+      "blank": {
+        "en": "The y axis runs from 1 to the residue count.",
+        "zh": "纵轴从 1 排到残基总数。"
+      },
+      "effect": {
+        "en": "Renames the residue positions of the xpm rows; the matrix values do not change.",
+        "zh": "只改 xpm 各行代表的残基编号，矩阵数值不变。"
+      },
+      "pitfall": {
+        "en": "A range leaves out its end: 1-43 gives 1 to 42. The count must match the matrix height or the run stops.",
+        "zh": "范围不含结尾：1-43 只到 42。数字个数和矩阵高度不一致会直接报错。"
+      }
+    },
+    "xlabel": {
+      "blank": {
+        "en": "Frame.",
+        "zh": "默认 Frame。"
+      },
+      "effect": {
+        "en": "Labels the xpm x axis and the x axis of dssp_sc.xvg.",
+        "zh": "用于 xpm 横轴和 dssp_sc.xvg 的横轴。"
+      }
+    },
+    "ylabel": {
+      "blank": {
+        "en": "Residue.",
+        "zh": "默认 Residue。"
+      },
+      "effect": {
+        "en": "Labels the xpm y axis and the x axis of dssp_residue.xvg.",
+        "zh": "用于 xpm 纵轴和 dssp_residue.xvg 的横轴。"
+      }
+    },
+    "title": {
+      "blank": {
+        "en": "Secondary Structure.",
+        "zh": "默认 Secondary Structure。"
+      }
+    },
+    "begin": {
+      "plain": {
+        "en": "The first frame number written along the time axis of the xpm.",
+        "zh": "xpm 时间轴上的第一个帧号。"
+      },
+      "accepts": {
+        "en": "A whole number, e.g. -b 10000 starts the time axis at 10000. Pair it with End to fix the frame count.",
+        "zh": "填整数，例如 -b 10000 让时间轴从 10000 开始；和 End 一起用来固定帧数。"
+      },
+      "blank": {
+        "en": "Starts at 0.",
+        "zh": "从 0 开始。"
+      },
+      "effect": {
+        "en": "Sets where the generated time axis starts; the matrix rows are still all used.",
+        "zh": "决定生成的时间轴起点；矩阵各行仍然全部使用。"
+      },
+      "relates": [
+        {
+          "param": "end",
+          "note": {
+            "en": "begin and end set the two ends of the generated time axis.",
+            "zh": "begin 和 end 一起决定生成时间轴的两端。"
+          }
+        },
+        {
+          "param": "dt",
+          "note": {
+            "en": "dt sets the frame step between them.",
+            "zh": "dt 决定两端之间帧号的间隔。"
+          }
+        }
+      ]
+    },
+    "end": {
+      "plain": {
+        "en": "The frame number where the generated time axis stops, not included.",
+        "zh": "生成时间轴停在哪一帧，这一帧本身不算。"
+      },
+      "accepts": {
+        "en": "A whole number larger than Begin. Begin and End together must span exactly the frame count of the matrix.",
+        "zh": "填比 Begin 大的整数；Begin 到 End 的范围必须正好覆盖矩阵的帧数。"
+      },
+      "blank": {
+        "en": "The axis is built from Begin and the frame count.",
+        "zh": "时间轴由 Begin 和帧数推出。"
+      },
+      "effect": {
+        "en": "Sets where the generated time axis stops; the matrix rows are still all used.",
+        "zh": "决定生成的时间轴终点；矩阵各行仍然全部使用。"
+      },
+      "relates": [
+        {
+          "param": "begin",
+          "note": {
+            "en": "end closes the range begin opens.",
+            "zh": "end 关上 begin 打开的范围。"
+          }
+        },
+        {
+          "param": "dt",
+          "note": {
+            "en": "Together they must span exactly the frame count.",
+            "zh": "两者加上 dt 必须正好覆盖帧数。"
+          }
+        }
+      ]
+    },
+    "dt": {
+      "plain": {
+        "en": "The frame step written along the time axis.",
+        "zh": "时间轴上帧号的间隔。"
+      },
+      "accepts": {
+        "en": "A whole number of 1 or more, e.g. -dt 10 writes 0, 10, 20. It is a frame index step, not a time step.",
+        "zh": "填 1 或更大的整数，例如 -dt 10 写出 0、10、20。它是帧号间隔，不是时间间隔。"
+      },
+      "blank": {
+        "en": "1, so every frame gets a consecutive number.",
+        "zh": "1，每帧依次编号。"
+      },
+      "effect": {
+        "en": "Only changes the frame numbers written on the axis, not how many frames are read.",
+        "zh": "只改时间轴上写的帧号，不会少读或多读帧。"
+      },
+      "relates": [
+        {
+          "param": "begin",
+          "note": {
+            "en": "The axis numbering starts at begin.",
+            "zh": "帧号从 begin 开始标。"
+          }
+        },
+        {
+          "param": "end",
+          "note": {
+            "en": "The numbering stays below end.",
+            "zh": "帧号标到 end 之前。"
+          }
+        }
+      ]
+    }
+  }
+}

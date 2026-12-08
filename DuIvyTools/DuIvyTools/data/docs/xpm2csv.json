@@ -1,0 +1,49 @@
+{
+  "command": "xpm2csv",
+  "guide": {
+    "what": {
+      "en": "Convert one xpm matrix into a csv table with one row per cell: the x value, the y value and the z value.",
+      "zh": "把一个 xpm 矩阵导出成 csv 表格，每个像素一行：x 值、y 值和数值。"
+    },
+    "when": {
+      "en": "Use it to move a GROMACS matrix into a spreadsheet or a script that reads csv, for example a free energy landscape.",
+      "zh": "想把 GROMACS 矩阵交给表格软件或读 csv 的脚本时用它，例如自由能景观数据。"
+    },
+    "needs": {
+      "en": "Exactly one .xpm file. The page writes xpm2csv.csv; -x, -y and -z set the three column captions.",
+      "zh": "一个 .xpm 文件。网页固定写出 xpm2csv.csv；-x、-y、-z 分别设置三列的表头。"
+    }
+  },
+  "params": {
+    "xlabel": {
+      "plain": {
+        "en": "The caption written for the x column of the csv file.",
+        "zh": "写进 csv 的 x 列表头。"
+      },
+      "blank": {
+        "en": "Empty uses the x-label stored in the xpm file, or x-axis when it has none.",
+        "zh": "留空时用 xpm 文件自带的 x 轴标签，没有标签就写 x-axis。"
+      }
+    },
+    "ylabel": {
+      "plain": {
+        "en": "The caption written for the y column of the csv file.",
+        "zh": "写进 csv 的 y 列表头。"
+      },
+      "blank": {
+        "en": "Empty uses the y-label stored in the xpm file, or y-axis when it has none.",
+        "zh": "留空时用 xpm 文件自带的 y 轴标签，没有标签就写 y-axis。"
+      }
+    },
+    "zlabel": {
+      "plain": {
+        "en": "The caption written for the value column of the csv file.",
+        "zh": "写进 csv 的数值列表头。"
+      },
+      "blank": {
+        "en": "Empty uses the legend stored in the xpm file, or value when it has none.",
+        "zh": "留空时用 xpm 文件自带的图例，没有图例就写 value。"
+      }
+    }
+  }
+}

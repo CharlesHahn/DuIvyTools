@@ -1,0 +1,17 @@
+{
+  "command": "xpm_merge",
+  "guide": {
+    "what": {
+      "en": "Stitch two xpm matrices into one: the first fills the left top half, the second the right bottom half.",
+      "zh": "把两个 xpm 矩阵拼成一张：第一个放左上，第二个放右下。"
+    },
+    "when": {
+      "en": "Join two half landscapes or contact maps produced with the same grid and the same matrix type.",
+      "zh": "需要把同网格、同矩阵类型的两张半图拼在一起时使用。"
+    },
+    "needs": {
+      "en": "Exactly two .xpm files of equal width and height and the same type. The run writes xpm_merge.xpm.",
+      "zh": "恰好两个宽高相同、类型一致的 .xpm 文件；运行会写出 xpm_merge.xpm。"
+    }
+  }
+}

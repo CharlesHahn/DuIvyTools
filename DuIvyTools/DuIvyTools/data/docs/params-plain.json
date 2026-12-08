@@ -1,0 +1,48 @@
+{
+  "params": {
+    "output": {
+      "plain": {
+        "en": "The file this command writes, or the bundled template it copies.",
+        "zh": "这个命令要写出的文件，或要复制的内置模板。"
+      },
+      "accepts": {
+        "en": "A plain file name such as rmsd_ave.dat. A directory or '..' is refused with an error.",
+        "zh": "填一个普通文件名，例如 rmsd_ave.dat；带目录或 '..' 会直接报错。"
+      },
+      "blank": {
+        "en": "Commands that must write a file decide the name themselves; show_style falls back to the engine's default sheet.",
+        "zh": "必须写文件的命令由服务端决定文件名；show_style 则改用该引擎的默认样式表。"
+      },
+      "effect": {
+        "en": "Names the download in the Files list. On show_style it picks one bundled sheet; on xvg_ave it saves the table.",
+        "zh": "决定 Files 列表里下载文件的名字；show_style 用它选一张内置样式表，xvg_ave 用它保存表格。"
+      },
+      "pitfall": {
+        "en": "A path component is refused instead of being stripped: only a bare name inside the run folder is accepted.",
+        "zh": "带路径成分的写法会被拒绝，而不是被截断；只接受运行文件夹里的纯文件名。"
+      }
+    },
+    "engine": {
+      "plain": {
+        "en": "The plot engine whose bundled style sheet is copied.",
+        "zh": "要复制其内置样式表的绘图引擎。"
+      },
+      "accepts": {
+        "en": "Pick matplotlib, plotly or gnuplot; the output list follows this choice.",
+        "zh": "选 matplotlib、plotly 或 gnuplot；输出列表会跟着这个选择变化。"
+      },
+      "blank": {
+        "en": "Blank runs the command's default engine, matplotlib.",
+        "zh": "留空则使用命令的默认引擎 matplotlib。"
+      },
+      "effect": {
+        "en": "Sets the engine flag. With plotly or gnuplot the page offers .json or .gpstyle names.",
+        "zh": "决定引擎参数；选 plotly 或 gnuplot 时，网页会列出 .json 或 .gpstyle 文件名。"
+      },
+      "pitfall": {
+        "en": "show_style treats plotext as matplotlib, so the page does not offer plotext here.",
+        "zh": "show_style 会把 plotext 当作 matplotlib，所以网页这里不提供 plotext。"
+      }
+    }
+  }
+}

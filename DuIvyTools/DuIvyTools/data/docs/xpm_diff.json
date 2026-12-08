@@ -1,0 +1,17 @@
+{
+  "command": "xpm_diff",
+  "guide": {
+    "what": {
+      "en": "Subtract the second xpm value matrix from the first one and write the difference as a new xpm matrix.",
+      "zh": "用第一个 xpm 的值矩阵减去第二个，把差值写成新的 xpm 矩阵。"
+    },
+    "when": {
+      "en": "Compare two free energy landscapes or contact maps on the same grid, for example a mutant minus its wild type.",
+      "zh": "对比两张网格相同的自由能面或接触图时使用，例如突变体减野生型。"
+    },
+    "needs": {
+      "en": "Exactly two .xpm files with the same shape, the minuend first. The run writes xpm_diff.xpm.",
+      "zh": "恰好两个形状相同的 .xpm 文件，被减数放前面；运行会写出 xpm_diff.xpm。"
+    }
+  }
+}

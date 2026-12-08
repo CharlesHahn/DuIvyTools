@@ -311,6 +311,17 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 
 .dropzone.is-empty .dropzone-hint { display: none; }
 
+/* One line that states the file rule of the selected command: it takes a single
+   file, or (ave_bar) one group of comma joined files per row. It stays visible
+   in the empty state, where the rule decides what the first drop will produce. */
+
+.dropzone-note {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
 .path-rows {
   display: flex;
   flex-direction: column;
@@ -450,6 +461,42 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 
 /* ---------- Centre: chart ---------- */
 
+/* Result toolbar: output format, the download of the current main figure and
+   the explicit reset of this command's saved form. */
+.result-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.result-toolbar-spacer { flex: 1; }
+
+.format-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.format-field select {
+  width: auto;
+  min-width: 76px;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.result-status {
+  margin: 0;
+  padding: 7px 11px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
 .chart-card {
   position: relative;
   flex: none;
@@ -504,6 +551,169 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
   color: var(--text-2);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
+}
+
+.overlay-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  max-width: min(560px, 90%);
+}
+
+.overlay-title { font-weight: 500; }
+
+/* The last three log lines of the running job, kept short so the spinner and
+   the elapsed clock stay the focus of the mask. */
+.overlay-log {
+  margin: 0;
+  max-height: 96px;
+  overflow: hidden;
+  color: var(--text-2);
+  font: 11px/1.45 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chart-stale {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1;
+  max-width: calc(100% - 20px);
+  padding: 4px 9px;
+  border: 1px solid #fedf89;
+  border-radius: 999px;
+  background: #fffaeb;
+  color: #b54708;
+  font-size: 11px;
+  font-weight: 500;
+  box-shadow: var(--shadow-sm);
+}
+
+/* A plain command produces text, not a figure: the same area becomes a
+   scrollable log pane. The running mask reuses the chart overlay rules. */
+.text-card {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: clamp(240px, 44vh, 560px);
+  padding: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.text-output {
+  flex: 1;
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  color: var(--text);
+  font: 12px/1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.text-output:empty { display: none; }
+
+.text-empty {
+  margin: 0;
+  align-self: center;
+  margin-top: 18px;
+  padding: 16px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.text-overlay {
+  border-radius: var(--radius);
+}
+
+/* A PDF cannot be shown in an <img>, so the main figure area becomes a card
+   whose only action is the download of the real file. */
+.chart-pdf {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 20px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-2);
+  text-align: center;
+}
+.chart-pdf-title { font-size: 13px; font-weight: 600; color: var(--text); }
+
+.chart-notice {
+  padding: 10px 14px;
+  background: #fffaeb;
+  border: 1px solid #fedf89;
+  border-radius: 10px;
+  color: #93540a;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.chart-notice .tail {
+  margin: 8px 0 0;
+  max-height: 120px;
+  overflow: auto;
+  color: var(--text-2);
+  font: 11.5px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Every artifact of the finished run, images first, each row one download. */
+.files-pane {
+  padding: 11px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.files-title {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.files-list { margin: 0; padding: 0; list-style: none; }
+.file-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 0;
+  border-top: 1px solid var(--border);
+}
+.file-row:first-child { border-top: 0; }
+.file-link {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.file-size {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.file-kind {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: #f1f2f6;
+  color: var(--muted);
+  font-size: 10px;
 }
 
 .spinner {
@@ -611,6 +821,24 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
   padding: 10px 14px;
   background: var(--surface-2);
   border-bottom: 1px solid var(--border);
+}
+
+/* Draw and the temporal Cancel button share one right aligned slot. */
+.draw-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.draw-summary {
+  margin: 0;
+  padding: 7px 14px;
+  background: var(--danger-soft);
+  border-bottom: 1px solid #fecdca;
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .params-command {
@@ -1201,6 +1429,12 @@ input.mono { font-family: var(--mono); font-size: 12px; }
   overflow-wrap: anywhere;
 }
 
+.banner-notice {
+  background: #fffaeb;
+  border-color: #fedf89;
+  color: #93540a;
+}
+
 .tag {
   padding: 1px 8px;
   border-radius: 999px;
@@ -1562,4 +1796,158 @@ input.mono { font-family: var(--mono); font-size: 12px; }
     height: auto;
     opacity: 1;
   }
+}
+
+/* ---------- Keyboard, recent runs and the narrow-screen action bar ---------- */
+
+/* The skip link is the first focusable element of the workbench; it stays out
+   of the visual layout until the keyboard reaches it. */
+.skip-link {
+  position: absolute;
+  top: 8px;
+  left: -9999px;
+  z-index: 60;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.skip-link:focus { left: 8px; }
+
+/* The result heading is the focus target of a finished render. */
+.result-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.result-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* A parameter label is a disclosure: it is a tab stop and opens its card. */
+.field-label:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.field input[aria-invalid="true"],
+.field select[aria-invalid="true"],
+.path-input[aria-invalid="true"],
+#columnsBody input[aria-invalid="true"],
+#columnsBody select[aria-invalid="true"] {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.style-shared-note {
+  margin: 0 0 12px;
+  padding: 7px 10px;
+  background: var(--accent-soft);
+  border: 1px solid #c7d2fe;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+
+/* Recent runs: the thumbnails of this browser session, newest first. */
+.recent-pane {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.recent-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.recent-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.recent-hint { color: var(--muted); font-size: 11px; }
+.recent-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 6px;
+  scrollbar-width: thin;
+}
+.recent-item {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 112px;
+  padding: 6px;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  cursor: pointer;
+}
+.recent-item:hover { border-color: var(--border-strong); }
+.recent-item:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.recent-thumb {
+  display: block;
+  width: 100%;
+  height: 52px;
+  object-fit: contain;
+  border-radius: 5px;
+  background: var(--surface-2);
+}
+.recent-icon {
+  display: grid;
+  place-items: center;
+  height: 52px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 21px;
+  line-height: 1;
+}
+.recent-command {
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent-status { color: var(--muted); font-size: 10.5px; }
+
+/* The fixed action bar exists only where the columns stack. */
+.draw-bar { display: none; }
+
+@media (max-width: 1100px) {
+  .workbench { padding-bottom: 72px; }
+  .draw-bar {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 25;
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    background: rgba(255, 255, 255, .94);
+    border-top: 1px solid var(--border);
+    backdrop-filter: saturate(180%) blur(8px);
+  }
+  .draw-bar .btn { min-width: 120px; }
 }

@@ -1,0 +1,17 @@
+{
+  "command": "xvg_energy_compute",
+  "guide": {
+    "what": {
+      "en": "Compute binding energy as prolig minus protein minus ligand and write the derived energy columns to a new xvg.",
+      "zh": "按复合物减蛋白减配体计算结合能，把派生出的能量列写成新的 xvg。"
+    },
+    "when": {
+      "en": "Use the energy xvg files of a protein-ligand simulation, after gmx energy produced the five-column tables.",
+      "zh": "蛋白-配体模拟用 gmx energy 生成五列表之后，需要快速得到结合能时使用。"
+    },
+    "needs": {
+      "en": "Exactly three .xvg files in this order: prolig, protein, ligand. All three need the same five columns and rows.",
+      "zh": "恰好三个 .xvg 文件，顺序是复合物、蛋白、配体；三者都需要相同的五列和行数。"
+    }
+  }
+}

@@ -17,16 +17,30 @@
  * Loading the page, changing a path or changing a parameter never starts a
  * render: the figure appears only after the user clicks Draw. Path changes do
  * trigger a debounced /api/inspect call that reads column names and defaults.
+ *
+ * Keyboard: Ctrl+Enter (Cmd+Enter on macOS) inside the parameter column draws,
+ * ArrowLeft/ArrowRight and Home/End move between the two parameter tabs, and
+ * Escape closes the file browser and every open tooltip.
  */
 (function () {
   'use strict';
 
   var POLL_MS = 350;
   var LOG_TAIL = 10;
+  var TEXT_TAIL = 200;
+  var OVERLAY_TAIL = 3;
   var MAX_POLL_ERRORS = 6;
   var INSPECT_DEBOUNCE_MS = 400;
   var STYLE_SAVE_DEBOUNCE_MS = 400;
+  var STATE_SAVE_DEBOUNCE_MS = 250;
   var INT_RE = /^[+-]?\d+$/;
+  var FORMATS = ['png', 'svg', 'pdf'];
+  var FORM_STORAGE_PREFIX = 'dit.web.form.v1.';
+  var FORMAT_STORAGE_KEY = 'dit.web.format.v1.';
+  var STALE_TEXT = 'Settings changed — Draw again';
+  var UNAVAILABLE_TEXT = 'This run is no longer available — press Draw again';
+  var SINGLE_FILE_TEXT = 'This command takes one file';
+  var RECENT_LIMIT = 8;
 
   var state = {
     busy: false,
@@ -42,7 +56,18 @@
     columnsSupported: false,
     inspectedSignature: '',
     showRows: false,
-    styleSaveTimer: null
+    styleSaveTimer: null,
+    styleSaveInFlight: null,
+    stateSaveTimer: null,
+    formCleared: false,
+    autoDraw: false,
+    drawPending: false,
+    startedAt: 0,
+    elapsedTimer: null,
+    cancelling: false,
+    renderFormat: 'png',
+    columnSelection: {},
+    renderStartScroll: null
   };
 
   function qs(selector, root) { return (root || document).querySelector(selector); }
@@ -60,6 +85,26 @@
   function command() {
     var region = node('workspace');
     return region ? region.getAttribute('data-command') || '' : '';
+  }
+
+  /* A plain command prints text or writes a file: its result area is
+     #textOutput, and no chart element exists on the page. */
+  function textMode() {
+    return !!node('textCard');
+  }
+
+  /* ``mdp_gen`` reads no input file, so the file area is absent and an empty
+     path list is valid. Every other command shows the file area, but only a
+     required one refuses an empty list: ``ndx_add`` may start from no file. */
+  function needsFiles() {
+    var region = node('workspace');
+    return !region || region.getAttribute('data-needs-files') !== '0';
+  }
+
+  function filesRequired() {
+    var region = node('workspace');
+    if (!region || !needsFiles()) { return false; }
+    return region.getAttribute('data-input-required') !== '0';
   }
 
   /* ---------- Submitted payload ---------- */
@@ -100,6 +145,11 @@
     }
     if (name === 'xvg_show_stack') { return Math.max(widest, 1); }
     if (name === 'xpm_show' || name === 'xvg_rama') { return 1; }
+    if (name === 'xvg_combine') {
+      /* The first ticked column becomes the output x axis, so DIT pairs one
+         legend with every *other* ticked column: the count must be exact. */
+      return Math.max(total - 1, 0);
+    }
     return Math.max(total, 1);
   }
 
@@ -151,8 +201,15 @@
     return {
       command: command(),
       files: pathRows(),
+      format: formatValue(),
       values: valuesPayload()
     };
+  }
+
+  function formatValue() {
+    var select = node('formatSelect');
+    var value = select ? String(select.value || 'png').toLowerCase() : 'png';
+    return FORMATS.indexOf(value) >= 0 ? value : 'png';
   }
 
   /* ---------- In place validation (minimum subset of core.validate) ---------- */
@@ -203,34 +260,41 @@
     });
     var columnError = validateColumns();
     if (columnError) { errors.push(columnError); }
-    if (!pathRows().length) {
+    if (filesRequired() && !pathRows().length) {
       errors.push({ field: 'input', message: 'Add at least one input file' });
     }
     return errors;
   }
 
   /* Columns are a choice now, so an empty choice is a field error instead of a
-     server round trip that comes back as a column count mismatch. */
+     server round trip that comes back as a column count mismatch. A scatter
+     renders one X / Y / Color group per file, and every group must be filled. */
   function validateColumns() {
     var mode = state.columnsMode;
     if (!mode || mode === 'none') { return null; }
     if (mode === 'xy') {
-      var x = node('colX');
-      var y = node('colY');
-      if (!x || !y || x.value === '' || y.value === '') {
+      var groups = qsa('#columnsBody .columns-group');
+      if (!groups.length) {
         return { field: 'columns', message: 'Choose the X and Y columns' };
+      }
+      for (var i = 0; i < groups.length; i += 1) {
+        var x = qs('.col-x', groups[i]);
+        var y = qs('.col-y', groups[i]);
+        if (!x || !y || x.value === '' || y.value === '') {
+          return { field: 'columns', message: 'Choose the X and Y columns' };
+        }
       }
       return null;
     }
     var panel = node('columnsPanel');
     if (!panel) { return null; }
     var shared = panel.getAttribute('data-shared') === '1';
-    var groups = qsa('.columns-group', panel);
+    var seriesGroups = qsa('.columns-group', panel);
     var titles = qsa('.columns-group-title', panel);
-    for (var i = 0; i < groups.length; i++) {
-      if (checkedColumnIndices(groups[i]).length) { continue; }
+    for (var j = 0; j < seriesGroups.length; j++) {
+      if (checkedColumnIndices(seriesGroups[j]).length) { continue; }
       var where = shared ? 'this command'
-        : (titles[i] ? titles[i].textContent : 'each file');
+        : (titles[j] ? titles[j].textContent : 'each file');
       return {
         field: 'columns',
         message: 'Choose at least one column for ' + where
@@ -247,16 +311,49 @@
     return node('pathError');
   }
 
+  function setInvalid(controls, invalid) {
+    (controls || []).forEach(function (control) {
+      if (invalid) {
+        control.setAttribute('aria-invalid', 'true');
+      } else {
+        control.removeAttribute('aria-invalid');
+      }
+    });
+  }
+
+  function clearInvalid() {
+    setInvalid(qsa('[aria-invalid="true"]'), false);
+  }
+
+  /* The message slot and the control it describes are linked by name: a
+     parameter field, the shared file rows (``input``) or the columns panel. */
+  function markInvalid(fieldName) {
+    var controls = [];
+    if (fieldName === 'input') {
+      controls = pathInputs();
+    } else if (fieldName === 'columns') {
+      var body = node('columnsBody');
+      controls = body ? qsa('input, select', body) : [];
+    } else if (fieldName) {
+      var field = qs('#params .field[data-param="' + fieldName + '"]');
+      controls = field ? qsa('input, select, textarea', field) : [];
+    }
+    setInvalid(controls, true);
+  }
+
   function clearErrors() {
+    clearInvalid();
     qsa('[data-error-for]').forEach(function (slot) {
       slot.textContent = '';
       slot.hidden = true;
     });
     clearPathError();
+    hideDrawSummary();
   }
 
   function showErrors(errors) {
     clearErrors();
+    var fields = [];
     (errors || []).forEach(function (error) {
       var slot = slotFor(error.field);
       if (!slot) { return; }
@@ -264,32 +361,214 @@
         ? slot.textContent + '; ' + error.message
         : error.message;
       slot.hidden = false;
+      markInvalid(error.field);
+      if (fields.indexOf(error.field) < 0) { fields.push(error.field); }
     });
+    if (!fields.length) { return; }
+    showDrawSummary(fields.length);
+    setTab('command');
+    focusFirstError();
   }
 
-  /* ---------- Draw button ---------- */
+  function showDrawSummary(count) {
+    var summary = node('drawErrorSummary');
+    if (!summary) { return; }
+    summary.textContent = count === 1
+      ? '1 field needs attention'
+      : count + ' fields need attention';
+    summary.hidden = false;
+  }
+
+  function hideDrawSummary() {
+    var summary = node('drawErrorSummary');
+    if (!summary) { return; }
+    summary.textContent = '';
+    summary.hidden = true;
+  }
+
+  /* A rejected form jumps to the first message it can point at: the advanced
+     <details> opens first, then the panel scrolls the field into view and the
+     caret lands in the widget the message belongs to. */
+  function focusFirstError() {
+    var slot = firstFilledErrorSlot();
+    if (!slot) {
+      var input = pathInputs()[0];
+      if (input) {
+        scrollIntoViewCentered(input);
+        input.focus();
+      }
+      return;
+    }
+    var details = closest(slot, 'details');
+    if (details) { details.open = true; }
+    var name = slot.getAttribute('data-error-for') || '';
+    var field = closest(slot, '.field') || fieldByParam(name);
+    var target = field ? firstFocusableInput(field) : null;
+    if (!target && name === 'columns') {
+      var body = node('columnsBody');
+      target = body
+        ? body.querySelector('input:not([disabled]), select:not([disabled])')
+        : null;
+    }
+    scrollIntoViewCentered(field || slot);
+    if (target) { target.focus(); }
+  }
+
+  function firstFilledErrorSlot() {
+    var slots = qsa('[data-error-for]');
+    for (var i = 0; i < slots.length; i += 1) {
+      if (slots[i].hidden) { continue; }
+      if (String(slots[i].textContent || '').trim() !== '') { return slots[i]; }
+    }
+    return null;
+  }
+
+  function firstFocusableInput(host) {
+    var inputs = qsa('input, select, textarea', host);
+    for (var i = 0; i < inputs.length; i += 1) {
+      if (!inputs[i].disabled && inputs[i].type !== 'hidden') { return inputs[i]; }
+    }
+    return null;
+  }
+
+  function scrollIntoViewCentered(target) {
+    if (!target || !target.scrollIntoView) { return; }
+    try {
+      target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    } catch (error) {
+      target.scrollIntoView();
+    }
+  }
+
+  /* ---------- Draw button / cancel / running feedback ---------- */
 
   function renderButton() { return node('renderBtn'); }
+
+  function cancelButton() { return node('cancelBtn'); }
 
   function setBusy(on) {
     state.busy = on;
     var button = renderButton();
-    if (!button) { return; }
-    button.disabled = on;
-    button.textContent = on ? 'Drawing…' : (button.getAttribute('data-label') || 'Draw');
+    if (button) {
+      button.disabled = on;
+      button.textContent = on
+        ? (textMode() ? 'Running…' : 'Drawing…')
+        : (button.getAttribute('data-label') || 'Draw');
+    }
+    /* The narrow-screen bar mirrors the main button: same state, same label,
+       only one of them is visible at a time. */
+    var bottom = node('renderBtnBottom');
+    if (bottom) {
+      bottom.disabled = on;
+      bottom.textContent = on
+        ? (textMode() ? 'Running…' : 'Drawing…')
+        : (bottom.getAttribute('data-label') || 'Draw');
+    }
+    var cancel = cancelButton();
+    if (cancel) {
+      state.cancelling = false;
+      cancel.hidden = !on;
+      cancel.disabled = on && !state.jobId;
+      cancel.textContent = 'Cancel';
+    }
     var overlay = node('chartOverlay');
     if (overlay) { overlay.hidden = !on; }
+    var textOverlay = node('textOverlay');
+    if (textOverlay) { textOverlay.hidden = !on; }
+    if (on) {
+      startElapsed();
+      updateOverlayFeedback();
+    } else {
+      stopElapsed();
+    }
+  }
+
+  function startElapsed() {
+    stopElapsed();
+    state.startedAt = Date.now();
+    updateElapsed();
+    state.elapsedTimer = window.setInterval(updateElapsed, 1000);
+  }
+
+  function stopElapsed() {
+    if (state.elapsedTimer) {
+      window.clearInterval(state.elapsedTimer);
+      state.elapsedTimer = null;
+    }
+    state.startedAt = 0;
+  }
+
+  function updateElapsed() {
+    var seconds = state.startedAt
+      ? Math.max(0, Math.floor((Date.now() - state.startedAt) / 1000))
+      : 0;
+    ['chartElapsed', 'textElapsed'].forEach(function (id) {
+      var slot = node(id);
+      if (slot) { slot.textContent = seconds + 's'; }
+    });
+  }
+
+  function fillOverlayTail(id, lines) {
+    var tail = node(id);
+    if (!tail) { return; }
+    tail.textContent = lines.join('\n');
+    tail.hidden = !lines.length;
+  }
+
+  function updateOverlayFeedback() {
+    updateElapsed();
+    var lines = (state.lines || []).slice(-OVERLAY_TAIL);
+    fillOverlayTail('chartLogTail', lines);
+    fillOverlayTail('textLogTail', lines);
+  }
+
+  function cancelJob() {
+    var id = state.jobId;
+    if (!id || !state.busy || state.cancelling) { return; }
+    state.cancelling = true;
+    var cancel = cancelButton();
+    if (cancel) {
+      cancel.disabled = true;
+      cancel.textContent = 'Cancelling…';
+    }
+    postJson('/api/job/' + encodeURIComponent(id) + '/cancel', {}).then(
+      function (result) {
+        if (id !== state.jobId) { return; }
+        if (result.ok) { return; }
+        resetCancelButton();
+        showChartNotice('Could not cancel this run', [], id);
+      }
+    ).catch(function () {
+      if (id !== state.jobId) { return; }
+      resetCancelButton();
+      showChartNotice('Could not cancel this run', [], id);
+    });
+  }
+
+  function resetCancelButton() {
+    state.cancelling = false;
+    var cancel = cancelButton();
+    if (!cancel) { return; }
+    cancel.disabled = false;
+    cancel.textContent = 'Cancel';
   }
 
   /* ---------- Chart area ---------- */
 
-  function showChartError(message, lines) {
+  function showChartError(message, lines, jobId, returncode) {
     var box = node('chartError');
     if (!box) { return; }
     clearNode(box);
     var head = document.createElement('div');
+    head.className = 'chart-error-head';
     head.textContent = message || 'Render failed';
     box.appendChild(head);
+    if (returncode !== undefined && returncode !== null && returncode !== '') {
+      var code = document.createElement('p');
+      code.className = 'chart-error-code';
+      code.textContent = 'Exit code: ' + returncode;
+      box.appendChild(code);
+    }
     var tail = (lines || []).slice(-LOG_TAIL);
     if (tail.length) {
       var pre = document.createElement('pre');
@@ -297,6 +576,16 @@
       pre.textContent = tail.join('\n');
       box.appendChild(pre);
     }
+    if (jobId) {
+      var link = document.createElement('a');
+      link.className = 'chart-error-log';
+      link.href = jobLogUrl(jobId);
+      link.setAttribute('download', '');
+      link.textContent = 'Download full log';
+      box.appendChild(link);
+    }
+    hideChartNotice();
+    hideChartEmpty();
     box.hidden = false;
   }
 
@@ -305,6 +594,61 @@
     if (!box) { return; }
     box.hidden = true;
     clearNode(box);
+  }
+
+  function showChartNotice(message, lines, jobId) {
+    var box = node('chartNotice');
+    if (!box) { return; }
+    clearNode(box);
+    hideChartError();
+    var head = document.createElement('div');
+    head.textContent = message || '';
+    box.appendChild(head);
+    var tail = (lines || []).slice(-LOG_TAIL);
+    if (tail.length) {
+      var pre = document.createElement('pre');
+      pre.className = 'tail';
+      pre.textContent = tail.join('\n');
+      box.appendChild(pre);
+    }
+    if (jobId) {
+      var link = document.createElement('a');
+      link.className = 'chart-notice-log';
+      link.href = jobLogUrl(jobId);
+      link.setAttribute('download', '');
+      link.textContent = 'Download full log';
+      box.appendChild(link);
+    }
+    hideChartEmpty();
+    box.hidden = false;
+  }
+
+  function hideChartNotice() {
+    var box = node('chartNotice');
+    if (!box) { return; }
+    box.hidden = true;
+    clearNode(box);
+  }
+
+  function hideChartEmpty() {
+    var empty = node('chartEmpty');
+    if (empty) { empty.hidden = true; }
+  }
+
+  function setResultStatus(text) {
+    var status = node('resultStatus');
+    if (!status) { return; }
+    status.textContent = text || '';
+    status.hidden = !text;
+  }
+
+  function jobLogUrl(jobId) {
+    return '/api/job/' + encodeURIComponent(jobId) + '/log';
+  }
+
+  function downloadUrl(jobId, relPath) {
+    return '/download/' + encodeURIComponent(jobId) + '/' +
+      String(relPath || '').split('/').map(encodeURIComponent).join('/');
   }
 
   function chartUrl(jobId, name) {
@@ -329,8 +673,164 @@
     if (empty) { empty.hidden = true; }
   }
 
-  function selectChartArtifact(jobId, name, thumb) {
-    showChartImage(chartUrl(jobId, name));
+  function hideChartImage() {
+    var image = node('chartImg');
+    if (!image) { return; }
+    image.hidden = true;
+    image.removeAttribute('src');
+  }
+
+  function showChartPdf(jobId, artifact) {
+    var card = node('chartPdf');
+    var link = node('pdfDownload');
+    if (!card || !link) { return; }
+    link.href = downloadUrl(jobId, artifact.rel_path);
+    link.setAttribute('download', artifact.name || '');
+    link.textContent = 'Download ' + (artifact.name || 'PDF');
+    card.hidden = false;
+  }
+
+  function hideChartPdf() {
+    var card = node('chartPdf');
+    if (card) { card.hidden = true; }
+  }
+
+  function setChartDownload(jobId, artifact) {
+    var link = node('chartDownload');
+    if (!link) { return; }
+    if (!artifact) {
+      link.hidden = true;
+      link.removeAttribute('href');
+      return;
+    }
+    link.href = downloadUrl(jobId, artifact.rel_path);
+    link.setAttribute('download', artifact.name || '');
+    link.textContent = 'Download ' + (artifact.name || 'figure');
+    link.hidden = false;
+  }
+
+  function isImageArtifact(artifact) {
+    return !!artifact && artifact.kind === 'image';
+  }
+
+  function isPdfArtifact(artifact) {
+    if (!artifact) { return false; }
+    if (artifact.kind === 'document') { return true; }
+    return /\.pdf$/i.test(String(artifact.name || artifact.rel_path || ''));
+  }
+
+  function artifactRank(artifact) {
+    if (isImageArtifact(artifact)) { return 0; }
+    if (isPdfArtifact(artifact)) { return 1; }
+    if (artifact.kind === 'text') { return 2; }
+    return 3;
+  }
+
+  function sortArtifacts(artifacts) {
+    return (artifacts || []).filter(function (artifact) {
+      return artifact && (artifact.rel_path || artifact.name);
+    }).sort(function (a, b) {
+      var rank = artifactRank(a) - artifactRank(b);
+      if (rank !== 0) { return rank; }
+      var left = String(a.rel_path || a.name).toLowerCase();
+      var right = String(b.rel_path || b.name).toLowerCase();
+      if (left !== right) { return left < right ? -1 : 1; }
+      left = String(a.rel_path || a.name);
+      right = String(b.rel_path || b.name);
+      return left === right ? 0 : (left < right ? -1 : 1);
+    });
+  }
+
+  function imageArtifacts(artifacts) {
+    return sortArtifacts(artifacts).filter(isImageArtifact);
+  }
+
+  function pdfArtifact(artifacts) {
+    var pdfs = sortArtifacts(artifacts).filter(isPdfArtifact);
+    return pdfs.length ? pdfs[0] : null;
+  }
+
+  function artifactSizeText(size) {
+    var bytes = Number(size);
+    if (!isFinite(bytes) || bytes < 0) { return ''; }
+    return (bytes / 1024).toFixed(1) + ' KB';
+  }
+
+  /* Every finished run has a log, warnings and all, so the Files list ends with
+     one row that opens /api/job/{id}/log in a new tab. The failure and cancel
+     blocks keep their own "Download full log" link; this row is added only for
+     a successful run, so a run never shows the same log entry twice. */
+  function runLogRow(jobId) {
+    var row = document.createElement('li');
+    row.className = 'file-row run-log-row';
+    var link = document.createElement('a');
+    link.className = 'file-link';
+    link.href = jobLogUrl(jobId);
+    link.setAttribute('target', '_blank');
+    link.setAttribute('rel', 'noopener');
+    link.textContent = 'Run log';
+    row.appendChild(link);
+    var kind = document.createElement('span');
+    kind.className = 'file-kind';
+    kind.textContent = 'text/plain';
+    row.appendChild(kind);
+    return row;
+  }
+
+  function appendRunLogRow(jobId) {
+    var pane = node('filesPane');
+    var list = node('filesList');
+    if (!pane || !list || !jobId) { return; }
+    if (qsa('.run-log-row', list).length) { return; }
+    list.appendChild(runLogRow(jobId));
+    pane.hidden = false;
+  }
+
+  function showArtifactFiles(jobId, artifacts) {
+    var pane = node('filesPane');
+    var list = node('filesList');
+    if (!pane || !list) { return; }
+    var items = sortArtifacts(artifacts);
+    clearNode(list);
+    if (!items.length) {
+      pane.hidden = true;
+      return;
+    }
+    items.forEach(function (artifact) {
+      var row = document.createElement('li');
+      row.className = 'file-row';
+      var link = document.createElement('a');
+      link.className = 'file-link';
+      link.href = downloadUrl(jobId, artifact.rel_path);
+      link.setAttribute('download', artifact.name || '');
+      link.textContent = artifact.name || artifact.rel_path;
+      link.title = artifact.rel_path || artifact.name || '';
+      row.appendChild(link);
+      var size = document.createElement('span');
+      size.className = 'file-size';
+      size.textContent = artifactSizeText(artifact.size);
+      row.appendChild(size);
+      var kind = document.createElement('span');
+      kind.className = 'file-kind';
+      kind.textContent = artifact.kind || 'file';
+      row.appendChild(kind);
+      list.appendChild(row);
+    });
+    pane.hidden = false;
+  }
+
+  function hideArtifactFiles() {
+    var pane = node('filesPane');
+    var list = node('filesList');
+    if (list) { clearNode(list); }
+    if (pane) { pane.hidden = true; }
+  }
+
+  function selectChartArtifact(jobId, artifact, thumb) {
+    showChartImage(
+      chartUrl(jobId, artifact.rel_path) + '&v=' + Date.now()
+    );
+    setChartDownload(jobId, artifact);
     var gallery = node('chartGallery');
     if (!gallery) { return; }
     qsa('.chart-thumb', gallery).forEach(function (button) {
@@ -339,32 +839,27 @@
   }
 
   function showChartArtifacts(jobId, artifacts) {
-    var images = (artifacts || []).filter(function (artifact) {
-      return artifact && artifact.kind === 'image';
-    }).sort(function (a, b) {
-      var left = String(a.rel_path).toLowerCase();
-      var right = String(b.rel_path).toLowerCase();
-      if (left !== right) { return left < right ? -1 : 1; }
-      left = String(a.rel_path);
-      right = String(b.rel_path);
-      return left === right ? 0 : (left < right ? -1 : 1);
-    });
+    var images = imageArtifacts(artifacts);
     var gallery = node('chartGallery');
     if (!images.length) {
       clearChartGallery();
-      var image = node('chartImg');
-      var empty = node('chartEmpty');
-      if (image) { image.hidden = true; }
-      if (empty) { empty.hidden = false; }
+      hideChartImage();
+      setChartDownload(null);
       return;
     }
     if (images.length === 1) {
       clearChartGallery();
-      showChartImage('/chart/' + encodeURIComponent(jobId) + '?v=' + Date.now());
+      showChartImage(
+        chartUrl(jobId, images[0].rel_path) + '&v=' + Date.now()
+      );
+      setChartDownload(jobId, images[0]);
       return;
     }
     if (!gallery) {
-      showChartImage(chartUrl(jobId, images[0].rel_path));
+      showChartImage(
+        chartUrl(jobId, images[0].rel_path) + '&v=' + Date.now()
+      );
+      setChartDownload(jobId, images[0]);
       return;
     }
     clearNode(gallery);
@@ -379,12 +874,266 @@
       preview.alt = '';
       thumb.appendChild(preview);
       thumb.addEventListener('click', function () {
-        selectChartArtifact(jobId, artifact.rel_path, thumb);
+        selectChartArtifact(jobId, artifact, thumb);
       });
       gallery.appendChild(thumb);
     });
     gallery.hidden = false;
-    showChartImage(chartUrl(jobId, images[0].rel_path));
+    selectChartArtifact(
+      jobId, images[0], qsa('.chart-thumb', gallery)[0]
+    );
+  }
+
+  function clearTextOutput() {
+    var output = node('textOutput');
+    if (output) { output.textContent = ''; }
+    var empty = node('textEmpty');
+    if (empty) { empty.hidden = false; }
+  }
+
+  function showTextOutput(lines) {
+    var output = node('textOutput');
+    if (!output) { return; }
+    output.textContent = (lines || []).join('\n');
+    var empty = node('textEmpty');
+    if (empty) { empty.hidden = true; }
+  }
+
+  function clearResultDisplay() {
+    hideChartImage();
+    hideChartPdf();
+    clearChartGallery();
+    setChartDownload(null);
+    hideArtifactFiles();
+    hideChartNotice();
+    hideChartError();
+    hideChartEmpty();
+    clearTextOutput();
+    clearSettingsChanged();
+  }
+
+  /* A plain command has no image: its result is the log tail the job printed
+     (`state.lines` holds stdout and stderr merged) plus whatever files it wrote,
+     which the Files pane already offers. */
+  function presentTextResult(jobId, artifacts) {
+    showArtifactFiles(jobId, artifacts || []);
+    appendRunLogRow(jobId);
+    clearSettingsChanged();
+    showTextOutput(state.lines || []);
+    hideChartError();
+    hideChartNotice();
+    setResultStatus('Run finished');
+  }
+
+  function presentResult(jobId, artifacts) {
+    var list = artifacts || [];
+    showArtifactFiles(jobId, list);
+    clearSettingsChanged();
+    if (state.renderFormat === 'pdf') {
+      clearChartGallery();
+      hideChartImage();
+      setChartDownload(null);
+      var pdf = pdfArtifact(list);
+      if (pdf) {
+        hideChartError();
+        hideChartNotice();
+        hideChartEmpty();
+        showChartPdf(jobId, pdf);
+        appendRunLogRow(jobId);
+        setResultStatus('Render finished');
+      } else {
+        hideChartPdf();
+        showChartError(
+          'The render finished without a PDF file', state.lines, jobId
+        );
+        setResultStatus('Render failed');
+      }
+      return;
+    }
+    hideChartPdf();
+    showChartArtifacts(jobId, list);
+    if (imageArtifacts(list).length) {
+      hideChartError();
+      hideChartNotice();
+      appendRunLogRow(jobId);
+      setResultStatus('Render finished');
+    } else {
+      showChartError(
+        'The render finished without an image', state.lines, jobId
+      );
+      setResultStatus('Render failed');
+    }
+  }
+
+  /* ---------- Recent runs: the history of this browser tab ---------- */
+
+  /* GET /api/jobs is a read of the session's finished and running runs, newest
+     first and at most twenty. The strip shows the last eight thumbnails, a
+     failed request is silent: history must never disturb a render. */
+
+  function recentThumbUrl(jobId) {
+    return '/chart/' + encodeURIComponent(jobId);
+  }
+
+  function recentIcon() {
+    var icon = document.createElement('span');
+    icon.className = 'recent-icon';
+    icon.textContent = '▤';
+    icon.setAttribute('aria-hidden', 'true');
+    return icon;
+  }
+
+  function recentItem(job) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'recent-item';
+    button.setAttribute('data-job-id', String(job.job_id || ''));
+    var label = String(job.command || 'run') + ' — ' +
+      String(job.status || 'unknown');
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    if ((job.images || []).length) {
+      var thumb = document.createElement('img');
+      thumb.className = 'recent-thumb';
+      thumb.src = recentThumbUrl(job.job_id);
+      thumb.alt = '';
+      thumb.addEventListener('error', function () {
+        if (thumb.parentNode) { thumb.parentNode.replaceChild(recentIcon(), thumb); }
+      });
+      button.appendChild(thumb);
+    } else {
+      button.appendChild(recentIcon());
+    }
+    var command = document.createElement('span');
+    command.className = 'recent-command';
+    command.textContent = String(job.command || 'run');
+    button.appendChild(command);
+    var status = document.createElement('span');
+    status.className = 'recent-status';
+    status.textContent = String(job.status || '');
+    button.appendChild(status);
+    button.addEventListener('click', function () { restoreRecent(job); });
+    return button;
+  }
+
+  function renderRecent(jobs) {
+    var pane = node('recentPane');
+    var strip = node('recentStrip');
+    if (!pane || !strip) { return; }
+    clearNode(strip);
+    var items = (jobs || []).slice(0, RECENT_LIMIT);
+    if (!items.length) {
+      pane.hidden = true;
+      return;
+    }
+    items.forEach(function (job) { strip.appendChild(recentItem(job)); });
+    pane.hidden = false;
+  }
+
+  function refreshRecent() {
+    var pane = node('recentPane');
+    if (!pane) { return; }
+    fetch('/api/jobs').then(function (response) {
+      if (!response.ok) { return null; }
+      return response.json();
+    }).then(function (data) {
+      if (!data) { return; }
+      renderRecent(Array.isArray(data.jobs) ? data.jobs : []);
+    }).catch(function () {});
+  }
+
+  /* A history click restores a snapshot of that run through GET /api/job/{id}:
+     a figure with its gallery, or the log plus the download list. */
+  function restoreRecent(job) {
+    var jobId = String((job && job.job_id) || '');
+    if (!jobId) { return; }
+    setResultStatus('Loading run…');
+    fetch('/api/job/' + encodeURIComponent(jobId)).then(function (response) {
+      if (!response.ok) { throw new Error('job request failed'); }
+      return response.json();
+    }).then(function (data) {
+      applyRecentResult(jobId, data || {});
+    }).catch(function () {
+      setResultStatus('Could not restore this run');
+    });
+  }
+
+  function applyRecentResult(jobId, data) {
+    var artifacts = data.artifacts || [];
+    var lines = data.lines || [];
+    var succeeded = data.status === 'done';
+    clearResultDisplay();
+    showArtifactFiles(jobId, artifacts);
+    if (textMode() || !imageArtifacts(artifacts).length) {
+      if (textMode()) {
+        if (succeeded) { appendRunLogRow(jobId); }
+        showTextOutput(lines);
+      } else {
+        showChartNotice(
+          'This run produced no image', lines, jobId
+        );
+      }
+      setResultStatus('Restored run');
+      return;
+    }
+    hideChartPdf();
+    hideChartEmpty();
+    showChartArtifacts(jobId, artifacts);
+    if (succeeded) { appendRunLogRow(jobId); }
+    setResultStatus('Restored run');
+  }
+
+  /* A finished render scrolls its own result into view only when the user has
+     not moved the page since Draw was pressed; the heading takes the focus so
+     a screen reader starts at the figure (or the log) that just appeared. */
+  function scrollSnapshot() {
+    var column = node('workspace');
+    return {
+      window: window.scrollY || window.pageYOffset || 0,
+      column: column ? column.scrollTop : 0
+    };
+  }
+
+  function revealResult() {
+    var start = state.renderStartScroll;
+    state.renderStartScroll = null;
+    var now = scrollSnapshot();
+    if (start && Math.abs(now.window - start.window) > 4) { return; }
+    if (start && Math.abs(now.column - start.column) > 4) { return; }
+    var title = node('resultTitle');
+    if (title && title.scrollIntoView) {
+      try {
+        title.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      } catch (error) {
+        title.scrollIntoView();
+      }
+    }
+    if (!title) { return; }
+    try {
+      title.focus({ preventScroll: true });
+    } catch (error) {
+      title.focus();
+    }
+  }
+
+  function hasVisibleFigure() {
+    var image = node('chartImg');
+    var pdf = node('chartPdf');
+    return !!((image && !image.hidden) || (pdf && !pdf.hidden));
+  }
+
+  function markSettingsChanged() {
+    if (!hasVisibleFigure()) { return; }
+    var badge = node('settingsBadge');
+    if (!badge) { return; }
+    badge.textContent = STALE_TEXT;
+    badge.hidden = false;
+  }
+
+  function clearSettingsChanged() {
+    var badge = node('settingsBadge');
+    if (!badge) { return; }
+    badge.hidden = true;
   }
 
   function quoteArg(value) {
@@ -414,6 +1163,23 @@
   }
 
   function draw() {
+    if (state.busy || state.drawPending) { return; }
+    /* A style edit is debounced, so a click can land before the sheet reaches
+       the session. Flush it first: a render must never use the old style. */
+    state.drawPending = true;
+    flushStyleSave().then(function (saved) {
+      state.drawPending = false;
+      if (!saved) {
+        setTab('style');
+        return;
+      }
+      drawNow();
+    }, function () {
+      state.drawPending = false;
+    });
+  }
+
+  function drawNow() {
     if (state.busy) { return; }
     /* The columns of a command are read from the files, so a draw on a fresh
        path must read them first; one automatic retry keeps a mid flight path
@@ -423,7 +1189,7 @@
       state.autoDraw = true;
       inspect().then(function (read) {
         state.autoDraw = false;
-        if (read && !needsInspection()) { draw(); }
+        if (read && !needsInspection()) { drawNow(); }
       });
       return;
     }
@@ -432,19 +1198,21 @@
       showErrors(errors);
       return;
     }
-    if (!command() || !pathRows().length) { return; }
+    if (!command() || (filesRequired() && !pathRows().length)) { return; }
     clearErrors();
-    hideChartError();
-    clearChartGallery();
+    state.renderStartScroll = scrollSnapshot();
+    clearResultDisplay();
     state.jobId = null;
     state.cursor = 0;
     state.lines = [];
     state.pollErrors = 0;
+    var body = payload();
+    state.renderFormat = body.format;
     setBusy(true);
     fetch('/api/render', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload())
+      body: JSON.stringify(body)
     }).then(function (response) {
       return response.json().catch(function () {
         return {};
@@ -454,49 +1222,92 @@
     }).then(function (result) {
       if (result.status !== 200) {
         setBusy(false);
+        setResultStatus('Render failed');
         if (result.data && result.data.errors && result.data.errors.length) {
           showErrors(result.data.errors);
         } else {
-          showChartError((result.data && result.data.error) || 'Render request failed');
+          showChartError(
+            (result.data && result.data.error) || 'Render request failed'
+          );
         }
         return;
       }
       if (!result.data || !result.data.job_id) {
         setBusy(false);
+        setResultStatus('Render failed');
         showChartError('Render request failed');
         return;
       }
       state.jobId = result.data.job_id;
+      var cancel = cancelButton();
+      if (cancel) { cancel.disabled = false; }
       showEcho(result.data.argv);
       pollJob();
     }).catch(function () {
       setBusy(false);
+      setResultStatus('Render failed');
       showChartError('Could not reach the server');
     });
+  }
+
+  function stopPolling() {
+    if (!state.poll) { return; }
+    window.clearTimeout(state.poll);
+    state.poll = null;
   }
 
   function pollJob() {
     var id = state.jobId;
     if (!id) { return; }
     fetch('/api/job/' + encodeURIComponent(id) + '?since=' + state.cursor)
-      .then(function (response) { return response.json(); })
+      .then(function (response) {
+        if (!response.ok) {
+          var error = new Error('Job status request failed');
+          error.fatal = true;
+          error.status = response.status;
+          throw error;
+        }
+        return response.json();
+      })
       .then(function (data) {
         if (id !== state.jobId) { return; }
         state.pollErrors = 0;
         if (typeof data.next === 'number') { state.cursor = data.next; }
         if (data.lines && data.lines.length) {
-          state.lines = state.lines.concat(data.lines).slice(-LOG_TAIL);
+          var cap = textMode() ? TEXT_TAIL : LOG_TAIL;
+          state.lines = state.lines.concat(data.lines).slice(-cap);
+          updateOverlayFeedback();
         }
-        if (data.status === 'done') { settle(true, id, undefined, data.artifacts); return; }
-        if (data.status === 'failed') { settle(false, id, data.error); return; }
-        if (data.status === 'cancelled') { setBusy(false); return; }
+        if (data.status === 'done') {
+          settle(true, id, undefined, data.artifacts, data.returncode);
+          return;
+        }
+        if (data.status === 'failed') {
+          settle(false, id, data.error, data.artifacts, data.returncode);
+          return;
+        }
+        if (data.status === 'cancelled') {
+          settleCancelled(id, data.artifacts);
+          return;
+        }
         state.poll = window.setTimeout(pollJob, POLL_MS);
       })
-      .catch(function () {
+      .catch(function (error) {
         if (id !== state.jobId) { return; }
+        /* A 404 or a 5xx is terminal: the run is gone or the server cannot
+           answer for it any more, and retrying forever would keep Draw locked. */
+        if (error && error.fatal) {
+          stopPolling();
+          setBusy(false);
+          setResultStatus('Run unavailable');
+          showChartError(UNAVAILABLE_TEXT);
+          return;
+        }
         state.pollErrors += 1;
         if (state.pollErrors >= MAX_POLL_ERRORS) {
+          stopPolling();
           setBusy(false);
+          setResultStatus('Render failed');
           showChartError('Could not read the job status', state.lines);
           return;
         }
@@ -504,18 +1315,44 @@
       });
   }
 
-  function settle(ok, id, error, artifacts) {
+  function settle(ok, id, error, artifacts, returncode) {
+    stopPolling();
     setBusy(false);
     if (ok) {
-      showChartArtifacts(id, artifacts || []);
-      hideChartError();
+      if (textMode()) {
+        presentTextResult(id, artifacts || []);
+      } else {
+        presentResult(id, artifacts || []);
+      }
+      revealResult();
     } else {
-      showChartError(error || 'Render failed', state.lines);
+      setResultStatus('Render failed');
+      if (textMode()) { showTextOutput(state.lines || []); }
+      showChartError(error || 'Render failed', state.lines, id, returncode);
+      if (artifacts && artifacts.length) {
+        showArtifactFiles(id, artifacts);
+      } else {
+        hideArtifactFiles();
+      }
     }
-    if (state.poll) {
-      window.clearTimeout(state.poll);
-      state.poll = null;
+    refreshRecent();
+  }
+
+  function settleCancelled(id, artifacts) {
+    stopPolling();
+    setBusy(false);
+    clearChartGallery();
+    hideChartImage();
+    hideChartPdf();
+    setChartDownload(null);
+    if (artifacts && artifacts.length) {
+      showArtifactFiles(id, artifacts);
+    } else {
+      hideArtifactFiles();
     }
+    showChartNotice('Cancelled', state.lines, id);
+    setResultStatus('Cancelled');
+    refreshRecent();
   }
 
   /* ---------- Path rows: one absolute path per row ---------- */
@@ -530,9 +1367,28 @@
     });
   }
 
-  function inputKind() {
+  /* ``dropzone`` lists every family the command reads as a comma joined
+     ``data-kind`` (``gro,ndx``); a single family keeps the old spelling. */
+  function inputKinds() {
     var zone = node('dropzone');
-    return zone ? zone.getAttribute('data-kind') || '' : '';
+    var raw = zone ? zone.getAttribute('data-kind') || '' : '';
+    return raw.split(',').map(function (part) {
+      return String(part).trim();
+    }).filter(function (part) {
+      return part !== '';
+    });
+  }
+
+  function inputKind() {
+    var kinds = inputKinds();
+    return kinds.length ? kinds[0] : '';
+  }
+
+  /* A command with ``multi_file=False`` owns exactly one path row: the server
+     refuses a longer list, so the page never offers a way to build one. */
+  function allowsMultipleFiles() {
+    var zone = node('dropzone');
+    return !zone || zone.getAttribute('data-multi-file') !== '0';
   }
 
   function syncDropzoneState() {
@@ -576,6 +1432,33 @@
     return copy;
   }
 
+  /* Rebuild the path rows from a list of values: restore and Clear both need a
+     known row count, not the "fill the first empty row" logic of a drop. A
+     single-file command never keeps more than one row, whatever the saved form
+     of an earlier session held. */
+  function resetPathRows(paths) {
+    var rows = node('pathRows');
+    if (!rows) { return; }
+    var sample = rows.querySelector('.path-row');
+    if (!sample) { return; }
+    var values = Array.isArray(paths) && paths.length ? paths : [''];
+    if (!allowsMultipleFiles() && values.length > 1) {
+      values = values.slice(0, 1);
+    }
+    clearNode(rows);
+    values.forEach(function (value) {
+      var copy = sample.cloneNode(true);
+      var input = copy.querySelector('.path-input');
+      if (input) {
+        input.value = value === null || value === undefined ? '' : String(value);
+        input.removeAttribute('data-user-edited');
+      }
+      rows.appendChild(copy);
+    });
+    state.showRows = false;
+    syncDropzoneState();
+  }
+
   function removePathRow(row) {
     var rows = node('pathRows');
     if (!rows || !row) { return; }
@@ -585,18 +1468,25 @@
     } else {
       rows.removeChild(row);
     }
+    markFormDirty();
     syncDropzoneState();
+    scheduleFormStateSave();
     scheduleInspect();
   }
 
   function setRowValue(index, value) {
+    // A single-file command owns row 0 only: browsing from a filled form must
+    // replace that file instead of quietly growing a second row.
+    if (!allowsMultipleFiles()) { index = 0; }
     var target = pathInputs()[index];
     if (!target) {
       var row = addPathRow('', false);
       target = row ? row.querySelector('.path-input') : null;
     }
     if (target) { target.value = value; }
+    markFormDirty();
     syncDropzoneState();
+    scheduleFormStateSave();
     scheduleInspect();
   }
 
@@ -617,6 +1507,16 @@
 
   function fillPaths(paths, startIndex) {
     if (!paths || !paths.length) { return; }
+    if (!allowsMultipleFiles()) {
+      // One file means one row: keep the first path and say why the others are
+      // ignored instead of letting the server refuse the extra rows later.
+      if (paths.length > 1) { showPathError(SINGLE_FILE_TEXT); }
+      resetPathRows([paths[0]]);
+      markFormDirty();
+      scheduleFormStateSave();
+      scheduleInspect();
+      return;
+    }
     var start = typeof startIndex === 'number' && startIndex >= 0
       ? startIndex
       : emptyRowIndex();
@@ -636,7 +1536,9 @@
       last = row ? row.querySelector('.path-input') : last;
     }
     if (last) { last.focus(); }
+    markFormDirty();
     syncDropzoneState();
+    scheduleFormStateSave();
     scheduleInspect();
   }
 
@@ -645,6 +1547,7 @@
     if (!slot) { return; }
     slot.textContent = message || '';
     slot.hidden = false;
+    setInvalid(pathInputs(), true);
   }
 
   function clearPathError() {
@@ -652,6 +1555,7 @@
     if (!slot) { return; }
     slot.textContent = '';
     slot.hidden = true;
+    setInvalid(pathInputs(), false);
   }
 
   function clearColumnsError() {
@@ -659,6 +1563,236 @@
     if (!slot) { return; }
     slot.textContent = '';
     slot.hidden = true;
+    setInvalid(qsa('#columnsBody input, #columnsBody select'), false);
+  }
+
+  /* ---------- Form state: sessionStorage per command, restored on return ---------- */
+
+  /* Paths and parameter values are kept per command name so hopping between the
+     commands does not lose the form. Restoring sets values only: it never
+     draws, and a debounced inspect still has to read the columns of the files. */
+
+  function storage() {
+    try {
+      return window.sessionStorage || null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function readStorage(key) {
+    var store = storage();
+    if (!store) { return null; }
+    try {
+      return store.getItem(key);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function writeStorage(key, value) {
+    var store = storage();
+    if (!store) { return; }
+    try {
+      store.setItem(key, value);
+    } catch (error) {
+      /* A full or disabled store must not break the workbench. */
+    }
+  }
+
+  function removeStorage(key) {
+    var store = storage();
+    if (!store) { return; }
+    try {
+      store.removeItem(key);
+    } catch (error) {
+      /* Same: the in-memory form is still reset below. */
+    }
+  }
+
+  function formStorageKey() {
+    return FORM_STORAGE_PREFIX + command();
+  }
+
+  function collectFormState() {
+    var data = { paths: pathRows(), fields: {}, multi: {}, hideLegend: false };
+    qsa('#params .field').forEach(function (field) {
+      var name = field.getAttribute('data-param');
+      if (!name) { return; }
+      var multi = qsa('[data-multi]', field);
+      if (multi.length) {
+        data.multi[name] = multi.map(function (input) {
+          return String(input.value);
+        });
+        return;
+      }
+      var first = field.querySelector('[name]');
+      if (!first) { return; }
+      if (first.type === 'checkbox') {
+        data.fields[name] = !!first.checked;
+        return;
+      }
+      if (first.type === 'radio') {
+        var checked = qsa('input[type="radio"]', field).filter(function (radio) {
+          return radio.checked;
+        })[0];
+        data.fields[name] = checked ? String(checked.value) : '';
+        return;
+      }
+      data.fields[name] = String(first.value);
+    });
+    var hide = node('hideLegend');
+    data.hideLegend = !!(hide && hide.checked);
+    return data;
+  }
+
+  function scheduleFormStateSave() {
+    if (state.stateSaveTimer) { window.clearTimeout(state.stateSaveTimer); }
+    state.stateSaveTimer = window.setTimeout(function () {
+      state.stateSaveTimer = null;
+      saveFormState();
+    }, STATE_SAVE_DEBOUNCE_MS);
+  }
+
+  function saveFormState() {
+    if (state.formCleared) { return; }
+    var name = command();
+    if (!name) { return; }
+    writeStorage(FORM_STORAGE_PREFIX + name, JSON.stringify(collectFormState()));
+  }
+
+  function flushFormState() {
+    if (state.stateSaveTimer) {
+      window.clearTimeout(state.stateSaveTimer);
+      state.stateSaveTimer = null;
+    }
+    saveFormState();
+  }
+
+  function markFormDirty() {
+    state.formCleared = false;
+  }
+
+  function restoreFormState() {
+    var raw = readStorage(formStorageKey());
+    if (!raw) { return false; }
+    var data;
+    try {
+      data = JSON.parse(raw);
+    } catch (error) {
+      return false;
+    }
+    if (!data || typeof data !== 'object') { return false; }
+    resetPathRows(Array.isArray(data.paths) ? data.paths : []);
+    var fields = data.fields && typeof data.fields === 'object' ? data.fields : {};
+    applyFormValues(
+      fields,
+      data.multi && typeof data.multi === 'object' ? data.multi : {},
+      true
+    );
+    syncMappedChoices(true);
+    applyMappedChoiceValues(fields);
+    applyHideLegend(!!data.hideLegend);
+    syncLegendInputs();
+    scheduleInspect();
+    return true;
+  }
+
+  function applyFormValues(fields, multi, markEdited) {
+    Object.keys(fields).forEach(function (name) {
+      var field = fieldByParam(name);
+      if (!field) { return; }
+      var first = field.querySelector('[name]');
+      if (!first) { return; }
+      var value = fields[name];
+      if (first.type === 'checkbox') {
+        first.checked = !!value;
+      } else if (first.type === 'radio') {
+        qsa('input[type="radio"]', field).forEach(function (radio) {
+          radio.checked = String(radio.value) === String(value);
+        });
+      } else if (first.tagName === 'SELECT') {
+        var text = value === null || value === undefined ? '' : String(value);
+        var known = qsa('option', first).some(function (option) {
+          return option.value === text;
+        });
+        first.value = known ? text : '';
+      } else {
+        first.value = value === null || value === undefined ? '' : String(value);
+      }
+      if (markEdited) { markFieldEdited(field); }
+    });
+    Object.keys(multi).forEach(function (name) {
+      var field = fieldByParam(name);
+      if (!field) { return; }
+      var host = field.querySelector('.rows');
+      var sample = host ? host.querySelector('.row') : null;
+      if (!host || !sample) { return; }
+      var values = Array.isArray(multi[name]) ? multi[name].slice() : [''];
+      if (!values.length) { values = ['']; }
+      clearNode(host);
+      values.forEach(function (value) {
+        var row = cloneMultiRow(sample);
+        var input = row.querySelector('input');
+        if (input) {
+          input.value = value === null || value === undefined
+            ? ''
+            : String(value);
+        }
+        host.appendChild(row);
+      });
+      if (markEdited) { markFieldEdited(field); }
+    });
+  }
+
+  function applyHideLegend(checked) {
+    var box = node('hideLegend');
+    if (box) { box.checked = !!checked; }
+  }
+
+  function clearFormState() {
+    removeStorage(formStorageKey());
+    if (state.stateSaveTimer) {
+      window.clearTimeout(state.stateSaveTimer);
+      state.stateSaveTimer = null;
+    }
+    state.formCleared = true;
+    state.columnSelection = {};
+    if (baselineForm) {
+      resetPathRows(baselineForm.paths || []);
+      applyFormValues(
+        baselineForm.fields || {},
+        baselineForm.multi || {},
+        false
+      );
+      applyHideLegend(!!baselineForm.hideLegend);
+    } else {
+      resetPathRows([]);
+    }
+    syncMappedChoices(true);
+    applyMappedChoiceValues(baselineForm ? baselineForm.fields || {} : {});
+    qsa('#params [data-user-edited]').forEach(function (element) {
+      element.removeAttribute('data-user-edited');
+    });
+    clearErrors();
+    syncLegendInputs();
+    syncCmapPreview();
+    syncDropzoneState();
+    scheduleInspect();
+    markSettingsChanged();
+  }
+
+  function restoreFormat() {
+    var stored = readStorage(FORMAT_STORAGE_KEY);
+    if (!stored) { return; }
+    var value = String(stored).toLowerCase();
+    if (FORMATS.indexOf(value) < 0) { return; }
+    var select = node('formatSelect');
+    if (select) { select.value = value; }
+  }
+
+  function saveFormat() {
+    writeStorage(FORMAT_STORAGE_KEY, formatValue());
   }
 
   function postJson(url, body) {
@@ -696,6 +1830,7 @@
     state.inspectSeq = seq;
     if (!files.length) {
       resetColumns();
+      pruneColumnSelection([]);
       state.inspectedSignature = '';
       return Promise.resolve(false);
     }
@@ -709,8 +1844,10 @@
           return false;
         }
         var data = result.data || {};
+        captureColumnSelection();
         state.columnsMode = data.columns_mode || 'none';
         state.columnsFiles = data.files || [];
+        pruneColumnSelection(state.columnsFiles);
         renderColumns(data);
         applyDefaults(data.defaults || {});
         if (state.columnsMode === 'xy') { syncScatterLabels(); }
@@ -736,7 +1873,11 @@
     var first = errors && errors.length ? errors[0] : null;
     if (!first) { return 'Could not read a file'; }
     var name = first.name || first.path || 'file';
-    return name + ': ' + (first.message || 'Could not read this file');
+    var message = first.message || 'Could not read this file';
+    // A grouped row error already names the row ("a.xvg,b.xvg: file not found:
+    // …"), so prefixing it again would print the row twice.
+    if (name && message.indexOf(name + ':') === 0) { return message; }
+    return name + ': ' + message;
   }
 
   function resetColumns() {
@@ -802,8 +1943,7 @@
     var groups = shared ? [files[0]] : files;
     groups.forEach(function (file, groupIndex) {
       if (!file) { return; }
-      var token = defaultColumnToken(data, groupIndex);
-      var selected = token ? indexSet(token) : null;
+      var selected = columnSelectionFor(file, defaultColumnToken(data, groupIndex));
       var group = document.createElement('div');
       group.className = 'columns-group';
       var title = document.createElement('p');
@@ -829,30 +1969,55 @@
     });
   }
 
+  /* A scatter draws one X / Y / Color selection per file: DIT reads -c as one
+     list per input file and refuses a count mismatch. Each group is titled with
+     the file name so the rows stay distinguishable, and no DOM id is reused
+     across groups: the selects carry a role class and their file index. */
   function renderXyColumns(body, data, files) {
-    var columns = files[0] && files[0].columns ? files[0].columns : [];
-    if (!columns.length) {
-      body.appendChild(textLine('column-empty', 'No columns available'));
-      return;
-    }
-    var tokens = indexList(defaultColumnToken(data, 0));
-    var wraps = document.createElement('div');
-    wraps.className = 'columns-selects';
-    wraps.appendChild(selectRow('colX', 'X column', columns, false, tokens[0], false));
-    wraps.appendChild(selectRow('colY', 'Y column', columns, false, tokens[1], false));
-    wraps.appendChild(selectRow('colColor', 'Color column (optional)', columns, false, tokens[2], true));
-    body.appendChild(wraps);
+    var fallback = defaultColumnToken(data, 0);
+    files.forEach(function (file, fileIndex) {
+      if (!file) { return; }
+      var group = document.createElement('div');
+      group.className = 'columns-group';
+      group.setAttribute('data-file-index', String(fileIndex));
+      var title = document.createElement('p');
+      title.className = 'columns-group-title';
+      title.textContent = fileDisplayName(file);
+      title.title = file.path || title.textContent;
+      group.appendChild(title);
+      var columns = file.columns || [];
+      if (!columns.length) {
+        group.appendChild(textLine('column-empty', 'No columns available'));
+        body.appendChild(group);
+        return;
+      }
+      // /api/inspect reports one default row for the xy mode, so a later file
+      // reuses the first file's default until the user picks its own pair.
+      var tokens = indexList(defaultColumnToken(data, fileIndex) || fallback);
+      var wraps = document.createElement('div');
+      wraps.className = 'columns-selects';
+      wraps.appendChild(selectRow(fileIndex, 'x', 'X column', columns, false, tokens[0], false));
+      wraps.appendChild(selectRow(fileIndex, 'y', 'Y column', columns, false, tokens[1], false));
+      wraps.appendChild(selectRow(fileIndex, 'color', 'Color column (optional)', columns, false, tokens[2], true));
+      group.appendChild(wraps);
+      body.appendChild(group);
+    });
   }
 
   /* Picking an x/y/color column changes which quantity the axis shows, so the
-     axis labels follow the selection until the user types their own. */
+     axis labels follow the selection of the first group (one figure shares one
+     set of axis labels) until the user types their own. */
   function syncScatterLabels() {
+    var group = qs('#columnsBody .columns-group');
+    if (!group) { return; }
     var files = state.columnsFiles || [];
-    var columns = (files[0] && files[0].columns) || [];
+    var fileIndex = parseInt(group.getAttribute('data-file-index') || '0', 10);
+    var file = files[fileIndex] || files[0] || null;
+    var columns = (file && file.columns) || [];
     var byIndex = {};
     columns.forEach(function (column) { byIndex[String(column.index)] = columnName(column); });
-    [['colX', 'xlabel'], ['colY', 'ylabel'], ['colColor', 'zlabel']].forEach(function (pair) {
-      var select = node(pair[0]);
+    [[qs('.col-x', group), 'xlabel'], [qs('.col-y', group), 'ylabel'], [qs('.col-color', group), 'zlabel']].forEach(function (pair) {
+      var select = pair[0];
       if (!select) { return; }
       var field = qs('#params .field[data-param="' + pair[1] + '"]');
       if (!field || fieldHasUserEdit(field)) { return; }
@@ -862,17 +2027,18 @@
     });
   }
 
-  function selectRow(id, labelText, columns, withTime, token, optional) {
+  function selectRow(fileIndex, role, labelText, columns, withTime, token, optional) {
     var row = document.createElement('div');
     row.className = 'columns-select-row';
     var label = document.createElement('label');
     label.className = 'columns-select-label';
-    label.setAttribute('for', id);
     label.textContent = labelText;
     row.appendChild(label);
     var select = document.createElement('select');
-    select.id = id;
-    select.setAttribute('data-column-select', id);
+    select.className = 'column-select col-' + role;
+    select.setAttribute('data-column-select', role);
+    select.setAttribute('data-file-index', String(fileIndex));
+    select.setAttribute('aria-label', labelText + ' for file ' + (fileIndex + 1));
     if (optional) {
       var none = document.createElement('option');
       none.value = '';
@@ -987,18 +2153,83 @@
     return out;
   }
 
+  /* The inspected column list is rebuilt whenever a file is added, so the
+     ticked boxes are cached per file path and put back afterwards. A file that
+     left the list loses its cache: a later file of the same name must not
+     inherit the old ticks. */
+  function captureColumnSelection() {
+    if (state.columnsMode !== 'series') { return; }
+    var panel = node('columnsPanel');
+    if (!panel) { return; }
+    var groups = qsa('.columns-group', panel);
+    if (!groups.length) { return; }
+    var shared = panel.getAttribute('data-shared') === '1';
+    var files = state.columnsFiles || [];
+    groups.forEach(function (group, index) {
+      var file = shared ? files[0] : files[index];
+      if (!file || !file.path) { return; }
+      state.columnSelection[String(file.path)] = checkedColumnIndices(group);
+    });
+  }
+
+  function pruneColumnSelection(files) {
+    var keep = {};
+    (files || []).forEach(function (file) {
+      if (file && file.path) { keep[String(file.path)] = true; }
+    });
+    Object.keys(state.columnSelection).forEach(function (key) {
+      if (!keep[key]) { delete state.columnSelection[key]; }
+    });
+  }
+
+  function cacheColumnSelection(target) {
+    var group = closest(target, '.columns-group');
+    var panel = node('columnsPanel');
+    if (!group || !panel) { return; }
+    var groups = qsa('.columns-group', panel);
+    var index = groups.indexOf(group);
+    if (index < 0) { return; }
+    var shared = panel.getAttribute('data-shared') === '1';
+    var files = state.columnsFiles || [];
+    var file = shared ? files[0] : files[index];
+    if (!file || !file.path) { return; }
+    state.columnSelection[String(file.path)] = checkedColumnIndices(group);
+  }
+
+  function columnSelectionFor(file, token) {
+    var key = file && file.path ? String(file.path) : '';
+    if (key && Object.prototype.hasOwnProperty.call(state.columnSelection, key)) {
+      var selected = {};
+      state.columnSelection[key].forEach(function (index) {
+        selected[index] = true;
+      });
+      return selected;
+    }
+    return token ? indexSet(token) : null;
+  }
+
   function columnsPayload() {
     var mode = state.columnsMode;
     if (!mode || mode === 'none') { return null; }
     if (mode === 'xy') {
-      var x = node('colX');
-      var y = node('colY');
-      var z = node('colColor');
-      if (!x || !y) { return null; }
-      if (x.value === '' || y.value === '') { return null; }
-      var parts = [x.value, y.value];
-      if (z && z.value !== '') { parts.push(z.value); }
-      return [parts.join(',')];
+      var body = node('columnsBody');
+      if (!body) { return null; }
+      var groups = qsa('.columns-group', body);
+      if (!groups.length) { return null; }
+      var rows = [];
+      groups.forEach(function (group) {
+        var x = qs('.col-x', group);
+        var y = qs('.col-y', group);
+        var z = qs('.col-color', group);
+        if (!x || !y || x.value === '' || y.value === '') {
+          rows.push('');
+          return;
+        }
+        var parts = [x.value, y.value];
+        if (z && z.value !== '') { parts.push(z.value); }
+        rows.push(parts.join(','));
+      });
+      return rows.length ? rows : null;
     }
     if (mode === 'series') {
       var panel = node('columnsPanel');
@@ -1134,7 +2365,7 @@
   }
 
   function browseAll() {
-    browse(emptyRowIndex());
+    browse(allowsMultipleFiles() ? emptyRowIndex() : 0);
   }
 
   function addFiles() {
@@ -1143,7 +2374,7 @@
 
   function pickNative(rowIndex) {
     clearPathError();
-    postJson('/api/pick', { kind: inputKind() }).then(function (result) {
+    postJson('/api/pick', { kind: inputKinds().join(',') }).then(function (result) {
       if (!result.ok) { throw new Error('pick failed'); }
       var path = result.data && result.data.path
         ? String(result.data.path)
@@ -1162,7 +2393,8 @@
     paths: [],
     current: '',
     parent: '',
-    loading: false
+    loading: false,
+    opener: null
   };
 
   function openFilepick(rowIndex) {
@@ -1170,7 +2402,15 @@
     if (!modal) { return; }
     filepick.rowIndex = rowIndex;
     filepick.paths = [];
+    filepick.opener = document.activeElement;
     clearFilepickError();
+    var title = node('filepickTitle');
+    if (title) {
+      var label = inputKinds().map(function (kind) {
+        return '.' + kind;
+      }).join(' / ');
+      title.textContent = label ? 'Choose ' + label + ' files' : 'Choose files';
+    }
     modal.hidden = false;
     var close = node('filepickClose');
     if (close) { close.focus(); }
@@ -1184,6 +2424,16 @@
     modal.hidden = true;
     clearFilepickError();
     showFilepickNote('');
+    /* Escape, Cancel and the backdrop all return the caret to the button that
+       opened the picker, so the keyboard flow continues where it stopped. */
+    var opener = filepick.opener;
+    filepick.opener = null;
+    if (opener && opener.focus) {
+      try {
+        opener.focus();
+      } catch (error) {
+      }
+    }
   }
 
   function loadDir(path) {
@@ -1194,7 +2444,7 @@
     setFilepickListMessage('Loading…');
     syncFilepick();
     var url = '/api/list?path=' + encodeURIComponent(path || '') +
-      '&kind=' + encodeURIComponent(inputKind());
+      '&kind=' + encodeURIComponent(inputKinds().join(','));
     fetch(url).then(function (response) {
       return response.json().catch(function () {
         return {};
@@ -1299,10 +2549,16 @@
   }
 
   function isKindFile(name) {
-    var kind = inputKind().toLowerCase();
-    if (!kind) { return true; }
+    var kinds = inputKinds().map(function (kind) {
+      return String(kind).toLowerCase();
+    }).filter(function (kind) {
+      return kind !== '';
+    });
+    if (!kinds.length) { return true; }
     var text = String(name || '').toLowerCase();
-    return text.slice(-(kind.length + 1)) === '.' + kind;
+    return kinds.some(function (kind) {
+      return text.slice(-(kind.length + 1)) === '.' + kind;
+    });
   }
 
   function sizeText(sizeKb) {
@@ -1361,6 +2617,43 @@
     fillPaths(paths, start);
   }
 
+  /* Tab stays inside the open dialog: the browser's own focus order must not
+     reach the page behind the modal. */
+  function filepickFocusables() {
+    var modal = node('filepickModal');
+    if (!modal) { return []; }
+    return qsa('button, input, select, textarea, a[href]', modal).filter(
+      function (control) {
+        return !control.disabled && control.tabIndex >= 0 &&
+          control.getClientRects().length > 0;
+      }
+    );
+  }
+
+  function trapFilepickFocus(event) {
+    var modal = node('filepickModal');
+    if (!modal || modal.hidden) { return; }
+    var controls = filepickFocusables();
+    if (!controls.length) {
+      event.preventDefault();
+      return;
+    }
+    var first = controls[0];
+    var last = controls[controls.length - 1];
+    var active = document.activeElement;
+    if (event.shiftKey) {
+      if (active === first || !modal.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+      return;
+    }
+    if (active === last || !modal.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
   function initFilepick() {
     var modal = node('filepickModal');
     if (!modal) { return; }
@@ -1394,10 +2687,15 @@
       if (event.target === modal) { closeFilepick(); }
     });
     document.addEventListener('keydown', function (event) {
-      if (event.key !== 'Escape' && event.keyCode !== 27) { return; }
       if (modal.hidden) { return; }
-      event.preventDefault();
-      closeFilepick();
+      if (event.key === 'Escape' || event.keyCode === 27) {
+        event.preventDefault();
+        closeFilepick();
+        return;
+      }
+      if (event.key === 'Tab' || event.keyCode === 9) {
+        trapFilepickFocus(event);
+      }
     });
   }
 
@@ -1456,6 +2754,13 @@
       showPathError('No files were read. Try clicking the file card');
       return;
     }
+    if (!allowsMultipleFiles()) {
+      // Upload and fill only the first file: the second one would be refused by
+      // the render route, so it must not reach the run directory either.
+      var note = dropped.length > 1 ? SINGLE_FILE_TEXT : '';
+      uploadDroppedFiles([dropped[0]], note);
+      return;
+    }
     uploadDroppedFiles(dropped);
   }
 
@@ -1482,10 +2787,11 @@
     return /^\/[A-Za-z]:[\/\\]/.test(decoded) ? decoded.slice(1) : decoded;
   }
 
-  function uploadDroppedFiles(files) {
+  function uploadDroppedFiles(files, note) {
     var form = new FormData();
     for (var i = 0; i < files.length; i++) { form.append('file', files[i]); }
     clearPathError();
+    if (note) { showPathError(note); }
     var zone = node('dropzone');
     if (zone) { zone.classList.add('active'); }
     fetch('/api/upload', { method: 'POST', body: form }).then(function (response) {
@@ -1509,8 +2815,9 @@
   /* ---------- Command tooltip: summary, example and CLI hint on hover ---------- */
 
   var commandGuideCache = null;
+  var baselineForm = null;
 
-  /* The page injects every guide as one JSON block, so hovering through the nine
+  /* The page injects every guide as one JSON block, so hovering through the
      commands never asks the server for the text of another one. */
   function readCommandGuides() {
     if (commandGuideCache !== null) { return commandGuideCache; }
@@ -1580,6 +2887,7 @@
       item.addEventListener('mouseleave', hideCommandTip);
       item.addEventListener('focus', function () { showCommandTip(item); });
       item.addEventListener('blur', hideCommandTip);
+      item.addEventListener('click', function () { showCommandTip(item); });
     });
     window.addEventListener('scroll', hideCommandTip, true);
     window.addEventListener('resize', hideCommandTip);
@@ -1641,13 +2949,44 @@
   var activeParamTip = null;
   var hideParamTipTimer = null;
 
+  /* Every documentation card opens on hover, on click and on keyboard focus:
+     the label is a tab stop (workbench.html), and Escape closes the card. */
   function initParamTips() {
     qsa('#params .field-label .param-tip').forEach(function (tip) {
       var label = closest(tip, '.field-label');
       if (!label) { return; }
       label.addEventListener('mouseenter', function () { showParamTip(label); });
       label.addEventListener('mouseleave', scheduleHideParamTip);
+      label.addEventListener('click', function (event) {
+        if (closest(event.target, '.param-tip')) {
+          cancelHideParamTip();
+          return;
+        }
+        /* A mouse click focuses the label first, so this must open again
+           rather than toggle the card the focus event just opened. */
+        showParamTip(label);
+      });
+      label.addEventListener('focus', function () { showParamTip(label); });
+      label.addEventListener('blur', scheduleHideParamTip);
+      label.addEventListener('keydown', function (event) {
+        var key = event.key || '';
+        var activate = key === 'Enter' || key === ' ' ||
+          event.keyCode === 13 || event.keyCode === 32;
+        if (!activate) { return; }
+        event.preventDefault();
+        if (activeParamTip === tip) {
+          hideParamTip();
+        } else {
+          showParamTip(label);
+        }
+      });
       tip.addEventListener('mouseenter', cancelHideParamTip);
+    });
+    document.addEventListener('click', function (event) {
+      if (!activeParamTip) { return; }
+      var label = closest(activeParamTip, '.field-label');
+      if (label && label.contains(event.target)) { return; }
+      hideParamTip();
     });
     window.addEventListener('scroll', hideParamTipOnScroll, true);
     window.addEventListener('resize', hideParamTip);
@@ -1843,6 +3182,7 @@
     input.type = 'color';
     input.className = 'style-color';
     input.setAttribute('data-style-color', '1');
+    input.setAttribute('aria-label', 'Colour');
     input.value = '#' + color;
     row.appendChild(input);
     var remove = document.createElement('button');
@@ -1854,12 +3194,21 @@
     return row;
   }
 
+  /* Preset switches and the add/remove buttons rebuild the colour rows, so the
+     numbered names are re-applied after every change of the list. */
+  function labelStyleColors(field) {
+    qsa('[data-style-color]', field).forEach(function (input, index) {
+      input.setAttribute('aria-label', 'Colour ' + (index + 1));
+    });
+  }
+
   function writeStyleColors(field, colors) {
     var host = field.querySelector('.style-color-rows');
     var hidden = field.querySelector('[data-style-colors-value]');
     if (!host) { return; }
     clearNode(host);
     colors.forEach(function (color) { host.appendChild(colorRow(color)); });
+    labelStyleColors(field);
     if (hidden) { hidden.value = colors.length ? joinStyleColors(colors) : ''; }
   }
 
@@ -1883,6 +3232,7 @@
     var host = field.querySelector('.style-color-rows');
     if (!host) { return; }
     host.appendChild(colorRow('000000'));
+    labelStyleColors(field);
     syncStyleColors(field);
     scheduleStyleSave();
   }
@@ -1899,6 +3249,7 @@
     } else {
       row.parentNode.removeChild(row);
     }
+    labelStyleColors(field);
     syncStyleColors(field);
     scheduleStyleSave();
   }
@@ -1908,6 +3259,7 @@
       slot.textContent = '';
       slot.hidden = true;
     });
+    setInvalid(qsa('[data-style-key] input, [data-style-key] select'), false);
     var banner = node('styleError');
     if (banner) {
       banner.textContent = '';
@@ -1920,6 +3272,9 @@
       ? document.querySelector('[data-style-error-for="' + key + '"]')
       : null;
     if (slot) {
+      var field = closest(slot, '.style-field');
+      if (field) { setInvalid(qsa('input, select', field), true); }
+      slot.setAttribute('role', 'alert');
       slot.textContent = slot.textContent
         ? slot.textContent + '; ' + message
         : message;
@@ -1928,6 +3283,7 @@
     }
     var banner = node('styleError');
     if (!banner) { return; }
+    banner.setAttribute('role', 'alert');
     banner.textContent = banner.textContent
       ? banner.textContent + '; ' + message
       : message;
@@ -1939,6 +3295,7 @@
   function scheduleStyleSave() {
     var select = node('stylePreset');
     if (select && select.value !== 'custom') { select.value = 'custom'; }
+    markSettingsChanged();
     if (state.styleSaveTimer) { window.clearTimeout(state.styleSaveTimer); }
     state.styleSaveTimer = window.setTimeout(function () {
       state.styleSaveTimer = null;
@@ -1946,18 +3303,31 @@
     }, STYLE_SAVE_DEBOUNCE_MS);
   }
 
+  /* Saves are serialised so a preset switch cannot land after the edit that
+     followed it; each queued request reads the panel when it actually runs. */
   function saveStyle() {
     clearStyleErrors();
-    postJson('/api/style', {
+    var run = (state.styleSaveInFlight || Promise.resolve(true)).then(function () {
+      return postStyle();
+    });
+    state.styleSaveInFlight = run;
+    run.then(function () {
+      if (state.styleSaveInFlight === run) { state.styleSaveInFlight = null; }
+    });
+    return run;
+  }
+
+  function postStyle() {
+    return postJson('/api/style', {
       preset: stylePreset(),
       values: readStyleValues()
     }).then(function (result) {
-      if (result.ok) { return; }
+      if (result.ok) { return true; }
       var errors = (result.data && result.data.errors) || [];
       if (!errors.length) {
         showStyleError('', (result.data && result.data.error) ||
           'Could not save the style');
-        return;
+        return false;
       }
       errors.forEach(function (error) {
         showStyleError(
@@ -1965,14 +3335,37 @@
           String(error.message || 'Invalid value')
         );
       });
+      return false;
     }).catch(function () {
       showStyleError('', 'Could not reach the server');
+      return false;
+    });
+  }
+
+  /* Draw calls this before POST /api/render: a pending debounce is started now
+     and every save still in flight is awaited, including edits queued while we
+     waited. A rejected value returns false so no figure is drawn with the old
+     sheet. */
+  function flushStyleSave() {
+    var started = null;
+    if (state.styleSaveTimer) {
+      window.clearTimeout(state.styleSaveTimer);
+      state.styleSaveTimer = null;
+      started = saveStyle();
+    }
+    var pending = started || state.styleSaveInFlight;
+    if (!pending) { return Promise.resolve(true); }
+    return pending.then(function (saved) {
+      if (!saved) { return false; }
+      if (state.styleSaveTimer) { return flushStyleSave(); }
+      return true;
     });
   }
 
   /* Switching preset fills the whole panel from the server rendered JSON; the
      page does not keep a second copy of the three sheets. */
   function applyStylePreset() {
+    markSettingsChanged();
     var presets = readStylePresets();
     var values = presets[stylePreset()];
     if (values) {
@@ -2071,6 +3464,7 @@
         if (!button) { return; }
         button.classList.toggle('is-active', pair[1]);
         button.setAttribute('aria-selected', pair[1] ? 'true' : 'false');
+        button.tabIndex = pair[1] ? 0 : -1;
       }
     );
     var commandPanel = node('commandPanel');
@@ -2079,10 +3473,32 @@
     if (stylePanelNode) { stylePanelNode.hidden = commandActive; }
   }
 
+  /* Left/Right wrap between the two tabs; Home/End jump to the first/last one.
+     Selecting on focus matches the automatic-activation tab pattern, so
+     aria-selected always names the visible panel. */
   function initTabs() {
-    qsa('[data-tab]').forEach(function (button) {
+    var buttons = qsa('[data-tab]');
+    buttons.forEach(function (button) {
       button.addEventListener('click', function () {
         setTab(button.getAttribute('data-tab') || 'command');
+      });
+      button.addEventListener('keydown', function (event) {
+        var key = event.key || '';
+        var index = buttons.indexOf(button);
+        var target = null;
+        if (key === 'ArrowLeft') {
+          target = buttons[(index - 1 + buttons.length) % buttons.length];
+        } else if (key === 'ArrowRight') {
+          target = buttons[(index + 1) % buttons.length];
+        } else if (key === 'Home') {
+          target = buttons[0];
+        } else if (key === 'End') {
+          target = buttons[buttons.length - 1];
+        }
+        if (!target) { return; }
+        event.preventDefault();
+        setTab(target.getAttribute('data-tab') || 'command');
+        target.focus();
       });
     });
   }
@@ -2123,6 +3539,9 @@
     if (add) {
       var rows = document.getElementById(add.getAttribute('data-rows'));
       markFieldEdited(closest(add, '.field'));
+      markFormDirty();
+      scheduleFormStateSave();
+      markSettingsChanged();
       var row = rows ? addRow(rows) : null;
       if (row) {
         var first = row.querySelector('input');
@@ -2135,6 +3554,9 @@
     var host = closest(remove, '.row');
     if (!host) { return; }
     markFieldEdited(closest(host, '.field'));
+    markFormDirty();
+    scheduleFormStateSave();
+    markSettingsChanged();
     var list = host.parentNode;
     if (list.querySelectorAll('.row').length <= 1) {
       qsa('input', host).forEach(function (input) { input.value = ''; });
@@ -2151,6 +3573,86 @@
      form never carries a list counted for the previous selection. */
   function fieldByParam(name) {
     return qs('#params .field[data-param="' + name + '"]');
+  }
+
+  /* A choice may depend on another field: ``show_style.output`` lists the style
+     sheets of ``show_style.engine``. The server validates the pair and paints
+     the default engine's options; rebuilding the select on an engine change is
+     what keeps the visible list true for the other engines. */
+  function parseChoicePairs(raw) {
+    var pairs = {};
+    if (!raw) { return pairs; }
+    var parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (error) {
+      return pairs;
+    }
+    if (!Array.isArray(parsed)) { return pairs; }
+    parsed.forEach(function (pair) {
+      if (!Array.isArray(pair) || pair.length < 2) { return; }
+      pairs[String(pair[0])] = Array.isArray(pair[1])
+        ? pair[1].map(function (item) { return String(item); })
+        : String(pair[1]);
+    });
+    return pairs;
+  }
+
+  function fieldValue(field) {
+    var radios = qsa('input[type="radio"]', field);
+    if (radios.length) {
+      var chosen = radios.filter(function (radio) { return radio.checked; })[0];
+      return chosen ? String(chosen.value) : '';
+    }
+    var first = field.querySelector('[name]');
+    return first ? String(first.value || '') : '';
+  }
+
+  function syncMappedChoices(forceDefault, sourceName) {
+    qsa('#params select[data-choice-source]').forEach(function (select) {
+      var source = select.getAttribute('data-choice-source') || '';
+      if (sourceName && source !== sourceName) { return; }
+      var sourceField = fieldByParam(source);
+      if (!sourceField) { return; }
+      var key = fieldValue(sourceField);
+      var map = parseChoicePairs(select.getAttribute('data-choice-map'));
+      var defaults = parseChoicePairs(select.getAttribute('data-choice-defaults'));
+      var options = Array.isArray(map[key]) ? map[key] : [];
+      var previous = String(select.value || '');
+      clearNode(select);
+      var fallback = document.createElement('option');
+      fallback.value = '';
+      fallback.textContent = 'Default';
+      select.appendChild(fallback);
+      options.forEach(function (option) {
+        var item = document.createElement('option');
+        item.value = option;
+        item.textContent = option;
+        select.appendChild(item);
+      });
+      var next = previous;
+      if ((forceDefault || previous !== '') && options.indexOf(previous) < 0) {
+        next = defaults[key] ? String(defaults[key]) : '';
+        if (options.indexOf(next) < 0) { next = ''; }
+      }
+      select.value = next;
+    });
+  }
+
+  function applyMappedChoiceValues(fields) {
+    qsa('#params select[data-choice-source]').forEach(function (select) {
+      var name = select.getAttribute('name');
+      if (!name || !fields || !Object.prototype.hasOwnProperty.call(fields, name)) {
+        return;
+      }
+      var text = fields[name] === null || fields[name] === undefined
+        ? ''
+        : String(fields[name]);
+      var known = qsa('option', select).some(function (option) {
+        return option.value === text;
+      });
+      select.value = known ? text : '';
+    });
   }
 
   function setMultiValues(field, values) {
@@ -2209,6 +3711,13 @@
       // -l is one label per file group here, -al is one title per column.
       out.additionalList = groups[0] ? groups[0].labels.slice() : [];
       out.legends = [];
+      return out;
+    }
+    if (command === 'xvg_combine') {
+      // The first ticked column is the output x axis; every remaining ticked
+      // column gets one legend, in column order. No ylabel is derived here:
+      // the output y label comes from the first file's header, not a column.
+      out.legends = flat.slice(1);
       return out;
     }
     if (command === 'xvg_box_compare') {
@@ -2286,6 +3795,9 @@
     if (field && field.setAttribute) { field.setAttribute('data-user-edited', '1'); }
     syncCmapPreview();
     if (grid) { grid.hidden = true; }
+    markFormDirty();
+    scheduleFormStateSave();
+    markSettingsChanged();
   }
 
   function toggleCmapGrid() {
@@ -2311,6 +3823,7 @@
     var target = event.target;
     if (!target || !target.tagName) { return; }
     if (target.id === 'stylePreset') { return; }
+    if (target.id === 'formatSelect') { saveFormat(); return; }
     var styleField = closest(target, '[data-style-key]');
     if (styleField) {
       if (target.type === 'color') { syncStyleColors(styleField); }
@@ -2318,32 +3831,79 @@
       return;
     }
     if (closest(target, '#pathRows')) {
+      markFormDirty();
       state.showRows = true;
       syncDropzoneState();
+      scheduleFormStateSave();
       scheduleInspect();
       return;
     }
     if (closest(target, '#columnsBody')) {
       clearColumnsError();
-      syncColumnDependentFields();
+      // A scatter's x/y/color selects change the axis labels, not a checkbox
+      // selection, so they take the xy branch instead of the series cache.
+      if (state.columnsMode === 'xy') {
+        syncScatterLabels();
+      } else {
+        cacheColumnSelection(target);
+        syncColumnDependentFields();
+      }
+      markSettingsChanged();
+      return;
     }
     if (target.id === 'hideLegend') {
+      markFormDirty();
       syncLegendInputs();
+      scheduleFormStateSave();
+      markSettingsChanged();
       return;
     }
     if (target.getAttribute('data-column-select')) {
       syncScatterLabels();
+      markSettingsChanged();
       return;
     }
     if (target.id === 'colormap' || target.name === 'colormap') {
       syncCmapPreview();
     }
     markUserEdit(target);
+    if (closest(target, '#params .field')) {
+      if (target.name) { syncMappedChoices(false, target.name); }
+      markFormDirty();
+      scheduleFormStateSave();
+      markSettingsChanged();
+    }
+  }
+
+  /* Ctrl+Enter (Cmd+Enter on macOS) draws from any input of the parameter
+     column. draw() owns the busy guard, so a repeated shortcut during a render
+     is ignored; Escape closes a tooltip card wherever the focus is. */
+  function initShortcuts() {
+    document.addEventListener('keydown', function (event) {
+      var key = event.key || '';
+      if (key === 'Escape' || event.keyCode === 27) {
+        hideParamTip();
+        hideCommandTip();
+        return;
+      }
+      if (!(event.ctrlKey || event.metaKey)) { return; }
+      if (key !== 'Enter' && event.keyCode !== 13) { return; }
+      if (!closest(event.target, '#params')) { return; }
+      event.preventDefault();
+      if (state.busy || state.drawPending) { return; }
+      draw();
+    });
   }
 
   function initEvents() {
     var button = renderButton();
     if (button) { button.addEventListener('click', draw); }
+    var bottom = node('renderBtnBottom');
+    if (bottom) { bottom.addEventListener('click', draw); }
+    var cancel = cancelButton();
+    if (cancel) { cancel.addEventListener('click', cancelJob); }
+    var clear = node('clearStateBtn');
+    if (clear) { clear.addEventListener('click', clearFormState); }
 
     document.addEventListener('click', handleClick);
     document.addEventListener('input', handleInputEvent);
@@ -2353,6 +3913,12 @@
     if (addFileButton) { addFileButton.addEventListener('click', addFiles); }
     var emptyButton = node('dropzoneEmpty');
     if (emptyButton) { emptyButton.addEventListener('click', browseAll); }
+
+    qsa('.cmd-item').forEach(function (item) {
+      item.addEventListener('click', flushFormState);
+    });
+    window.addEventListener('pagehide', flushFormState);
+    window.addEventListener('beforeunload', flushFormState);
 
     var image = node('chartImg');
     if (image) {
@@ -2366,6 +3932,7 @@
     initParamTips();
     initFilepick();
     initDropzone();
+    initShortcuts();
   }
 
   function boot() {
@@ -2373,11 +3940,16 @@
     state.columnsSupported = panel
       ? panel.getAttribute('data-supported') === '1'
       : false;
+    baselineForm = collectFormState();
+    restoreFormat();
     initEvents();
+    restoreFormState();
+    syncMappedChoices(false);
     initCmap();
     initTabs();
     initStyle();
     syncDropzoneState();
+    refreshRecent();
   }
 
   if (document.readyState === 'loading') {

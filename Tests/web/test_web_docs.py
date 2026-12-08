@@ -472,7 +472,9 @@ def test_page_renders_bilingual_structured_tip(docs_root, tmp_path):
     assert "Blank / 留空" not in text
     assert "param-tip-en" in tip
     assert 'class="doc-zh"' in tip
-    assert '<span class="doc-zh">图中显示的图例文字</span>' in tip
+    assert re.search(
+        r'<span class="doc-zh"[^>]*>图中显示的图例文字</span>', tip
+    ), tip
 
 
 def test_undocumented_parameter_keeps_the_old_help_tip(docs_root, tmp_path):
@@ -579,3 +581,158 @@ def test_real_xvg_show_page_shows_bilingual_tips(monkeypatch, tmp_path):
         assert str(escape(document["plain"]["zh"])) in tip, (
             f"{name}: Chinese plain text missing from the page"
         )
+
+
+# --------------------------------------------------------------------------- #
+# Real content: the plain commands
+# --------------------------------------------------------------------------- #
+
+PLAIN_COMMANDS = (
+    "xpm2csv",
+    "xpm2dat",
+    "xvg_ave",
+    "xvg_combine",
+    "xvg_energy_compute",
+    "xpm_diff",
+    "xpm_merge",
+    "ndx_show",
+    "find_center",
+    "dssp",
+    "dccm_ascii",
+    "ndx_add",
+    "ndx_split",
+    "mdp_gen",
+    "show_style",
+)
+_CJK = re.compile(r"[\u4e00-\u9fff]")
+MAX_DOC_CHARS = 200
+
+
+def _real_docs_loaded(monkeypatch):
+    """Point the loader at the shipped tree (``docs.reload`` drops its cache)."""
+    monkeypatch.setattr(docs, "DOCS_DIR", REAL_DOCS_DIR)
+    docs.reload()
+
+
+def test_real_docs_cover_every_plain_command(monkeypatch):
+    """Every plain pilot has its what / when / needs guide and all params."""
+    if not _real_command_files():
+        pytest.skip("docs not written yet")
+    _real_docs_loaded(monkeypatch)
+
+    for command in PLAIN_COMMANDS:
+        guide = docs.command_guide(command)
+        assert guide is not None, f"{command}: missing guide"
+        for field in docs.GUIDE_FIELDS:
+            text = guide.get(field)
+            assert text, f"{command}: guide.{field} is missing"
+            assert text["en"].strip(), f"{command}: guide.{field}.en"
+            assert text["zh"].strip(), f"{command}: guide.{field}.zh"
+
+        for param in core.COMMANDS[command].params:
+            document = docs.resolve_param(command, param.name)
+            assert document is not None, f"{command}: {param.name} has no docs"
+            assert document["plain"]["en"].strip(), (command, param.name)
+            assert document["plain"]["zh"].strip(), (command, param.name)
+
+
+def test_the_new_generic_parameter_file_documents_output(monkeypatch):
+    """``params-plain.json`` supplies the shared ``-o`` entry of the pilots."""
+    _real_docs_loaded(monkeypatch)
+
+    document = docs.resolve_param("xvg_ave", "output")
+    assert document is not None
+    assert {"en", "zh"} == set(document["plain"])
+    assert document["plain"]["en"] != ""
+
+
+def test_the_real_docs_are_short_and_bilingual(monkeypatch):
+    """Every shipped string is at most 200 chars: en ASCII, zh with Chinese."""
+    if not _real_command_files():
+        pytest.skip("docs not written yet")
+    _real_docs_loaded(monkeypatch)
+
+    for command in PLAIN_COMMANDS:
+        guide = docs.command_guide(command) or {}
+        for field in docs.GUIDE_FIELDS:
+            _check_doc_text(guide.get(field), f"{command}.guide.{field}")
+        for param in core.COMMANDS[command].params:
+            document = docs.resolve_param(command, param.name) or {}
+            for field, text in document.items():
+                if field == "relates":
+                    continue
+                _check_doc_text(text, f"{command}.{param.name}.{field}")
+
+    generic = docs.resolve_param("xvg_ave", "output")
+    for field, text in generic.items():
+        if field == "relates":
+            continue
+        _check_doc_text(text, f"params-plain.output.{field}")
+
+
+def test_a_plain_command_page_shows_its_bilingual_tips(monkeypatch, tmp_path):
+    """The shipped guide and parameter text reach the rendered page."""
+    command_file = REAL_DOCS_DIR / "mdp_gen.json"
+    if not command_file.is_file():
+        pytest.skip("docs not written yet")
+    _real_docs_loaded(monkeypatch)
+
+    html = _page(tmp_path, "/?command=mdp_gen")
+    tip = _param_tip(html, "output")
+    text = _visible_text(tip)
+    document = docs.resolve_param("mdp_gen", "output")
+
+    assert str(escape(document["plain"]["en"])) in text
+    assert str(escape(document["plain"]["zh"])) in text
+
+
+def _check_doc_text(text, label):
+    """One bilingual field: both non empty, short, and in the right language."""
+    assert isinstance(text, dict), label
+    en = text.get("en", "")
+    zh = text.get("zh", "")
+    assert len(en) <= MAX_DOC_CHARS, (label, len(en))
+    assert len(zh) <= MAX_DOC_CHARS, (label, len(zh))
+    assert not _CJK.search(en), (label, en)
+    assert _CJK.search(zh), (label, zh)
+
+
+# --------------------------------------------------------------------------- #
+# Real content: the Phase 3B plain commands
+# --------------------------------------------------------------------------- #
+
+
+def test_the_engine_parameter_is_documented(monkeypatch):
+    """``params-plain.json`` explains the new engine choice of show_style."""
+    _real_docs_loaded(monkeypatch)
+
+    document = docs.resolve_param("show_style", "engine")
+    assert document is not None
+    assert "plotly" in document["accepts"]["en"]
+    assert "matplotlib" in document["accepts"]["en"]
+    _check_doc_text(document["plain"], "params-plain.engine.plain")
+
+
+def test_show_style_documents_its_output_as_a_bundled_sheet(monkeypatch):
+    """The command override refines the generic -o text for show_style."""
+    _real_docs_loaded(monkeypatch)
+
+    document = docs.resolve_param("show_style", "output")
+    assert document is not None
+    assert "style sheet" in document["plain"]["en"]
+    assert "DIT.mplstyle" in document["accepts"]["en"]
+    assert "engine" in document["pitfall"]["en"]
+
+
+def test_the_new_guides_state_their_file_counts(monkeypatch):
+    """Two xpm files, three energy xvg files: the guides say so up front."""
+    _real_docs_loaded(monkeypatch)
+
+    for command, word in (
+        ("xpm_diff", "two"),
+        ("xpm_merge", "two"),
+        ("xvg_energy_compute", "three"),
+    ):
+        guide = docs.command_guide(command)
+        assert guide is not None, command
+        assert word in guide["needs"]["en"], command

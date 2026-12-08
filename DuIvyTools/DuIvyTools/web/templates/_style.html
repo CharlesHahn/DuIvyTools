@@ -17,12 +17,13 @@
 <h3 class="style-group-title">{{ group.title }}</h3>
 <div class="style-grid">
 {% for p in group.params %}
+{% set style_label_id = "style_label_" ~ p.key|replace(".", "_") %}
 <div class="field style-field{% if p.width == "full" %} style-wide{% endif %}" data-style-key="{{ p.key }}" data-style-kind="{{ p.kind }}">
-  <span class="field-label mono">{{ p.key }}</span>
+  <span class="field-label mono" id="{{ style_label_id }}">{{ p.key }}</span>
   {% if p.kind == "bool" -%}
-  <input type="checkbox" class="style-toggle" data-style-input{% if p.value == "True" %} checked{% endif %}>
+  <input type="checkbox" class="style-toggle" data-style-input aria-labelledby="{{ style_label_id }}"{% if p.value == "True" %} checked{% endif %}>
   {% elif p.kind == "choice" and p.choices|length <= 4 -%}
-  <div class="choice-group" role="radiogroup" aria-label="{{ p.key }}">
+  <div class="choice-group" role="radiogroup" aria-label="{{ p.key }}" aria-labelledby="{{ style_label_id }}">
     {% if not p.value %}
     <label class="choice"><input type="radio" name="style_{{ p.key }}" value="" data-style-input checked><span>Default</span></label>
     {% endif %}
@@ -31,14 +32,14 @@
     {% endfor %}
   </div>
   {% elif p.kind == "choice" -%}
-  <select data-style-input>
+  <select data-style-input aria-labelledby="{{ style_label_id }}">
     <option value="">Default</option>
     {% for choice in p.choices %}
     <option value="{{ choice }}"{% if p.value == choice %} selected{% endif %}>{{ choice }}</option>
     {% endfor %}
   </select>
   {% elif p.kind == "cmap" -%}
-  <select id="styleCmapSelect" data-style-input>
+  <select id="styleCmapSelect" data-style-input aria-labelledby="{{ style_label_id }}">
     <option value="">Default</option>
     {% for choice in p.choices %}
     <option value="{{ choice }}"{% if p.value == choice %} selected{% endif %}>{{ choice }}</option>
@@ -47,15 +48,15 @@
   <div class="cmap-field">
     {% set style_cmap_now = p.value or p.default %}
     <button type="button" class="cmap-current" id="styleCmapCurrent" data-default="{{ p.default }}"
-            aria-label="Show every colormap"{% if style_cmap_now %} style="background-image: url('/api/colormap/{{ style_cmap_now }}.png')"{% endif %}></button>
+            aria-label="Show every colormap" aria-labelledby="{{ style_label_id }}"{% if style_cmap_now %} style="background-image: url('/api/colormap/{{ style_cmap_now }}.png')"{% endif %}></button>
     <div class="cmap-grid" id="styleCmapGrid" hidden></div>
   </div>
   {% elif p.kind == "colors" -%}
-  <div class="style-colors">
+  <div class="style-colors" role="group" aria-labelledby="{{ style_label_id }}">
     <div class="style-color-rows">
       {% for color in p.colors %}
       <div class="row style-color-row">
-        <input type="color" class="style-color" value="#{{ color }}" data-style-color>
+        <input type="color" class="style-color" value="#{{ color }}" data-style-color aria-label="Colour {{ loop.index }}">
         <button type="button" class="btn btn-ghost btn-sm row-del" aria-label="Remove colour">✕</button>
       </div>
       {% endfor %}
@@ -66,16 +67,16 @@
   {% elif p.kind == "pair" -%}
   {% set parts = p.value.split(",") if p.value else [] %}
   {% set default_parts = p.default.split(",") if p.default and "," in p.default else [] %}
-  <div class="style-pair">
-    <input type="number" step="any" data-style-pair value="{{ parts[0]|trim if parts|length > 0 else '' }}" placeholder="{{ default_parts[0]|trim if default_parts|length > 0 else p.default }}" autocomplete="off">
-    <input type="number" step="any" data-style-pair value="{{ parts[1]|trim if parts|length > 1 else '' }}" placeholder="{{ default_parts[1]|trim if default_parts|length > 1 else '' }}" autocomplete="off">
+  <div class="style-pair" role="group" aria-labelledby="{{ style_label_id }}">
+    <input type="number" step="any" data-style-pair aria-label="Minimum" value="{{ parts[0]|trim if parts|length > 0 else '' }}" placeholder="{{ default_parts[0]|trim if default_parts|length > 0 else p.default }}" autocomplete="off">
+    <input type="number" step="any" data-style-pair aria-label="Maximum" value="{{ parts[1]|trim if parts|length > 1 else '' }}" placeholder="{{ default_parts[1]|trim if default_parts|length > 1 else '' }}" autocomplete="off">
   </div>
   {% elif p.kind == "int" -%}
-  <input type="number" step="1" data-style-input value="{{ p.value }}" placeholder="{{ p.default }}" autocomplete="off">
+  <input type="number" step="1" data-style-input aria-labelledby="{{ style_label_id }}" value="{{ p.value }}" placeholder="{{ p.default }}" autocomplete="off">
   {% elif p.kind == "number" -%}
-  <input type="number" step="any" data-style-input value="{{ p.value }}" placeholder="{{ p.default }}" autocomplete="off">
+  <input type="number" step="any" data-style-input aria-labelledby="{{ style_label_id }}" value="{{ p.value }}" placeholder="{{ p.default }}" autocomplete="off">
   {% else -%}
-  <input type="text" data-style-input value="{{ p.value }}" placeholder="{{ p.default }}" autocomplete="off" spellcheck="false">
+  <input type="text" data-style-input aria-labelledby="{{ style_label_id }}" value="{{ p.value }}" placeholder="{{ p.default }}" autocomplete="off" spellcheck="false">
   {% endif %}
   <p class="field-error" data-style-error-for="{{ p.key }}" hidden></p>
 </div>

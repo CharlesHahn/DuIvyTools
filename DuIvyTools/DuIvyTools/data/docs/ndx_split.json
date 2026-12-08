@@ -1,0 +1,63 @@
+{
+  "command": "ndx_split",
+  "guide": {
+    "what": {
+      "en": "Split one index group into N equally sized groups named <group>_0 to <group>_N-1.",
+      "zh": "把一个 index 组等分成 N 个组，命名为 <group>_0 到 <group>_N-1。"
+    },
+    "when": {
+      "en": "When a group is too large and you want equal chunks, for example to analyze blocks of a trajectory separately.",
+      "zh": "某个组太大、想等分成几块分别分析时用，例如分段看轨迹。"
+    },
+    "needs": {
+      "en": "One .ndx file and exactly two additional values: the group name (or number) and N. The group size must divide by N.",
+      "zh": "需要一个 .ndx 文件，并填恰好两个值：组名（或组号）和 N。组的原子数必须能被 N 整除。"
+    }
+  },
+  "params": {
+    "input": {
+      "plain": {
+        "en": "The index file containing the group to split.",
+        "zh": "包含要拆分组的 index 文件。"
+      },
+      "accepts": {
+        "en": "One .ndx file. The group is selected by its name or by its number in that file.",
+        "zh": "填一个 .ndx 文件；组用名字或它在文件里的编号来选。"
+      },
+      "blank": {
+        "en": "Required: the run stops when no index file is selected.",
+        "zh": "必填：没有选 index 文件就会停止运行。"
+      },
+      "effect": {
+        "en": "All groups of the file are kept; the N new groups are appended after them.",
+        "zh": "文件里所有组都保留，N 个新组追加在末尾。"
+      },
+      "pitfall": {
+        "en": "Only the first file is read when several are given; the page accepts one file.",
+        "zh": "给多个文件时只读第一个；网页里也只允许一个文件。"
+      }
+    },
+    "additional_list": {
+      "plain": {
+        "en": "The group to split and the number of pieces.",
+        "zh": "要拆分的组和拆成几份。"
+      },
+      "accepts": {
+        "en": "Exactly two values, e.g. Protein 2. The first may be a group number instead of a name.",
+        "zh": "必须恰好两个值，例如 Protein 2；第一个也可以填组号。"
+      },
+      "blank": {
+        "en": "Required: both the group and N must be given.",
+        "zh": "必填：组和 N 都要给。"
+      },
+      "effect": {
+        "en": "Appends N groups named <group>_0 to <group>_N-1 next to the original group.",
+        "zh": "在原组旁边追加 <group>_0 到 <group>_N-1 共 N 个组。"
+      },
+      "pitfall": {
+        "en": "A group of 1125 atoms cannot split into 2 equal parts; pick a divisor such as 3 or 5.",
+        "zh": "1125 个原子的组不能等分成 2 份；要选能整除的数，例如 3 或 5。"
+      }
+    }
+  }
+}

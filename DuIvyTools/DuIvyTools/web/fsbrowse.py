@@ -17,6 +17,8 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from .core import INPUT_SUFFIXES
+
 #: Hard upper bound of entries of one listing, so a pathological directory
 #: cannot freeze the request thread or flood the dialog.
 LIST_LIMIT = 500
@@ -30,8 +32,14 @@ SIZE_DECIMALS = 1
 EMPTY_ROOT = ""
 RELATIVE_SELF = "."
 
-#: Browse kind -> the single suffix its file list shows.
-KIND_SUFFIXES: Dict[str, str] = {"xvg": ".xvg", "xpm": ".xpm"}
+#: Browse kind -> the single suffix its file list shows, derived from the one
+#: input suffix table of ``core`` so a new command input reaches the dialog too.
+#: ``"none"`` has no suffix and is not browsable.
+KIND_SUFFIXES: Dict[str, str] = {
+    kind: suffixes[0]
+    for kind, suffixes in INPUT_SUFFIXES.items()
+    if suffixes
+}
 
 
 def list_directory(
@@ -56,7 +64,7 @@ def list_directory(
         start (str): default directory of the application.
         root (str): when set, browsing is confined to this directory and a
             path outside it is refused; empty means the whole filesystem.
-        kind (str): ``"xvg"`` or ``"xpm"``; selects the file suffix.
+        kind (str): one of the ``KIND_SUFFIXES`` keys; selects the file suffix.
         limit (Optional[int]): maximum number of entries returned; ``None``
             means ``LIST_LIMIT`` (read late, so tests can lower the cap).
 

@@ -10,11 +10,25 @@
       "zh": "想比较不同条件或重复实验的平均水平时用它，它不是时间序列图。"
     },
     "needs": {
-      "en": "Join files of one group with commas and separate groups with spaces: -f a1.xvg,a2.xvg b1.xvg,b2.xvg -c 1. All groups share one column list; -l takes one legend per group.",
-      "zh": "同一组文件用逗号连起来，组与组之间用空格隔开：-f a1.xvg,a2.xvg b1.xvg,b2.xvg -c 1。所有组共用一份列号；-l 的图例数要等于组数。"
+      "en": "Web input: one row = one group. Join the files of a group with commas; every row is one bar, e.g. -f a1.xvg,a2.xvg b1.xvg. All groups share one column list; -l takes one legend per group.",
+      "zh": "网页里一行就是一个组：同一组的文件用英文逗号连起来，一组一行，例如 -f a1.xvg,a2.xvg b1.xvg。所有组共用一份列号；-l 的图例数要等于组数。"
     }
   },
   "params": {
+    "input": {
+      "accepts": {
+        "en": "One row = one group. Separate the files of one group with commas, e.g. a1.xvg,a2.xvg; a row without a comma is a one-file group.",
+        "zh": "一行就是一个组。同一组的文件用英文逗号隔开，例如 a1.xvg,a2.xvg；不写逗号就是只含一个文件的组。"
+      },
+      "effect": {
+        "en": "Each row becomes one bar: the files of a row are averaged first, then the bar shows the mean of those averages.",
+        "zh": "每一行画一根柱子：先把组内每个文件各自求平均，柱子高度是这些平均值的均值。"
+      },
+      "pitfall": {
+        "en": "Spaces around a comma are ignored, but an empty part such as a,,b or a missing file stops the run; the error names the row.",
+        "zh": "逗号两边的空格会被忽略，但空段（如 a,,b）或文件不存在会让运行报错，错误信息会指出是哪一行。"
+      }
+    },
     "begin": {
       "effect": {
         "en": "Rows before it are dropped in every file before the averages are computed.",

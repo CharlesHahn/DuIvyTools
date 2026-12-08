@@ -18,16 +18,29 @@ import subprocess
 import sys
 from typing import Dict, List, Tuple
 
+from .core import INPUT_SUFFIXES
+
 #: Seconds a dialog may stay open before the request gives up; the subprocess is
 #: killed on timeout so a forgotten dialog cannot pin a server thread forever.
 DIALOG_TIMEOUT = 300
 
-#: Browse kind -> tkinter filetypes; an unknown kind is refused instead of
-#: silently falling back to "all files", which would let the user pick an input
-#: the selected command cannot read.
+#: Label of one file dialog filter, per input kind.
+_KIND_LABELS: Dict[str, str] = {
+    "xvg": "XVG",
+    "xpm": "XPM",
+    "dat": "DAT",
+    "ndx": "NDX",
+    "gro": "GRO",
+}
+
+#: Browse kind -> tkinter filetypes, derived from the one input suffix table of
+#: ``core``. An unknown kind is refused instead of silently falling back to "all
+#: files", which would let the user pick an input the selected command cannot
+#: read.
 FILE_TYPES: Dict[str, List[Tuple[str, str]]] = {
-    "xvg": [("XVG files", "*.xvg"), ("All files", "*")],
-    "xpm": [("XPM files", "*.xpm"), ("All files", "*")],
+    kind: [(f"{_KIND_LABELS[kind]} files", f"*{suffixes[0]}"), ("All files", "*")]
+    for kind, suffixes in INPUT_SUFFIXES.items()
+    if suffixes
 }
 
 #: Child script: one file dialog; a cancelled dialog writes the empty string.
@@ -67,7 +80,7 @@ def pick_file(kind: str = "xvg", *, timeout: int = DIALOG_TIMEOUT) -> str:
     """Show the native file dialog and return the chosen path.
 
     Args:
-        kind (str): ``"xvg"`` or ``"xpm"``; selects the file type filter.
+        kind (str): one of the ``FILE_TYPES`` keys; selects the file type filter.
         timeout (int): seconds before the dialog process is killed.
 
     Returns:
