@@ -10,8 +10,8 @@
       "zh": "想比较不同条件或重复实验的平均水平时用它，它不是时间序列图。"
     },
     "needs": {
-      "en": "Web input: one row = one group. Join the files of a group with commas; every row is one bar, e.g. -f a1.xvg,a2.xvg b1.xvg. All groups share one column list; -l takes one legend per group.",
-      "zh": "网页里一行就是一个组：同一组的文件用英文逗号连起来，一组一行，例如 -f a1.xvg,a2.xvg b1.xvg。所有组共用一份列号；-l 的图例数要等于组数。"
+      "en": "Web input: one row = one group. Join the files of a group with commas; every row is one bar, e.g. -f a1.xvg,a2.xvg b1.xvg. One -c list applies to the same column index of every file in every group, so check the column names before drawing when the files differ. -l takes one legend per group.",
+      "zh": "网页里一行就是一个组：同一组的文件用英文逗号连起来，一组一行，例如 -f a1.xvg,a2.xvg b1.xvg。一份 -c 列号列表会同时作用到每组每个文件的同一列号上；各文件列名不一致时请先确认再画。-l 的图例数要等于组数。"
     }
   },
   "params": {
@@ -28,6 +28,44 @@
         "en": "Spaces around a comma are ignored, but an empty part such as a,,b or a missing file stops the run; the error names the row.",
         "zh": "逗号两边的空格会被忽略，但空段（如 a,,b）或文件不存在会让运行报错，错误信息会指出是哪一行。"
       }
+    },
+    "columns": {
+      "plain": {
+        "en": "One list of column indices, applied to every file of every group. The ticked columns become the bar categories and the file groups become the legend.",
+        "zh": "一份列号列表，同时作用到每组每个文件。选中的列成为柱子类别，文件组成为图例。"
+      },
+      "accepts": {
+        "en": "Use 1, 1,2 or a range like 2-7. Column 0 is the x axis, so data columns start at 1.",
+        "zh": "填 1、1,2 或 2-7 这样的范围。0 是横轴列，数据列从 1 开始。"
+      },
+      "blank": {
+        "en": "Required; with no column the run stops.",
+        "zh": "必填；没选列会直接报错。"
+      },
+      "effect": {
+        "en": "The same index is read from every file: each group averages those columns of its files, and the selected columns become the categories on the x axis.",
+        "zh": "每个文件都读同一个列号：各组先对组内文件求这些列的平均值，选中的列再成为横轴上的柱子类别。"
+      },
+      "pitfall": {
+        "en": "When the files have different headers, one index can mean different physical quantities. The panel disables such columns; check the names before drawing instead of reusing an index from another file.",
+        "zh": "各文件表头不一致时，同一个列号可能代表不同的物理量。面板会禁用这种列；不要沿用别的文件的列号，先确认列名再画。"
+      },
+      "relates": [
+        {
+          "param": "input",
+          "note": {
+            "en": "The list applies to each file named in every group row, not to the rows.",
+            "zh": "列号作用于每一行的每个文件，而不是作用于行本身。"
+          }
+        },
+        {
+          "param": "legends",
+          "note": {
+            "en": "The legend has one label per group, not per selected column.",
+            "zh": "图例按组数填，不是按选中列数填。"
+          }
+        }
+      ]
     },
     "begin": {
       "effect": {

@@ -3,7 +3,9 @@
 {% block main_class %}workbench{% endblock %}
 
 {% macro widget(param, value, placeholder, doc) -%}
-{% set ph = "auto" if param.note == "Auto" else ("from file" if param.note == "From file" else placeholder) %}
+{# A title with a command specific CLI caption keeps that caption as its hint;
+   the canonical -t flag still says "From file" for the commands inspect fills. #}
+{% set ph = placeholder if (param.name == "title" and placeholder) else ("auto" if param.note == "Auto" else ("from file" if param.note == "From file" else placeholder)) %}
 <div class="field" data-param="{{ param.name }}">
   <div class="field-label" id="label_{{ param.name }}" tabindex="0">
     <span class="field-flag">{{ param.flag }}</span>
@@ -146,6 +148,9 @@
       <span class="dropzone-title">Files</span>
       <span class="dropzone-hint">Drop {{ input_hint }} files here, or click the card to choose</span>
     </div>
+    {% if input_roles %}
+    <p class="dropzone-note">Row order matters: {{ input_roles|join(", ") }}. Each row is one role.</p>
+    {% endif %}
     {% if spec.name == "xvg_ave_bar" %}
     <p class="dropzone-note">One row = one group. Separate files of a group with commas.</p>
     {% elif not input_required %}
@@ -158,13 +163,23 @@
     <p class="dropzone-note">This command takes one file.</p>
     {% endif %}
     <div class="path-rows" id="pathRows" role="group" aria-label="Input file paths">
+      {% if input_roles %}
+      {% for role in input_roles %}
+      <div class="path-row" data-role="{{ role }}">
+        <span class="path-role">{{ role }}</span>
+        <input type="text" class="path-input" name="file" placeholder="{{ role }}.xvg" aria-label="Input file path" autocomplete="off" spellcheck="false">
+        <button type="button" class="btn btn-ghost btn-sm path-del" aria-label="Remove row" hidden>✕</button>
+      </div>
+      {% endfor %}
+      {% else %}
       <div class="path-row">
         <input type="text" class="path-input" name="file" placeholder="Absolute path, or click to choose" aria-label="Input file path" autocomplete="off" spellcheck="false">
         <button type="button" class="btn btn-ghost btn-sm path-del" aria-label="Remove row">✕</button>
       </div>
+      {% endif %}
     </div>
     {% if multi_input or spec.input_count > 1 %}
-    <button class="add-file" id="addFile" type="button">
+    <button class="add-file" id="addFile" type="button"{% if input_roles %} hidden{% endif %}>
       <span class="add-file-plus" aria-hidden="true">+</span>
       <span>Add file</span>
     </button>
@@ -174,12 +189,14 @@
       <span class="dropzone-empty-hint">or click the card to choose files</span>
     </button>
     <p class="field-error" id="pathError" role="alert" hidden></p>
+    <p class="path-warnings" id="pathWarnings" role="status" aria-live="polite" hidden></p>
   </div>
   {% endif %}
 
   <h2 class="result-title" id="resultTitle" tabindex="-1">Result</h2>
   <div class="result-toolbar">
     {% if spec.figure %}
+    {% if formats|length > 1 %}
     <label class="format-field" for="formatSelect">
       <span class="format-label">Format</span>
       <select id="formatSelect" name="format">
@@ -188,6 +205,14 @@
         <option value="pdf">PDF</option>
       </select>
     </label>
+    {% elif formats %}
+    <label class="format-field" for="formatSelect" hidden>
+      <span class="format-label">Format</span>
+      <select id="formatSelect" name="format">
+        <option value="{{ formats[0] }}" selected>{{ formats[0]|upper }}</option>
+      </select>
+    </label>
+    {% endif %}
     {% endif %}
     <span class="result-toolbar-spacer"></span>
     <a class="btn btn-sm" id="chartDownload" href="#" download hidden>Download</a>
@@ -269,8 +294,14 @@
       </div>
       <p class="columns-hint" id="columnsHint">Choose files to pick columns</p>
       <div class="columns-body" id="columnsBody" role="group" aria-labelledby="columnsTitle"></div>
-      <p class="field-error" id="columnsError" data-error-for="columns" role="alert" hidden></p>
+      <p class="columns-warning" id="columnsWarning" role="status" hidden></p>
+      <p class="columns-mixed-hint" id="columnsMixedHint" role="status" hidden></p>
+      <p class="field-error" id="columnsError"{% if colns.has_columns %} data-error-for="columns"{% endif %} role="alert" hidden></p>
     </section>
+
+    {% if spec.name == "dssp" %}
+    <p class="field-hint dat-shape-hint" id="datShapeHint" role="status" aria-live="polite" hidden></p>
+    {% endif %}
 
     {% for param in visible_params %}
     {% if param.name != "columns" or spec.columns_scope == "free" %}
@@ -311,5 +342,20 @@
 </div>
 
 {% include "_filepick.html" %}
+<script type="application/json" id="formPolicy">{{ {
+  "command": spec.name,
+  "legend_scope": spec.legend_scope,
+  "legend_suffix": spec.legend_suffix,
+  "label_mode": spec.label_mode,
+  "auto_title": spec.auto_title,
+  "auto_xlabel": spec.auto_xlabel,
+  "auto_ylabel": spec.auto_ylabel,
+  "input_roles": input_roles,
+  "formats": formats,
+  "param_modes": param_modes,
+  "mode_dependencies": mode_dependencies[spec.name] if spec.name in mode_dependencies else {},
+  "columns_shared": columns_shared,
+  "multi_input": multi_input
+}|tojson }}</script>
 <script type="application/json" id="commandGuides">{{ command_guides|tojson }}</script>
 {% endblock %}

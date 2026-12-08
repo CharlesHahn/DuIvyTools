@@ -40,7 +40,7 @@ import os
 import re
 import shlex
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -290,6 +290,13 @@ class ParamSpec:
     the web layer consumes it itself instead of forwarding it: ``find_center``
     reads its index group from stdin, so the field feeds ``stdin_text`` and
     ``build_argv`` never emits it.
+
+    ``split_whitespace`` makes a text field carry several argv tokens in one
+    line: ``ndx_split -al`` reads ``Protein 2`` as the two arguments DIT's
+    ``nargs="+"`` expects, so the browser edits them as one line and
+    ``build_argv`` splits them again on whitespace. ``minimum`` is the lower
+    bound of a numeric field, enforced by both ``validate`` and ``build_argv``;
+    it is ``None`` for a field without a bound.
     """
 
     name: str
@@ -310,6 +317,8 @@ class ParamSpec:
     slots: tuple[str, ...] = ()
     tier: str = "advanced"
     note: str = ""
+    split_whitespace: bool = False
+    minimum: float | None = None
 
 
 @dataclass(frozen=True)
@@ -373,6 +382,27 @@ class CommandSpec:
     ``requires_output`` tells the server to append ``-o <run_dir>/<output_name>``
     itself; the matching ``output`` parameter is then not rendered. ``output_name``
     is that default artifact name and empty for every other command.
+    ``output_template`` refines that name when it contains ``{stem}``: the server
+    replaces the placeholder with the stem of the first input file, which is how
+    ``xpm2csv`` follows DIT's own ``dit_<stem>.csv`` default. An empty template
+    means ``output_name`` is used verbatim.
+
+    The remaining fields describe how a *figure* command labels and legends its
+    result; they are metadata for the client, never another argparse flag.
+    ``legend_scope`` says how ``-l`` is meant to be read (``per_column``,
+    ``per_file``, ``per_group``, ``per_layer`` or ``none``) and ``legend_suffix``
+    tells whether a legend should append ``" - <file basename>"``.
+    ``auto_title`` / ``auto_xlabel`` / ``auto_ylabel`` say whether
+    ``POST /api/inspect`` may fill that label from the file header, while
+    ``label_mode`` chooses the source of those labels: the header (``"file"``),
+    the selected columns (``"columns"``) or nowhere (``"none"``, leaving the
+    value to DIT's own defaults). ``input_roles`` names the role of each file row
+    of a fixed-count command (``xpm_diff`` is ``("minuend", "subtrahend")``), so
+    the file area can label the rows instead of saying "input 1". ``formats`` is
+    the closed set of image formats the command may write; a request for any
+    other format is a field error. ``param_modes`` maps a parameter name to the
+    ``-m`` values it applies to (an empty tuple at a parameter means "always
+    available"); the page passes it to the client for the mode driven fields.
     """
 
     name: str
@@ -391,6 +421,16 @@ class CommandSpec:
     input_count: int = 0
     requires_output: bool = False
     output_name: str = ""
+    legend_scope: str = "per_column"
+    legend_suffix: bool = False
+    auto_title: bool = True
+    auto_xlabel: bool = True
+    auto_ylabel: bool = True
+    label_mode: str = "file"
+    input_roles: tuple[str, ...] = ()
+    formats: tuple[str, ...] = FIGURE_FORMATS
+    output_template: str = ""
+    param_modes: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     @property
     def input_kind(self) -> str:
@@ -526,7 +566,7 @@ _FLAG_SPECS: tuple[ParamSpec, ...] = (
     _flag("end", "-e", "--end", "int",
           "specify the index for ending (not include)", note="Auto"),
     _flag("dt", "-dt", "--dt", "int", "specify the index step, default to 1",
-          default=1),
+          default=1, minimum=1),
     _flag("xlabel", "-x", "--xlabel", "text",
           "specify the xlabel of figure or data", tier="label",
           note="From file"),
@@ -685,7 +725,16 @@ def mdp_gen_spec(
         figure=False,
         input_kinds=("none",),
         params=(
-            _P("output", kind="choice", choices=tuple(templates), tier="data"),
+            _P(
+                "output",
+                kind="choice",
+                choices=tuple(templates),
+                required=True,
+                default=templates[0] if templates else None,
+                tier="data",
+                help="the built-in GROMACS mdp template to copy into the run"
+                " directory, e.g. nvt.mdp",
+            ),
         ),
         example="dit mdp_gen -o nvt.mdp",
     )
@@ -702,6 +751,8 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         writes_files=False,
         multi_file=False,
         columns_scope="none",
+        legend_scope="per_column",
+        label_mode="file",
         params=(
             _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("legends"),
@@ -737,6 +788,9 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         writes_files=True,
         multi_file=True,
         columns_scope="per_file",
+        legend_scope="per_column",
+        legend_suffix=True,
+        auto_title=False,
         params=(
             _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("columns", required=True),
@@ -759,7 +813,12 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("yplus"),
             _P("x_numticks"),
             _P("y_numticks"),
-            _P("showMV"),
+            _P(
+                "showMV",
+                tier="data",
+                help="draw a moving average: 'origin' draws it over the raw data,"
+                " 'CI' adds the confidence interval",
+            ),
             _P("windowsize"),
             _P("confidence"),
             _P("alpha", default=0.4),
@@ -779,6 +838,13 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         writes_files=True,
         multi_file=True,
         columns_scope="per_file",
+        legend_scope="per_column",
+        legend_suffix=True,
+        auto_title=False,
+        auto_xlabel=False,
+        auto_ylabel=False,
+        label_mode="none",
+        param_modes={"additional_list": ("",)},
         params=(
             _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("columns", required=True),
@@ -802,7 +868,12 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("legend_location", default="inside"),
             _P("legend_ncol"),
             _P("mode", choices=("pdf", "cdf")),
-            _P("additional_list", default="100"),
+            _P(
+                "additional_list",
+                default="100",
+                help="the number of bins of the histogram; ignored for the pdf/cdf"
+                " modes, which use a kernel density estimate",
+            ),
         ),
         example="dit xvg_show_distribution -f RMSD.xvg Gyrate.xvg -c 1 1",
     ),
@@ -816,6 +887,8 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         writes_files=False,
         multi_file=True,
         columns_scope="per_file",
+        legend_scope="per_file",
+        label_mode="columns",
         params=(
             _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("columns", required=True),
@@ -846,7 +919,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("y_numticks"),
             _P("z_numticks"),
             _P("alpha", default=1.0),
-            _P("colormap", default="coolwarm"),
+            _P("colormap"),
             _P("colorbar_location"),
             _P("legend_location", default="inside"),
             _P("legend_ncol"),
@@ -860,8 +933,13 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         group="xvg",
         output_kind="figure",
         writes_files=False,
-        multi_file=True,
+        multi_file=False,
         columns_scope="per_file",
+        legend_scope="per_layer",
+        auto_title=False,
+        auto_xlabel=False,
+        auto_ylabel=False,
+        label_mode="none",
         params=(
             _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("columns", required=True),
@@ -900,6 +978,10 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         writes_files=False,
         multi_file=True,
         columns_scope="per_file",
+        legend_scope="per_column",
+        legend_suffix=True,
+        auto_title=False,
+        label_mode="file",
         params=(
             _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("columns", required=True),
@@ -927,7 +1009,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("y_numticks"),
             _P("z_numticks"),
             _P("alpha", default=0.4),
-            _P("colormap", default="coolwarm"),
+            _P("colormap"),
             _P("colorbar_location"),
             _P("mode", choices=("withoutScatter",)),
         ),
@@ -943,6 +1025,11 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         writes_files=True,
         multi_file=True,
         columns_scope="shared",
+        legend_scope="per_group",
+        legend_suffix=True,
+        auto_title=False,
+        auto_ylabel=False,
+        label_mode="file",
         params=(
             _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("columns", required=True),
@@ -978,6 +1065,9 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         writes_files=False,
         multi_file=False,
         columns_scope="none",
+        legend_scope="none",
+        label_mode="none",
+        formats=("png",),
         params=(
             _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("xlabel"),
@@ -999,17 +1089,20 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         writes_files=False,
         multi_file=False,
         columns_scope="none",
+        legend_scope="none",
+        label_mode="file",
         input_kinds=("xpm",),
+        param_modes={"interpolation_fold": ("pcolormesh", "3d", "contour")},
         params=(
             _P("input", accepts=INPUT_SUFFIXES["xpm"], required=True),
             _P("xlabel"),
             _P("ylabel"),
             _P("zlabel"),
             _P("title"),
-            _P("xmin", default=0.0, note=""),
-            _P("xmax"),
-            _P("ymin", default=0.0, note=""),
-            _P("ymax"),
+            _P("xmin", kind="int", default=0, note=""),
+            _P("xmax", kind="int"),
+            _P("ymin", kind="int", default=0, note=""),
+            _P("ymax", kind="int"),
             _P("zmin"),
             _P("zmax"),
             _P("x_precision"),
@@ -1025,7 +1118,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("y_numticks"),
             _P("z_numticks"),
             _P("alpha", note="Auto"),
-            _P("colormap", default="coolwarm"),
+            _P("colormap"),
             _P("colorbar_location"),
             _P("legend_location", default="outside"),
             _P("legend_ncol"),
@@ -1047,8 +1140,11 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         columns_scope="none",
         figure=False,
         input_kinds=("xpm",),
+        legend_scope="none",
+        label_mode="file",
         requires_output=True,
         output_name="xpm2csv.csv",
+        output_template="dit_{stem}.csv",
         params=(
             _P("input", accepts=INPUT_SUFFIXES["xpm"], required=True),
             _P("xlabel"),
@@ -1074,8 +1170,11 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         columns_scope="none",
         figure=False,
         input_kinds=("xpm",),
+        legend_scope="none",
+        label_mode="file",
         requires_output=True,
         output_name="xpm2dat.dat",
+        output_template="dit_{stem}.dat",
         params=(
             _P("input", accepts=INPUT_SUFFIXES["xpm"], required=True),
             _P("xlabel"),
@@ -1102,13 +1201,17 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         figure=False,
         input_kinds=("xpm",),
         input_count=2,
+        input_roles=("minuend", "subtrahend"),
+        label_mode="file",
+        auto_title=False,
         requires_output=True,
-        output_name="xpm_diff.xpm",
+        output_name="dit_xpm_diff.xpm",
         params=(
             _P("input", accepts=INPUT_SUFFIXES["xpm"], required=True),
             _P("xlabel"),
             _P("ylabel"),
             _P("zlabel"),
+            _P("title"),
             _P("xshrink"),
             _P("yshrink"),
             _P("zshrink"),
@@ -1130,13 +1233,17 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         figure=False,
         input_kinds=("xpm",),
         input_count=2,
+        input_roles=("left-top", "right-bottom"),
+        label_mode="file",
+        auto_title=False,
         requires_output=True,
-        output_name="xpm_merge.xpm",
+        output_name="dit_xpm_merge.xpm",
         params=(
             _P("input", accepts=INPUT_SUFFIXES["xpm"], required=True),
             _P("xlabel"),
             _P("ylabel"),
             _P("zlabel"),
+            _P("title"),
             _P("xshrink"),
             _P("yshrink"),
             _P("zshrink"),
@@ -1158,6 +1265,8 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         columns_scope="none",
         figure=False,
         input_kinds=("xvg",),
+        legend_scope="none",
+        label_mode="none",
         params=(
             _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("output", filename_only=True),
@@ -1179,8 +1288,12 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         columns_scope="per_file",
         figure=False,
         input_kinds=("xvg",),
+        legend_scope="per_column",
+        auto_title=False,
+        auto_ylabel=False,
+        label_mode="columns",
         requires_output=True,
-        output_name="xvg_combine.xvg",
+        output_name="dit_xvg_combine.xvg",
         params=(
             _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
             _P("output", filename_only=True),
@@ -1210,8 +1323,9 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         figure=False,
         input_kinds=("xvg",),
         input_count=3,
+        input_roles=("prolig", "pro", "lig"),
         requires_output=True,
-        output_name="xvg_energy_compute.xvg",
+        output_name="dit_energy_compute.xvg",
         params=(
             _P("input", accepts=INPUT_SUFFIXES["xvg"], required=True),
         ),
@@ -1253,7 +1367,13 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
                 accepts=INPUT_SUFFIXES["gro"] + INPUT_SUFFIXES["ndx"],
                 required=True,
             ),
-            _P("mode", choices=("AllAtoms",)),
+            _P(
+                "mode",
+                choices=("AllAtoms",),
+                help="'AllAtoms' only widens the nearest atom search to the whole"
+                " gro file; the geometric center is still computed from the"
+                " selected index group",
+            ),
             _GROUP_PARAM,
         ),
         example="dit find_center -f test.gro index.ndx -m AllAtoms",
@@ -1270,17 +1390,26 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         columns_scope="free",
         figure=False,
         input_kinds=("dat",),
+        auto_title=False,
+        auto_xlabel=False,
+        auto_ylabel=False,
         requires_output=True,
         output_name="dssp.xpm",
         params=(
             _P("input", accepts=INPUT_SUFFIXES["dat"], required=True),
-            _P("columns"),
+            _P(
+                "columns",
+                kind="text",
+                nargs=None,
+                help="one residue range expression for the y axis, e.g. 1-43;"
+                " it must hold exactly one number per residue",
+            ),
             _P("begin"),
             _P("end"),
             _P("dt"),
-            _P("xlabel"),
-            _P("ylabel"),
-            _P("title"),
+            _P("xlabel", default="Frame", note=""),
+            _P("ylabel", default="Residue", note=""),
+            _P("title", default="Secondary Structure", note=""),
         ),
         example="dit dssp -f 2023dssp.dat -x 'Time (ps)' -y Residue",
     ),
@@ -1300,7 +1429,13 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         output_name="dccm.xpm",
         params=(
             _P("input", accepts=INPUT_SUFFIXES["dat"], required=True),
-            _P("z_precision"),
+            _P(
+                "z_precision",
+                default=3,
+                note="",
+                help="the number of decimal places kept in the DCCM values,"
+                " default 3",
+            ),
         ),
         example="dit dccm_ascii -f covapic.dat --z_precision 3",
     ),
@@ -1323,8 +1458,18 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         output_name="index.ndx",
         params=(
             _P("input", accepts=INPUT_SUFFIXES["ndx"], required=False),
-            _P("columns", required=True),
-            _P("additional_list", required=True),
+            _P(
+                "columns",
+                required=True,
+                help="atom index expressions, one per line, one line paired with"
+                " one group name in additional_list, e.g. 1-10-3,11-21",
+            ),
+            _P(
+                "additional_list",
+                required=True,
+                help="group names, one per line, one name paired with one atom"
+                " index expression in columns, e.g. lig",
+            ),
         ),
         example="dit ndx_add -al lig mol -c 1-10-3,11-21 21-42",
     ),
@@ -1343,7 +1488,15 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         output_name="index.ndx",
         params=(
             _P("input", accepts=INPUT_SUFFIXES["ndx"], required=True),
-            _P("additional_list", required=True, nargs=2),
+            _P(
+                "additional_list",
+                required=True,
+                kind="text",
+                split_whitespace=True,
+                nargs=2,
+                help="the group name or group number and the number of pieces,"
+                " separated by a space, e.g. Protein 2",
+            ),
         ),
         example="dit ndx_split -f index.ndx -al Protein 2",
     ),
@@ -1362,6 +1515,14 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         input_kinds=("none",),
         params=(
             _P(
+                "engine",
+                choices=STYLE_ENGINES,
+                default="matplotlib",
+                tier="data",
+                help="the style engine: matplotlib, plotly or gnuplot; the output"
+                " list follows this choice",
+            ),
+            _P(
                 "output",
                 kind="choice",
                 choices=STYLE_TEMPLATES["matplotlib"],
@@ -1370,12 +1531,8 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
                 choice_defaults=tuple(STYLE_DEFAULTS.items()),
                 default=STYLE_DEFAULTS["matplotlib"],
                 tier="data",
-            ),
-            _P(
-                "engine",
-                choices=STYLE_ENGINES,
-                default="matplotlib",
-                tier="data",
+                help="the bundled style sheet of the selected engine to copy into"
+                " the run directory, e.g. DIT.mplstyle for matplotlib",
             ),
         ),
         example="dit show_style -eg plotly -o DIT.json",
@@ -1641,6 +1798,18 @@ def _as_sequence(value: object) -> list[object]:
     if isinstance(value, (list, tuple, set, frozenset)):
         return [item for item in value if not _is_empty(item)]
     return [value]
+
+
+def _split_tokens(value: object) -> list[str]:
+    """The argv tokens of a ``split_whitespace`` field.
+
+    The browser edits one line, so the normal input is a string split on
+    whitespace. A JSON caller may still hand over the old ``multi_text`` list;
+    both shapes give the same tokens instead of a stringified list.
+    """
+    if isinstance(value, (list, tuple)):
+        return [str(item) for item in value]
+    return str(value).split()
 
 
 def _coerce_int(value: object) -> int:
@@ -1926,7 +2095,62 @@ def validate(spec: CommandSpec, form: Mapping[str, object]) -> list[FieldError]:
         error = _validate_input_kinds(spec, form)
         if error is not None:
             errors.append(error)
+    errors.extend(_validate_command_rules(spec, form))
     return errors
+
+
+def _field_value(
+    spec: CommandSpec, form: Mapping[str, object], name: str
+) -> object:
+    """Read one declared field of ``spec`` by its field id; ``None`` if absent."""
+    for param in spec.params:
+        if param.name == name:
+            return _form_value(form, param)
+    return None
+
+
+def _validate_command_rules(
+    spec: CommandSpec, form: Mapping[str, object]
+) -> list[FieldError]:
+    """Check the cross-field rules argparse cannot express.
+
+    ``ndx_add`` pairs one group name with one atom expression, so both lists must
+    have the same length; ``ndx_split`` reads ``<group> <N>`` as two whitespace
+    separated tokens and needs ``N`` to be a positive integer. Every other
+    command has no such rule, so the list stays empty.
+    """
+    if spec.name == "ndx_add":
+        raw_names = _field_value(spec, form, "additional_list")
+        raw_expressions = _field_value(spec, form, "columns")
+        if _is_empty(raw_names) or _is_empty(raw_expressions):
+            return []
+        names = _as_sequence(raw_names)
+        expressions = _as_sequence(raw_expressions)
+        if len(names) != len(expressions):
+            message = (
+                "additional_list and columns must have the same number of"
+                f" entries: {len(names)} group names vs {len(expressions)}"
+                " expressions"
+            )
+            return [
+                FieldError("additional_list", message),
+                FieldError("columns", message),
+            ]
+        return []
+    if spec.name == "ndx_split":
+        raw = _field_value(spec, form, "additional_list")
+        if _is_empty(raw):
+            return []
+        tokens = _split_tokens(raw)
+        if len(tokens) == 2 and not (tokens[1].isdigit() and int(tokens[1]) > 0):
+            return [
+                FieldError(
+                    "additional_list",
+                    "the second value must be a positive integer, e.g. Protein 2",
+                )
+            ]
+        return []
+    return []
 
 
 def _validate_input_kinds(
@@ -1977,16 +2201,16 @@ def _validate_param(
         return None
     if param.kind == "int":
         try:
-            _coerce_int(value)
+            number = _coerce_int(value)
         except (TypeError, ValueError):
             return FieldError(param.name, "must be an integer")
-        return None
+        return _validate_minimum(param, number)
     if param.kind == "float":
         try:
-            _coerce_float(value)
+            number = _coerce_float(value)
         except (TypeError, ValueError):
             return FieldError(param.name, "must be a number")
-        return None
+        return _validate_minimum(param, number)
     if param.kind == "choice":
         choices = resolved_choices(param, form)
         if str(value) not in choices:
@@ -1996,6 +2220,14 @@ def _validate_param(
         return None
     if param.kind in ("file", "file_multi"):
         return _validate_files(param, value)
+    if param.kind == "text" and param.split_whitespace:
+        items = _split_tokens(value)
+        if isinstance(param.nargs, int) and len(items) != param.nargs:
+            return FieldError(
+                param.name,
+                f"exactly {param.nargs} whitespace separated values are required",
+            )
+        return None
     if param.kind == "multi_text":
         items = _as_sequence(value)
         if isinstance(param.nargs, int) and len(items) != param.nargs:
@@ -2004,6 +2236,22 @@ def _validate_param(
             )
         return None
     return None
+
+
+def _validate_minimum(
+    param: ParamSpec, number: float
+) -> FieldError | None:
+    """Reject a numeric value below the declared lower bound of its field."""
+    if param.minimum is not None and number < param.minimum:
+        return FieldError(
+            param.name, f"must be at least {_minimum_text(param.minimum)}"
+        )
+    return None
+
+
+def _minimum_text(minimum: float) -> str:
+    """Render a bound the way a user writes it (``1`` rather than ``1.0``)."""
+    return str(int(minimum)) if float(minimum).is_integer() else str(minimum)
 
 
 def _validate_files(param: ParamSpec, value: object) -> FieldError | None:
@@ -2054,6 +2302,32 @@ def figure_format(raw: object = None) -> str:
     return text
 
 
+def command_format(spec: CommandSpec, raw: object = None) -> str:
+    """Validate a figure format against the format list of one command.
+
+    ``xvg_rama`` only ever writes PNG (``Visualizer_matplotlib`` hardcodes the
+    suffix), so its ``formats`` is ``("png",)`` while every other figure command
+    offers the full ``FIGURE_FORMATS``. A blank value still means ``png``.
+
+    Args:
+        spec (CommandSpec): the command the request is for.
+        raw (object): the ``format`` member of a render request, or ``None``.
+
+    Returns:
+        str: the format name to build the ``-o`` from.
+
+    Raises:
+        ValueError: if the format is unknown, or known but not allowed by ``spec``.
+    """
+    text = figure_format(raw)
+    if text not in spec.formats:
+        raise ValueError(
+            f"{spec.name}: figure format must be one of: "
+            + " / ".join(spec.formats)
+        )
+    return text
+
+
 def build_argv(
     spec: CommandSpec,
     form: Mapping[str, object],
@@ -2072,16 +2346,19 @@ def build_argv(
     three that can also dump a table get an explicit ``-csv``.
 
     A plain command gets none of the figure flags. When it declares
-    ``requires_output`` the server appends ``-o <run_dir>/<output_name>`` itself,
-    so that the run can never fall back on DIT's defaults (built from the
-    absolute input path and therefore unusable) nor write outside the run
-    directory; ``dssp`` is the exception that keeps a bare name because DIT
-    truncates its ``-o`` at the first dot, and ``cwd=run_dir`` still places the
-    three files inside the run directory. An ``output`` field that the form
-    *does* render (``xvg_ave``) still goes through ``_output_token``, which
-    refuses a directory and keeps the file inside ``run_dir``; ``show_style`` is
-    also a bare name command because DIT matches ``-o`` against its bundled
-    catalog, so ``cwd=run_dir`` supplies the isolation.
+    ``requires_output`` the server appends ``-o <run_dir>/<name>`` itself, where
+    ``name`` is ``output_template`` expanded from the stem of the first input
+    file (``xpm2csv`` writes ``dit_<stem>.csv`` exactly like DIT's own default)
+    or ``output_name`` when there is no template. That keeps the run from
+    falling back on DIT's defaults (built from the absolute input path and
+    therefore unusable) and from writing outside the run directory; ``dssp`` is
+    the exception that keeps a bare name because DIT truncates its ``-o`` at the
+    first dot, and ``cwd=run_dir`` still places the three files inside the run
+    directory. An ``output`` field that the form *does* render (``xvg_ave``)
+    still goes through ``_output_token``, which refuses a directory and keeps
+    the file inside ``run_dir``; ``show_style`` is also a bare name command
+    because DIT matches ``-o`` against its bundled catalog, so ``cwd=run_dir``
+    supplies the isolation.
 
     Args:
         spec (CommandSpec): the command to run.
@@ -2098,7 +2375,7 @@ def build_argv(
             input count is not met, a rendered output is a path rather than a
             name, or ``requires_output`` names no usable artifact name.
     """
-    suffix = figure_format(format_name) if spec.figure else ""
+    suffix = command_format(spec, format_name) if spec.figure else ""
     target_dir = Path(os.path.realpath(str(run_dir)))
     if spec.input_count:
         count = len(submitted_inputs(spec, form))
@@ -2132,7 +2409,7 @@ def build_argv(
             # plain command in <run_dir>/<output_name>; both are appended below.
             # A user supplied path must not leak a second -o into the argv.
             continue
-        tokens = _value_tokens(param, value)
+        tokens = _value_tokens(spec, param, value)
         if param.name in ("output", "csv"):
             tokens = [_output_token(spec, param, tokens[0], target_dir)]
         argv.append(param.flag)
@@ -2148,7 +2425,7 @@ def build_argv(
             ]
         )
     elif spec.requires_output:
-        raw_name = str(spec.output_name).strip()
+        raw_name = _artifact_name(spec, form)
         if (
             raw_name in ("", ".", "..")
             or "/" in raw_name
@@ -2156,7 +2433,7 @@ def build_argv(
             or ".." in raw_name
         ):
             raise ValueError(
-                f"{spec.name}: requires_output without a usable output_name"
+                f"{spec.name}: requires_output without a usable output name"
             )
         if spec.name in _BARE_OUTPUT_COMMANDS:
             # DIT derives the artifact names from `-o` itself (dssp splits it at
@@ -2183,13 +2460,34 @@ def _implicit_output(spec: CommandSpec, param: ParamSpec) -> str | None:
     return None
 
 
-def _value_tokens(param: ParamSpec, value: object) -> list[str]:
+def _artifact_name(spec: CommandSpec, form: Mapping[str, object]) -> str:
+    """The artifact name the server hands to ``-o`` for a plain command.
+
+    ``output_template`` is used when it is non-empty: every ``{stem}`` becomes
+    the stem of the first submitted input file, which reproduces DIT's own
+    ``dit_<stem>.csv`` / ``dit_<stem>.dat`` defaults instead of a fixed name.
+    A command without a template keeps its static ``output_name``.
+    """
+    template = str(spec.output_template).strip()
+    if not template:
+        return str(spec.output_name).strip()
+    inputs = submitted_inputs(spec, form)
+    stem = Path(inputs[0]).stem if inputs else ""
+    return template.replace("{stem}", stem).strip()
+
+
+def _value_tokens(
+    spec: CommandSpec, param: ParamSpec, value: object
+) -> list[str]:
     """Render one non-empty form value as the argv tokens that follow its flag.
 
     A ``file_multi`` value is a list of rows, and one row is one argv token.
     ``xvg_ave_bar`` therefore reaches the CLI unchanged: its row already holds
     the comma joined files of one group (``a,b``), and DIT splits that argument
-    itself instead of receiving one token per file.
+    itself instead of receiving one token per file. A text field marked
+    ``split_whitespace`` expands to one token per whitespace separated word, and
+    a numeric field below its declared ``minimum`` is refused here as well as in
+    ``validate`` so a direct caller cannot build an invalid argv.
     """
     if param.kind in ("multi_text", "file_multi"):
         items = _as_sequence(value)
@@ -2199,12 +2497,27 @@ def _value_tokens(param: ParamSpec, value: object) -> list[str]:
     if param.kind == "file":
         return [str(_as_sequence(value)[0]).strip()]
     if param.kind == "int":
-        return [str(_coerce_int(value))]
+        number = _coerce_int(value)
+        _check_minimum(spec, param, number)
+        return [str(number)]
     if param.kind == "float":
-        return [str(_coerce_float(value))]
+        number = _coerce_float(value)
+        _check_minimum(spec, param, number)
+        return [str(number)]
     if param.kind == "choice":
         return [str(value).strip()]
+    if param.kind == "text" and param.split_whitespace:
+        return _split_tokens(value)
     return [str(value)]
+
+
+def _check_minimum(spec: CommandSpec, param: ParamSpec, number: float) -> None:
+    """Raise when ``number`` is below the lower bound of its field."""
+    if param.minimum is not None and number < param.minimum:
+        raise ValueError(
+            f"{spec.name}: {param.name} must be at least"
+            f" {_minimum_text(param.minimum)}"
+        )
 
 
 def _output_token(

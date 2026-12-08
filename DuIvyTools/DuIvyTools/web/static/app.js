@@ -67,7 +67,11 @@
     cancelling: false,
     renderFormat: 'png',
     columnSelection: {},
-    renderStartScroll: null
+    renderStartScroll: null,
+    inspectErrors: [],
+    inspectWarnings: [],
+    ndxGroups: [],
+    columnsUserEdited: false
   };
 
   function qs(selector, root) { return (root || document).querySelector(selector); }
@@ -107,6 +111,94 @@
     return region.getAttribute('data-input-required') !== '0';
   }
 
+  /* ---------- Per-command form policy ---------- */
+
+  /* The page ships the label / legend / mode policy of the selected command as
+     one JSON block next to the command guides. Reading it once keeps the rules
+     of the form in one place instead of a hard coded branch per command name. */
+
+  var formPolicyCache = null;
+
+  function emptyFormPolicy() {
+    return {
+      command: '',
+      legend_scope: 'per_column',
+      legend_suffix: false,
+      label_mode: 'file',
+      auto_title: true,
+      auto_xlabel: true,
+      auto_ylabel: true,
+      input_roles: [],
+      formats: FORMATS.slice(),
+      param_modes: {},
+      mode_dependencies: {},
+      columns_shared: false,
+      multi_input: false
+    };
+  }
+
+  function readFormPolicy() {
+    if (formPolicyCache) { return formPolicyCache; }
+    var block = node('formPolicy');
+    var parsed = null;
+    if (block) {
+      try {
+        parsed = JSON.parse(block.textContent || '{}');
+      } catch (error) {
+        parsed = null;
+      }
+    }
+    formPolicyCache = normalizeFormPolicy(parsed);
+    return formPolicyCache;
+  }
+
+  function normalizeFormPolicy(raw) {
+    var policy = emptyFormPolicy();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { return policy; }
+    Object.keys(policy).forEach(function (key) {
+      if (Object.prototype.hasOwnProperty.call(raw, key)) {
+        policy[key] = raw[key];
+      }
+    });
+    policy.input_roles = Array.isArray(policy.input_roles)
+      ? policy.input_roles.map(String)
+      : [];
+    policy.formats = Array.isArray(policy.formats)
+      ? policy.formats.map(String)
+      : FORMATS.slice();
+    if (!policy.formats.length) { policy.formats = FORMATS.slice(); }
+    policy.param_modes = normalizeModeMap(policy.param_modes);
+    policy.mode_dependencies = normalizeModeMap(policy.mode_dependencies);
+    return policy;
+  }
+
+  function normalizeModeMap(raw) {
+    var out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { return out; }
+    Object.keys(raw).forEach(function (name) {
+      var modes = raw[name];
+      if (!Array.isArray(modes)) { return; }
+      out[String(name)] = modes.map(String);
+    });
+    return out;
+  }
+
+  function inputRoles() { return readFormPolicy().input_roles; }
+
+  function allowedFormats() { return readFormPolicy().formats; }
+
+  function basenameOf(path) {
+    var text = String(path || '');
+    var parts = text.split(/[\\\/]/);
+    return parts[parts.length - 1] || text;
+  }
+
+  function fileStem(path) {
+    var name = basenameOf(path);
+    var dot = name.lastIndexOf('.');
+    return dot > 0 ? name.slice(0, dot) : name;
+  }
+
   /* ---------- Submitted payload ---------- */
 
   /* "Hide legend" must reach DIT as one empty label per drawn series: an empty
@@ -119,37 +211,38 @@
   }
 
   /* How many empty labels DIT needs before it stops indexing the list. The
-     number is per command, because -l means a different thing to each: one
-     label per drawn series (compare, distribution, box), per figure column
-     (stack), per file group (ave bar), per file (scatter) or per data column
-     (xvg_show). Too few labels is an IndexError inside DIT, so every branch
-     errs on the generous side. */
+     number follows ``legend_scope``: one per drawn column, per stack layer, per
+     file, per input group, or one when the command takes no legend at all.
+     Too few labels is an IndexError inside DIT, so every branch errs on the
+     generous side. */
   function legendCount() {
     var name = command();
-    var files = state.columnsFiles || [];
+    var scope = String(readFormPolicy().legend_scope || 'none');
+    if (scope === 'per_file' || scope === 'per_group') {
+      return Math.max(pathRows().length, 1);
+    }
+    if (scope === 'none') { return 1; }
+    var groups = groupsForLegendCount();
     var total = 0;
     var widest = 0;
-    groupsForLegendCount().forEach(function (group) {
+    groups.forEach(function (group) {
       total += group.labels.length;
       if (group.labels.length > widest) { widest = group.labels.length; }
     });
-    if (name === 'xvg_ave_bar' || name === 'xvg_show_scatter') {
-      return Math.max(pathRows().length, 1);
-    }
-    if (name === 'xvg_show') {
-      files.forEach(function (file) {
+    if (!groups.length) {
+      /* No column picker: every data column of the inspected files is drawn. */
+      (state.columnsFiles || []).forEach(function (file) {
         var columns = (file && file.columns) || [];
         if (columns.length > widest) { widest = columns.length; }
       });
       return Math.max(widest, 1);
     }
-    if (name === 'xvg_show_stack') { return Math.max(widest, 1); }
-    if (name === 'xpm_show' || name === 'xvg_rama') { return 1; }
     if (name === 'xvg_combine') {
       /* The first ticked column becomes the output x axis, so DIT pairs one
          legend with every *other* ticked column: the count must be exact. */
       return Math.max(total - 1, 0);
     }
+    if (scope === 'per_layer') { return Math.max(widest, 1); }
     return Math.max(total, 1);
   }
 
@@ -172,6 +265,9 @@
   function valuesPayload() {
     var values = {};
     qsa('#params .field [name]').forEach(function (input) {
+      /* A field the current mode switched off is not sent at all: DIT would
+         otherwise receive an option the mode silently ignores. */
+      if (input.disabled) { return; }
       if (input.getAttribute('data-multi')) {
         if (!values[input.name]) { values[input.name] = []; }
         var item = String(input.value);
@@ -208,8 +304,30 @@
 
   function formatValue() {
     var select = node('formatSelect');
-    var value = select ? String(select.value || 'png').toLowerCase() : 'png';
-    return FORMATS.indexOf(value) >= 0 ? value : 'png';
+    var formats = allowedFormats();
+    var value = select ? String(select.value || '').toLowerCase() : '';
+    if (formats.indexOf(value) >= 0) { return value; }
+    return formats.length ? formats[0] : 'png';
+  }
+
+  /* Rebuild the format selector from the closed list of the command. A command
+     that can only write one format (xvg_rama) gets no visible selector at all. */
+  function syncFormatOptions() {
+    var select = node('formatSelect');
+    if (!select) { return; }
+    var formats = allowedFormats();
+    var previous = String(select.value || '');
+    clearNode(select);
+    formats.forEach(function (name) {
+      var option = document.createElement('option');
+      option.value = name;
+      option.textContent = name.toUpperCase();
+      select.appendChild(option);
+    });
+    var next = formats.indexOf(previous) >= 0 ? previous : formats[0];
+    if (next) { select.value = next; }
+    var field = closest(select, '.format-field');
+    if (field) { field.hidden = formats.length <= 1; }
   }
 
   /* ---------- In place validation (minimum subset of core.validate) ---------- */
@@ -222,7 +340,9 @@
     var errors = [];
     qsa('#params .field').forEach(function (field) {
       var name = field.getAttribute('data-param');
-      var inputs = qsa('[name]', field);
+      var inputs = qsa('[name]', field).filter(function (input) {
+        return !input.disabled;
+      });
       if (!inputs.length) { return; }
       var first = inputs[0];
       if (first.type === 'checkbox') { return; }
@@ -260,6 +380,8 @@
     });
     var columnError = validateColumns();
     if (columnError) { errors.push(columnError); }
+    var splitError = ndxSplitError();
+    if (splitError) { errors.push(splitError); }
     if (filesRequired() && !pathRows().length) {
       errors.push({ field: 'input', message: 'Add at least one input file' });
     }
@@ -290,6 +412,12 @@
     if (!panel) { return null; }
     var shared = panel.getAttribute('data-shared') === '1';
     var seriesGroups = qsa('.columns-group', panel);
+    if (shared && !seriesGroups.length) {
+      return {
+        field: 'columns',
+        message: 'Choose at least one column for this command'
+      };
+    }
     var titles = qsa('.columns-group-title', panel);
     for (var j = 0; j < seriesGroups.length; j++) {
       if (checkedColumnIndices(seriesGroups[j]).length) { continue; }
@@ -334,6 +462,12 @@
     } else if (fieldName === 'columns') {
       var body = node('columnsBody');
       controls = body ? qsa('input, select', body) : [];
+      if (!controls.length) {
+        var columnField = qs('#params .field[data-param="columns"]');
+        controls = columnField
+          ? qsa('input, select, textarea', columnField)
+          : [];
+      }
     } else if (fieldName) {
       var field = qs('#params .field[data-param="' + fieldName + '"]');
       controls = field ? qsa('input, select, textarea', field) : [];
@@ -446,6 +580,26 @@
 
   function cancelButton() { return node('cancelBtn'); }
 
+  /* An inspect that reported a file level error owns the Draw button: the
+     server would refuse the same files, so the page must not offer the click.
+     Editing a path clears the old verdict until the next inspect answers. */
+  function drawBlocked() {
+    return !!(state.inspectErrors && state.inspectErrors.length);
+  }
+
+  function updateDrawAvailability() {
+    var blocked = drawBlocked();
+    [renderButton(), node('renderBtnBottom')].forEach(function (button) {
+      if (!button) { return; }
+      button.disabled = state.busy || blocked;
+      if (blocked) {
+        button.title = 'Fix the file errors first';
+      } else {
+        button.removeAttribute('title');
+      }
+    });
+  }
+
   function setBusy(on) {
     state.busy = on;
     var button = renderButton();
@@ -481,6 +635,7 @@
     } else {
       stopElapsed();
     }
+    updateDrawAvailability();
   }
 
   function startElapsed() {
@@ -1181,6 +1336,12 @@
 
   function drawNow() {
     if (state.busy) { return; }
+    /* The inspect route already refused these files, so the same request would
+       come straight back as an error: keep the message and stop here. */
+    if (drawBlocked()) {
+      showPathError(inspectErrorTexts(state.inspectErrors).join('\n'));
+      return;
+    }
     /* The columns of a command are read from the files, so a draw on a fresh
        path must read them first; one automatic retry keeps a mid flight path
        edit from looping. */
@@ -1391,6 +1552,47 @@
     return !zone || zone.getAttribute('data-multi-file') !== '0';
   }
 
+  /* A command with ``input_roles`` has one fixed row per role: the order is the
+     contract, so the rows are labelled and neither added nor removed. */
+  function roleRows() { return inputRoles(); }
+
+  function pathRowLimit() {
+    var roles = roleRows();
+    if (roles.length) { return roles.length; }
+    return allowsMultipleFiles() ? 0 : 1;
+  }
+
+  function applyPathRoles() {
+    var roles = roleRows();
+    if (!roles.length) { return; }
+    var add = node('addFile');
+    if (add) { add.hidden = true; }
+    var rows = qsa('#pathRows .path-row');
+    while (rows.length > roles.length) {
+      var extra = rows[rows.length - 1];
+      if (extra.parentNode) { extra.parentNode.removeChild(extra); }
+      rows = qsa('#pathRows .path-row');
+    }
+    rows.forEach(function (row, index) {
+      var role = roles[index] || '';
+      var label = row.querySelector('.path-role');
+      if (!label) {
+        label = document.createElement('span');
+        label.className = 'path-role';
+        row.insertBefore(label, row.firstChild);
+      }
+      label.textContent = role;
+      var input = row.querySelector('.path-input');
+      if (input) {
+        input.placeholder = role
+          ? role + '.xvg'
+          : 'Absolute path, or click to choose';
+      }
+      var remove = row.querySelector('.path-del');
+      if (remove) { remove.hidden = true; }
+    });
+  }
+
   function syncDropzoneState() {
     var zone = node('dropzone');
     if (!zone) { return; }
@@ -1418,6 +1620,8 @@
   function addPathRow(value, focus) {
     var rows = node('pathRows');
     if (!rows) { return null; }
+    var limit = pathRowLimit();
+    if (limit && qsa('.path-row', rows).length >= limit) { return null; }
     var sample = rows.querySelector('.path-row');
     if (!sample) { return null; }
     var copy = sample.cloneNode(true);
@@ -1428,6 +1632,7 @@
       if (focus !== false) { input.focus(); }
     }
     rows.appendChild(copy);
+    applyPathRoles();
     syncDropzoneState();
     return copy;
   }
@@ -1441,9 +1646,19 @@
     if (!rows) { return; }
     var sample = rows.querySelector('.path-row');
     if (!sample) { return; }
-    var values = Array.isArray(paths) && paths.length ? paths : [''];
-    if (!allowsMultipleFiles() && values.length > 1) {
-      values = values.slice(0, 1);
+    var roles = roleRows();
+    var values;
+    if (roles.length) {
+      var given = Array.isArray(paths) ? paths : [];
+      values = roles.map(function (role, index) {
+        var value = given[index];
+        return value === undefined || value === null ? '' : String(value);
+      });
+    } else {
+      values = Array.isArray(paths) && paths.length ? paths : [''];
+      if (!allowsMultipleFiles() && values.length > 1) {
+        values = values.slice(0, 1);
+      }
     }
     clearNode(rows);
     values.forEach(function (value) {
@@ -1455,6 +1670,7 @@
       }
       rows.appendChild(copy);
     });
+    applyPathRoles();
     state.showRows = false;
     syncDropzoneState();
   }
@@ -1462,12 +1678,14 @@
   function removePathRow(row) {
     var rows = node('pathRows');
     if (!rows || !row) { return; }
+    if (roleRows().length) { return; }
     if (rows.querySelectorAll('.path-row').length <= 1) {
       qsa('.path-input', row).forEach(function (input) { input.value = ''; });
       state.showRows = false;
     } else {
       rows.removeChild(row);
     }
+    invalidateInspectVerdict();
     markFormDirty();
     syncDropzoneState();
     scheduleFormStateSave();
@@ -1478,12 +1696,17 @@
     // A single-file command owns row 0 only: browsing from a filled form must
     // replace that file instead of quietly growing a second row.
     if (!allowsMultipleFiles()) { index = 0; }
+    var roles = roleRows();
+    if (roles.length) {
+      index = Math.min(Math.max(index, 0), roles.length - 1);
+    }
     var target = pathInputs()[index];
     if (!target) {
       var row = addPathRow('', false);
       target = row ? row.querySelector('.path-input') : null;
     }
     if (target) { target.value = value; }
+    invalidateInspectVerdict();
     markFormDirty();
     syncDropzoneState();
     scheduleFormStateSave();
@@ -1507,6 +1730,18 @@
 
   function fillPaths(paths, startIndex) {
     if (!paths || !paths.length) { return; }
+    invalidateInspectVerdict();
+    var roles = roleRows();
+    if (roles.length) {
+      if (paths.length > roles.length) {
+        showPathError('This command takes ' + roles.length + ' files');
+      }
+      resetPathRows(paths.slice(0, roles.length));
+      markFormDirty();
+      scheduleFormStateSave();
+      scheduleInspect();
+      return;
+    }
     if (!allowsMultipleFiles()) {
       // One file means one row: keep the first path and say why the others are
       // ignored instead of letting the server refuse the extra rows later.
@@ -1558,12 +1793,141 @@
     setInvalid(pathInputs(), false);
   }
 
-  function clearColumnsError() {
-    var slot = document.querySelector('[data-error-for="columns"]');
+  /* Inspect reports two kinds of notes. An ``error`` means the selection cannot
+     render (wrong column count, incompatible xpm pair): it is printed in the
+     file area and locks Draw until the paths change. A ``warning`` is a
+     consistency note (energy files of different lengths) and never blocks. */
+  function inspectErrorTexts(errors) {
+    return (errors || []).map(inspectErrorText).filter(function (text) {
+      return text;
+    });
+  }
+
+  function warningText(warning) {
+    var message = String((warning && warning.message) || '');
+    if (!message) { return ''; }
+    var path = String(
+      (warning && (warning.path || warning.name)) || ''
+    );
+    var label = path ? basenameOf(path) : '';
+    if (label && message.indexOf(label) !== 0) {
+      return label + ': ' + message;
+    }
+    return message;
+  }
+
+  function showPathWarnings(warnings) {
+    var slot = node('pathWarnings');
+    if (!slot) { return; }
+    var lines = (warnings || []).map(warningText).filter(function (text) {
+      return text;
+    });
+    slot.textContent = lines.join('\n');
+    slot.hidden = !lines.length;
+  }
+
+  /* The shared-column warning belongs next to the column list it describes, not
+     in the file area. It is a consistency note: the form still draws. */
+  function columnWarningText(warning) {
+    var message = String((warning && warning.message) || '');
+    return message.indexOf(COLUMN_MISMATCH_MARKER) >= 0 ? message : '';
+  }
+
+  function showColumnWarning(warnings) {
+    var slot = node('columnsWarning');
+    if (!slot) { return; }
+    var lines = (warnings || []).map(columnWarningText).filter(function (text) {
+      return text;
+    });
+    slot.textContent = lines.join('\n');
+    slot.hidden = !lines.length;
+  }
+
+  function clearColumnWarning() {
+    showColumnWarning([]);
+  }
+
+  function showMixedColumnHint(tooltip) {
+    var hint = node('columnsMixedHint');
+    if (!hint) { return; }
+    hint.textContent = 'This column is disabled: ' +
+      (tooltip || 'its name differs between files') + '.';
+    hint.hidden = false;
+  }
+
+  function clearMixedColumnHint() {
+    var hint = node('columnsMixedHint');
+    if (!hint) { return; }
+    hint.textContent = '';
+    hint.hidden = true;
+  }
+
+  function clearPathWarnings() {
+    var slot = node('pathWarnings');
     if (!slot) { return; }
     slot.textContent = '';
     slot.hidden = true;
+  }
+
+  function invalidateInspectVerdict() {
+    resetInspectData();
+    clearPathError();
+  }
+
+  function resetInspectData() {
+    state.inspectErrors = [];
+    state.inspectWarnings = [];
+    state.ndxGroups = [];
+    showDatShape(null);
+    clearPathWarnings();
+    clearColumnWarning();
+    clearMixedColumnHint();
+    updateDrawAvailability();
+    applyNdxPolicy();
+  }
+
+  /* The dssp columns field names one label per matrix residue. inspect reports
+     the residue count of the chosen .dat, so the hint can show the exact
+     end-exclusive range the CLI expects without the browser expanding it. */
+  function showDatShape(data) {
+    var hint = node('datShapeHint');
+    if (!hint) { return; }
+    var shape = data && data.dat_shape;
+    var residues = shape ? parseInt(shape.residues, 10) : 0;
+    if (!residues) {
+      hint.textContent = '';
+      hint.hidden = true;
+      return;
+    }
+    hint.textContent = residues + ' residues — e.g. 1-' + (residues + 1);
+    hint.hidden = false;
+  }
+
+  function showInspectStatus(data) {
+    state.inspectErrors = Array.isArray(data.errors) ? data.errors : [];
+    state.inspectWarnings = Array.isArray(data.warnings) ? data.warnings : [];
+    state.ndxGroups = Array.isArray(data.ndx_groups) ? data.ndx_groups : [];
+    var errors = inspectErrorTexts(state.inspectErrors);
+    if (errors.length) {
+      showPathError(errors.join('\n'));
+    } else {
+      clearPathError();
+    }
+    showPathWarnings(state.inspectWarnings.filter(function (warning) {
+      return !columnWarningText(warning);
+    }));
+    showColumnWarning(state.inspectWarnings);
+    updateDrawAvailability();
+  }
+
+  function clearColumnsError() {
+    qsa('[data-error-for="columns"]').forEach(function (slot) {
+      slot.textContent = '';
+      slot.hidden = true;
+    });
     setInvalid(qsa('#columnsBody input, #columnsBody select'), false);
+    var field = qs('#params .field[data-param="columns"]');
+    setInvalid(field ? qsa('input, select, textarea', field) : [], false);
   }
 
   /* ---------- Form state: sessionStorage per command, restored on return ---------- */
@@ -1758,6 +2122,7 @@
     }
     state.formCleared = true;
     state.columnSelection = {};
+    state.columnsUserEdited = false;
     if (baselineForm) {
       resetPathRows(baselineForm.paths || []);
       applyFormValues(
@@ -1775,6 +2140,9 @@
       element.removeAttribute('data-user-edited');
     });
     clearErrors();
+    invalidateInspectVerdict();
+    syncModeFields();
+    applyNdxPolicy();
     syncLegendInputs();
     syncCmapPreview();
     syncDropzoneState();
@@ -1786,7 +2154,7 @@
     var stored = readStorage(FORMAT_STORAGE_KEY);
     if (!stored) { return; }
     var value = String(stored).toLowerCase();
-    if (FORMATS.indexOf(value) < 0) { return; }
+    if (allowedFormats().indexOf(value) < 0) { return; }
     var select = node('formatSelect');
     if (select) { select.value = value; }
   }
@@ -1826,12 +2194,17 @@
   function inspect() {
     var files = pathRows();
     var signature = inspectSignature();
+    var filesChanged = signature !== state.inspectedSignature;
     var seq = state.inspectSeq + 1;
     state.inspectSeq = seq;
     if (!files.length) {
+      /* The form no longer describes any file, so the file derived lists must
+         not keep the legend of the file that was just removed. */
+      resetFileDerivedFields();
       resetColumns();
       pruneColumnSelection([]);
       state.inspectedSignature = '';
+      invalidateInspectVerdict();
       return Promise.resolve(false);
     }
     setColumnsMessage('Reading columns…');
@@ -1841,6 +2214,7 @@
         if (!result.ok) {
           dropColumns();
           showPathError('Could not read file columns');
+          resetInspectData();
           return false;
         }
         var data = result.data || {};
@@ -1849,35 +2223,47 @@
         state.columnsFiles = data.files || [];
         pruneColumnSelection(state.columnsFiles);
         renderColumns(data);
+        /* The legends describe the files, so a new file list makes the old
+           values meaningless: drop them (and their "user edited" pin) before
+           the defaults of the new files land. A column edit inside the same
+           file list does not change the signature, so its legends survive. */
+        if (filesChanged) { resetFileDerivedFields(); }
         applyDefaults(data.defaults || {});
         if (state.columnsMode === 'xy') { syncScatterLabels(); }
-        else { syncColumnDependentFields(); }
+        else if (state.columnsUserEdited) {
+          /* A user ticked columns before this inspect: the cached selection is
+             back on screen, so the legends have to describe it again. On a
+             fresh page the inspected defaults stay untouched. */
+          syncColumnDependentFields();
+        }
+        /* Column linkage is a user action now: applyDefaults already carries
+           the legends inspect derived (suffix included). */
         state.inspectedSignature = signature;
         clearColumnsError();
-        if (data.errors && data.errors.length) {
-          showPathError(inspectErrorText(data.errors));
-        } else {
-          clearPathError();
-        }
+        showInspectStatus(data);
+        showDatShape(data);
+        syncModeFields();
+        applyNdxPolicy();
         return true;
       })
       .catch(function () {
         if (seq !== state.inspectSeq) { return false; }
         dropColumns();
         showPathError('Could not read file columns');
+        resetInspectData();
         return false;
       });
   }
 
-  function inspectErrorText(errors) {
-    var first = errors && errors.length ? errors[0] : null;
+  function inspectErrorText(error) {
+    var first = Array.isArray(error) ? error[0] : error;
     if (!first) { return 'Could not read a file'; }
-    var name = first.name || first.path || 'file';
-    var message = first.message || 'Could not read this file';
+    var name = String(first.name || first.path || 'file');
+    var message = String(first.message || 'Could not read this file');
     // A grouped row error already names the row ("a.xvg,b.xvg: file not found:
     // …"), so prefixing it again would print the row twice.
     if (name && message.indexOf(name + ':') === 0) { return message; }
-    return name + ': ' + message;
+    return basenameOf(name) + ': ' + message;
   }
 
   function resetColumns() {
@@ -1886,6 +2272,8 @@
     var body = node('columnsBody');
     if (body) { clearNode(body); }
     clearColumnsError();
+    clearColumnWarning();
+    clearMixedColumnHint();
     setColumnsMessage('Choose files to pick columns');
     var panel = node('columnsPanel');
     if (panel) { panel.hidden = !state.columnsSupported; }
@@ -1897,6 +2285,8 @@
     var body = node('columnsBody');
     if (body) { clearNode(body); }
     clearColumnsError();
+    clearColumnWarning();
+    clearMixedColumnHint();
     setColumnsMessage('Could not read file columns');
     var panel = node('columnsPanel');
     if (panel) { panel.hidden = !state.columnsSupported; }
@@ -1915,6 +2305,7 @@
     if (!panel || !body) { return; }
     var mode = data.columns_mode || 'none';
     clearNode(body);
+    clearMixedColumnHint();
     if (mode === 'none') {
       state.columnsMode = 'none';
       panel.hidden = true;
@@ -1940,8 +2331,11 @@
   function renderSeriesColumns(body, data, files) {
     var panel = node('columnsPanel');
     var shared = panel && panel.getAttribute('data-shared') === '1';
-    var groups = shared ? [files[0]] : files;
-    groups.forEach(function (file, groupIndex) {
+    if (shared) {
+      renderSharedColumns(body, data, files);
+      return;
+    }
+    files.forEach(function (file, groupIndex) {
       if (!file) { return; }
       var selected = columnSelectionFor(file, defaultColumnToken(data, groupIndex));
       var group = document.createElement('div');
@@ -1969,12 +2363,101 @@
     });
   }
 
+  /* One ``-c`` list applies to every file of every group, so the panel must not
+     pretend a column of the first file describes the others. /api/inspect sends
+     the unified model; an older payload falls back to files[0], and a column
+     that is missing from a file or named differently there is disabled rather
+     than silently plotted as the same quantity. */
+  var SHARED_COLUMNS_NOTE = 'One list for every file of every group. Selected columns become the bar categories; the groups become the legend.';
+  var COLUMN_MISMATCH_MARKER = 'do not share the same column headers';
+
+  function sharedColumnEntries(data, files) {
+    if (Array.isArray(data.shared_columns)) { return data.shared_columns; }
+    var file = files && files[0];
+    return ((file && file.columns) || []).map(function (column) {
+      return {
+        index: column.index,
+        label: columnName(column),
+        present_in: 1,
+        total: 1,
+        consistent: true,
+        labels: null,
+        files: file ? [fileDisplayName(file)] : [],
+        selected: !!column.selected
+      };
+    });
+  }
+
+  function renderSharedColumns(body, data, files) {
+    var columns = sharedColumnEntries(data, files);
+    if (!columns.length) {
+      body.appendChild(textLine('column-empty', 'No columns available'));
+      return;
+    }
+    body.appendChild(textLine('columns-note', SHARED_COLUMNS_NOTE));
+    var group = document.createElement('div');
+    group.className = 'columns-group';
+    group.setAttribute('data-shared-group', '1');
+    var list = document.createElement('div');
+    list.className = 'columns-list';
+    var selected = columnSelectionFor(files[0] || null, defaultColumnToken(data, 0));
+    columns.forEach(function (column) {
+      var total = parseInt(column.total, 10);
+      if (!isFinite(total) || total < 1) { total = 1; }
+      var present = parseInt(column.present_in, 10);
+      if (!isFinite(present)) { present = total; }
+      var compatible = column.consistent !== false && present >= total;
+      var checked = compatible && (selected
+        ? !!selected[column.index]
+        : !!column.selected);
+      list.appendChild(sharedColumnCheck(column, checked, compatible, present, total));
+    });
+    group.appendChild(list);
+    body.appendChild(group);
+  }
+
+  function sharedColumnCheck(column, checked, compatible, present, total) {
+    var label = document.createElement('label');
+    label.className = 'column-check' + (compatible ? '' : ' column-mixed');
+    label.title = sharedColumnTooltip(column);
+    var input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = !!checked;
+    input.disabled = !compatible;
+    input.setAttribute('data-column-index', String(column.index));
+    input.setAttribute('data-column-label', columnName(column));
+    if (!compatible) { input.setAttribute('data-column-mixed', '1'); }
+    var text = document.createElement('span');
+    text.className = 'column-label';
+    text.textContent = '#' + column.index + ' \u00b7 ' + columnName(column);
+    label.appendChild(input);
+    label.appendChild(text);
+    var count = document.createElement('span');
+    count.className = 'column-count mono';
+    count.textContent = '(' + present + '/' + total + ' files)';
+    label.appendChild(count);
+    return label;
+  }
+
+  function sharedColumnTooltip(column) {
+    var labels = column && column.labels;
+    var pairs = [];
+    if (labels && typeof labels === 'object') {
+      Object.keys(labels).forEach(function (name) {
+        pairs.push(name + ': ' + labels[name]);
+      });
+    }
+    if (pairs.length) { return pairs.join(' / '); }
+    var files = (column && column.files) || [];
+    if (files.length) { return files.join(', ') + ': ' + columnName(column); }
+    return columnName(column);
+  }
+
   /* A scatter draws one X / Y / Color selection per file: DIT reads -c as one
      list per input file and refuses a count mismatch. Each group is titled with
      the file name so the rows stay distinguishable, and no DOM id is reused
      across groups: the selects carry a role class and their file index. */
   function renderXyColumns(body, data, files) {
-    var fallback = defaultColumnToken(data, 0);
     files.forEach(function (file, fileIndex) {
       if (!file) { return; }
       var group = document.createElement('div');
@@ -1991,9 +2474,13 @@
         body.appendChild(group);
         return;
       }
-      // /api/inspect reports one default row for the xy mode, so a later file
-      // reuses the first file's default until the user picks its own pair.
-      var tokens = indexList(defaultColumnToken(data, fileIndex) || fallback);
+      /* /api/inspect reports one token row per file, so every group starts from
+         its own default. A missing token falls back to the column count of that
+         same file only: borrowing another file's pair would silently plot the
+         wrong columns. A file with the x column and one data column uses 0,1. */
+      var tokens = indexList(defaultColumnToken(data, fileIndex));
+      if (!tokens.length && columns.length === 2) { tokens = [0, 1]; }
+      if (!tokens.length && columns.length > 2) { tokens = [1, 2]; }
       var wraps = document.createElement('div');
       wraps.className = 'columns-selects';
       wraps.appendChild(selectRow(fileIndex, 'x', 'X column', columns, false, tokens[0], false));
@@ -2076,6 +2563,7 @@
     input.type = 'checkbox';
     input.checked = !!checked;
     input.setAttribute('data-column-index', String(column.index));
+    input.setAttribute('data-column-label', columnName(column));
     label.appendChild(input);
     var text = document.createElement('span');
     text.className = 'column-label';
@@ -2301,6 +2789,37 @@
       !!field.querySelector('[data-user-edited="1"]');
   }
 
+  /* The legends are read off the inspected files, so a new file list makes
+     their old values stale. Clearing the values and the edit pins together is
+     what lets applyDefaults install the defaults of the new files. Title and
+     axis labels are wording the user owns, so they are never reset here. */
+  function resetFileDerivedFields() {
+    ['legends', 'additional_list'].forEach(function (name) {
+      var field = fieldByParam(name);
+      if (!field) { return; }
+      field.removeAttribute('data-user-edited');
+      qsa('[data-user-edited]', field).forEach(function (element) {
+        element.removeAttribute('data-user-edited');
+      });
+      var host = field.querySelector('.rows');
+      var rows = host ? qsa('.row', host) : [];
+      if (host && rows.length) {
+        /* One empty row is what a file without legend defaults shows; a new
+           default list grows it again in setMultiDefault. */
+        while (rows.length > 1) {
+          host.removeChild(rows[rows.length - 1]);
+          rows = qsa('.row', host);
+        }
+        rows.forEach(function (row) {
+          qsa('input', row).forEach(function (input) { input.value = ''; });
+        });
+        return;
+      }
+      var input = field.querySelector('[name]');
+      if (input) { input.value = ''; }
+    });
+  }
+
   function setMultiDefault(field, value) {
     var items = Array.isArray(value) ? value : [value];
     items = items.filter(function (item) {
@@ -2308,12 +2827,24 @@
     }).map(function (item) {
       return String(item);
     });
-    if (!items.length) { return; }
     var host = field.querySelector('.rows');
     if (!host) { return; }
     var sample = host.querySelector('.row');
     if (!sample) { return; }
     var rows = qsa('.row', host);
+    if (!items.length) {
+      /* An empty default list means "no legends for this selection": the
+         values go away and the list shrinks back to its single empty row. */
+      while (rows.length > 1) {
+        host.removeChild(rows[rows.length - 1]);
+        rows = qsa('.row', host);
+      }
+      if (!rows.length) { host.appendChild(cloneMultiRow(sample)); }
+      rows.forEach(function (row) {
+        qsa('input', row).forEach(function (input) { input.value = ''; });
+      });
+      return;
+    }
     while (rows.length < items.length) {
       host.appendChild(cloneMultiRow(sample));
       rows = qsa('.row', host);
@@ -3565,12 +4096,12 @@
     }
   }
 
-  /* Which fields follow the column choice differs per command, because DIT
-     reads -l differently: a legend per drawn series (compare, distribution,
-     box), a legend per file (ave_bar, scatter) or a legend per selected column
-     inside one figure (stack). -al on xvg_ave_bar is the x tick title, one per
-     column. Everything below rebuilds those fields from the current ticks so a
-     form never carries a list counted for the previous selection. */
+  /* Which fields follow the column choice is decided by the command policy:
+     ``legend_scope`` says whether -l takes one label per drawn column, per
+     file, per input group or per stack layer. -al on xvg_ave_bar is the x tick
+     title, one per column. Everything below rebuilds those fields from the
+     current ticks so a form never carries a list counted for the previous
+     selection. */
   function fieldByParam(name) {
     return qs('#params .field[data-param="' + name + '"]');
   }
@@ -3687,32 +4218,86 @@
         byIndex[String(column.index)] = columnName(column);
       });
       var labels = [];
+      var mixed = false;
       qsa('input[type="checkbox"]', group).forEach(function (box) {
         if (!box.checked) { return; }
+        if (box.disabled || closest(box, '.column-mixed')) { mixed = true; }
         var key = String(box.getAttribute('data-column-index'));
-        labels.push(byIndex[key] || ('Column ' + key));
+        labels.push(
+          box.getAttribute('data-column-label') || byIndex[key] || ('Column ' + key)
+        );
       });
-      groups.push({ file: file, labels: labels });
+      groups.push({ file: file, labels: labels, mixed: mixed });
     });
     return groups;
+  }
+
+  /* ``legendRule`` is the client half of ``CommandSpec.legend_scope``. It only
+     runs when the user ticks a column or edits a path, never while the inspect
+     defaults are applied: those already come from the same policy on the
+     server, and recomputing them here would strip the suffix or empty a list
+     the file reader just filled. */
+  function legendRule(policy, mode, groups) {
+    var scope = String((policy && policy.legend_scope) || 'none');
+    if (scope === 'none') { return []; }
+    if (scope === 'per_column') {
+      var legends = [];
+      (groups || []).forEach(function (group) {
+        var name = group && group.file
+          ? String(group.file.name || basenameOf(group.file.path))
+          : '';
+        (group.labels || []).forEach(function (label) {
+          legends.push(
+            policy && policy.legend_suffix && name
+              ? label + ' - ' + name
+              : label
+          );
+        });
+      });
+      return legends;
+    }
+    if (scope === 'per_file') { return fileLegends(pathRows()); }
+    if (scope === 'per_group') { return groupLegends(); }
+    if (scope === 'per_layer') {
+      return groups && groups.length ? groups[0].labels.slice() : [];
+    }
+    return [];
+  }
+
+  /* One legend per file, named after the file without its suffix. Two files may
+     share a basename in different directories; the parent name then tells them
+     apart, exactly like the inspect default of a scatter. */
+  function fileLegends(paths) {
+    var stems = (paths || []).map(fileStem);
+    var seen = {};
+    stems.forEach(function (stem) { seen[stem] = (seen[stem] || 0) + 1; });
+    return stems.map(function (stem, index) {
+      if (seen[stem] <= 1) { return stem; }
+      var parent = basenameOf(
+        String(paths[index]).replace(/[\\\/][^\\\/]*$/, '')
+      );
+      return parent ? parent + '/' + stem : stem;
+    });
+  }
+
+  /* One legend per submitted row of ``xvg_ave_bar``: the row is a group and its
+     first file names the bar. An empty row describes nothing and is skipped. */
+  function groupLegends() {
+    var labels = [];
+    pathInputs().forEach(function (input) {
+      var value = String(input.value || '').trim();
+      if (!value) { return; }
+      var first = value.split(',')[0].trim();
+      if (first) { labels.push(basenameOf(first)); }
+    });
+    return labels;
   }
 
   function columnLinkage(command, mode, groups) {
     var flat = [];
     groups.forEach(function (group) { flat = flat.concat(group.labels); });
+    var policy = readFormPolicy();
     var out = { legends: null, additionalList: null, ylabel: null };
-    if (mode === 'xy') {
-      // A scatter legend belongs to a file, not to a column.
-      out.legends = [];
-      return out;
-    }
-    if (mode !== 'series' || !groups.length) { return out; }
-    if (command === 'xvg_ave_bar') {
-      // -l is one label per file group here, -al is one title per column.
-      out.additionalList = groups[0] ? groups[0].labels.slice() : [];
-      out.legends = [];
-      return out;
-    }
     if (command === 'xvg_combine') {
       // The first ticked column is the output x axis; every remaining ticked
       // column gets one legend, in column order. No ylabel is derived here:
@@ -3720,36 +4305,52 @@
       out.legends = flat.slice(1);
       return out;
     }
-    if (command === 'xvg_box_compare') {
-      out.legends = [];
-      groups.forEach(function (group) {
-        var name = group.file && group.file.name ? String(group.file.name) : '';
-        group.labels.forEach(function (label) {
-          out.legends.push(name ? label + ' - ' + name : label);
-        });
-      });
-    } else if (command === 'xvg_show_stack') {
-      // One list cannot describe figures whose column counts differ.
-      var counts = groups.map(function (group) { return group.labels.length; });
-      var same = counts.every(function (count) { return count === counts[0]; });
-      out.legends = same ? groups[0].labels.slice() : [];
-    } else {
-      out.legends = flat.slice();
+    out.legends = legendRule(policy, mode, groups);
+    if (command === 'xvg_ave_bar') {
+      // -l is one label per file group here, -al is one title per column. A
+      // mixed column has no safe title, so the list stays empty. Title and
+      // y label are never derived from a column for this command.
+      var first = groups[0];
+      out.additionalList = first && !first.mixed ? first.labels.slice() : [];
+      return out;
     }
-    out.ylabel = flat.length === 1 ? flat[0] : null;
+    if (policy.label_mode !== 'none' && policy.auto_ylabel) {
+      out.ylabel = flat.length === 1 ? flat[0] : null;
+    }
     return out;
+  }
+
+  /* A file/group scoped legend follows the paths alone, so a path edit can
+     refresh it before the debounced inspect answers. Column scoped legends
+     wait for inspect, which is the only place that knows the new labels. */
+  function syncLegendsFromFiles() {
+    var policy = readFormPolicy();
+    var scope = String(policy.legend_scope || 'none');
+    if (scope !== 'per_group' && scope !== 'per_file') { return; }
+    if (hideLegendChecked()) { return; }
+    setMultiValues(
+      fieldByParam('legends'),
+      legendRule(policy, state.columnsMode, selectedLabelsByGroup())
+    );
   }
 
   function syncColumnDependentFields() {
     if (!state.columnsMode || state.columnsMode === 'none') { return; }
     var groups = selectedLabelsByGroup();
     var plan = columnLinkage(command(), state.columnsMode, groups);
+    var policy = readFormPolicy();
     if (plan.legends !== null && !hideLegendChecked()) {
       setMultiValues(fieldByParam('legends'), plan.legends);
     }
     if (plan.additionalList !== null && !hideLegendChecked()) {
       setMultiValues(fieldByParam('additional_list'), plan.additionalList);
     }
+    if (command() === 'xvg_ave_bar') {
+      // The y axis is the average of the ticked columns, which no single input
+      // column can name: the server leaves it blank, and so does a column edit.
+      return;
+    }
+    if (policy.label_mode === 'none') { return; }
     if (plan.ylabel !== null) {
       var field = fieldByParam('ylabel');
       if (field && !fieldHasUserEdit(field)) {
@@ -3764,6 +4365,257 @@
         if (box) { box.value = file.ylabel; }
       }
     }
+  }
+
+  /* ---------- Mode driven fields: options the CLI ignores in this mode ---------- */
+
+  /* ``param_modes`` / ``mode_dependencies`` list, per parameter, the controlling
+     values it applies to. xvg_compare is the one command whose controller is
+     not ``-m``: its ``showMV`` value drives windowsize, confidence and alpha. */
+  function modeControlName() {
+    return command() === 'xvg_compare' ? 'showMV' : 'mode';
+  }
+
+  function modeControlField() {
+    return fieldByParam(modeControlName());
+  }
+
+  function modeDependencies() {
+    var policy = readFormPolicy();
+    var merged = {};
+    [policy.param_modes, policy.mode_dependencies].forEach(function (map) {
+      Object.keys(map || {}).forEach(function (name) {
+        merged[name] = map[name].map(String);
+      });
+    });
+    return merged;
+  }
+
+  function setModeAvailability(name, available) {
+    var field = fieldByParam(name);
+    if (!field) { return; }
+    qsa('input, select, textarea', field).forEach(function (input) {
+      input.disabled = !available;
+    });
+    field.classList.toggle('is-mode-disabled', !available);
+    var note = field.querySelector('.mode-disabled-note');
+    if (available) {
+      field.removeAttribute('title');
+      if (note) { note.hidden = true; }
+      return;
+    }
+    field.setAttribute('title', 'Not used in this mode');
+    if (!note) {
+      note = document.createElement('p');
+      note.className = 'field-hint mode-disabled-note';
+      note.textContent = 'Not used in this mode';
+      field.appendChild(note);
+    }
+    note.hidden = false;
+  }
+
+  /* Disabled inputs are left out of ``valuesPayload`` and ``validate``: the
+     form must not submit an option the selected mode ignores. */
+  function syncModeFields() {
+    var control = modeControlField();
+    if (!control) { return; }
+    var dependencies = modeDependencies();
+    var current = fieldValue(control).trim();
+    Object.keys(dependencies).forEach(function (name) {
+      var allowed = dependencies[name];
+      /* An empty list is how the contract spells "always available". */
+      setModeAvailability(
+        name, !allowed.length || allowed.indexOf(current) >= 0
+      );
+    });
+  }
+
+  /* ---------- ndx groups: names and atom counts from /api/inspect ---------- */
+
+  function ndxDatalist(id) {
+    var list = node(id);
+    if (list) { return list; }
+    list = document.createElement('datalist');
+    list.id = id;
+    document.body.appendChild(list);
+    return list;
+  }
+
+  function fillNdxDatalist(id, groups) {
+    var list = ndxDatalist(id);
+    clearNode(list);
+    (groups || []).forEach(function (group) {
+      var name = String((group && group.name) || '');
+      if (!name) { return; }
+      var option = document.createElement('option');
+      option.value = name;
+      list.appendChild(option);
+    });
+    return list;
+  }
+
+  function ndxHint(field, id) {
+    var hint = node(id);
+    if (hint) { return hint; }
+    hint = document.createElement('p');
+    hint.className = 'field-hint ndx-hint';
+    hint.id = id;
+    hint.setAttribute('aria-live', 'polite');
+    hint.hidden = true;
+    field.appendChild(hint);
+    return hint;
+  }
+
+  function applyNdxPolicy() {
+    if (command() === 'find_center') { syncFindCenterGroup(); }
+    else if (command() === 'ndx_split') { syncNdxSplit(); }
+  }
+
+  /* find_center reads the group from stdin only when an index file is among the
+     rows: with no .ndx file the field has nothing to choose from and is off. */
+  function syncFindCenterGroup() {
+    if (command() !== 'find_center') { return; }
+    var field = fieldByParam('group');
+    var input = field ? field.querySelector('input[name="group"]') : null;
+    if (!field || !input) { return; }
+    var groups = state.ndxGroups || [];
+    var hint = ndxHint(field, 'ndxGroupHint');
+    if (groups.length) {
+      fillNdxDatalist('ndxGroupList', groups);
+      input.setAttribute('list', 'ndxGroupList');
+      input.disabled = false;
+      field.classList.remove('is-mode-disabled');
+      field.removeAttribute('title');
+      hint.textContent = '';
+      hint.hidden = true;
+      return;
+    }
+    input.disabled = true;
+    field.classList.add('is-mode-disabled');
+    field.setAttribute('title', 'Add an .ndx file to choose a group');
+    hint.textContent = 'Add an .ndx file to choose a group';
+    hint.hidden = false;
+  }
+
+  function ndxGroupByName(name) {
+    var wanted = String(name || '').trim();
+    if (!wanted) { return null; }
+    var groups = state.ndxGroups || [];
+    for (var i = 0; i < groups.length; i += 1) {
+      if (String(groups[i].name) === wanted) { return groups[i]; }
+    }
+    return null;
+  }
+
+  function ndxSplitField() { return fieldByParam('additional_list'); }
+
+  function ndxSplitTokens() {
+    var field = ndxSplitField();
+    var input = field ? field.querySelector('input[name="additional_list"]') : null;
+    if (!input) { return []; }
+    return String(input.value || '').trim().split(/\s+/).filter(function (token) {
+      return token !== '';
+    });
+  }
+
+  /* "Group N" on one line: the group must exist and N must divide its atom
+     count, otherwise DIT would split the group unevenly. */
+  function ndxSplitError() {
+    if (command() !== 'ndx_split') { return null; }
+    var field = ndxSplitField();
+    var input = field ? field.querySelector('input[name="additional_list"]') : null;
+    if (!field || !input || input.disabled) { return null; }
+    var groups = state.ndxGroups || [];
+    if (!groups.length) { return null; }
+    var tokens = ndxSplitTokens();
+    if (!tokens.length) { return null; }
+    if (tokens.length < 2) {
+      return {
+        field: 'additional_list',
+        message: 'Enter a group and the number of pieces, e.g. Protein 2'
+      };
+    }
+    var group = ndxGroupByName(tokens[0]);
+    if (!group) {
+      return {
+        field: 'additional_list',
+        message: 'Group not found in this index file'
+      };
+    }
+    if (!/^\d+$/.test(tokens[1]) || parseInt(tokens[1], 10) < 1) {
+      return { field: 'additional_list', message: 'N must be a positive integer' };
+    }
+    var pieces = parseInt(tokens[1], 10);
+    if (parseInt(group.count, 10) % pieces !== 0) {
+      return {
+        field: 'additional_list',
+        message: 'N must divide the group of ' + group.count + ' atoms evenly'
+      };
+    }
+    return null;
+  }
+
+  function setNdxSplitInlineError(message) {
+    var slot = document.querySelector('[data-error-for="additional_list"]');
+    var field = ndxSplitField();
+    if (!slot) { return; }
+    slot.textContent = message || '';
+    slot.hidden = !message;
+    if (field) {
+      setInvalid(qsa('input, select, textarea', field), !!message);
+    }
+  }
+
+  function syncNdxSplit() {
+    if (command() !== 'ndx_split') { return; }
+    var field = ndxSplitField();
+    var input = field ? field.querySelector('input[name="additional_list"]') : null;
+    if (!field || !input) { return; }
+    var groups = state.ndxGroups || [];
+    var hint = ndxHint(field, 'ndxSplitHint');
+    if (!groups.length) {
+      input.removeAttribute('list');
+      hint.textContent = '';
+      hint.hidden = true;
+      hint.classList.remove('is-error');
+      setNdxSplitInlineError('');
+      return;
+    }
+    fillNdxDatalist('ndxSplitGroups', groups);
+    input.setAttribute('list', 'ndxSplitGroups');
+    var tokens = ndxSplitTokens();
+    var lines = [];
+    var invalid = '';
+    var group = ndxGroupByName(tokens[0]);
+    if (!tokens.length) {
+      lines.push('Pick a group name, then the number of pieces.');
+    } else if (!group) {
+      lines.push('Group ' + tokens[0] + ' is not in this index file.');
+      invalid = 'Group not found in this index file';
+    } else {
+      lines.push('Group ' + group.name + ' has ' + group.count + ' atoms.');
+      var pieces = tokens[1] && /^\d+$/.test(tokens[1])
+        ? parseInt(tokens[1], 10)
+        : 0;
+      if (!tokens[1]) {
+        lines.push('Enter N so that ' + group.count + ' % N == 0.');
+      } else if (!pieces) {
+        lines.push('N must be a positive integer.');
+        invalid = 'N must be a positive integer';
+      } else if (parseInt(group.count, 10) % pieces !== 0) {
+        lines.push(group.count + ' % ' + pieces + ' != 0; pick another N.');
+        invalid = 'N must divide the group of ' + group.count + ' atoms evenly';
+      } else {
+        lines.push(
+          'N = ' + pieces + ' splits the group into ' +
+          (group.count / pieces) + ' atoms per piece.'
+        );
+      }
+    }
+    hint.textContent = lines.join('\n');
+    hint.hidden = false;
+    hint.classList.toggle('is-error', !!invalid);
+    setNdxSplitInlineError(invalid);
   }
 
   /* ---------- Colormap strip: the real gradient, drawn by matplotlib ---------- */
@@ -3831,6 +4683,8 @@
       return;
     }
     if (closest(target, '#pathRows')) {
+      invalidateInspectVerdict();
+      syncLegendsFromFiles();
       markFormDirty();
       state.showRows = true;
       syncDropzoneState();
@@ -3840,6 +4694,19 @@
     }
     if (closest(target, '#columnsBody')) {
       clearColumnsError();
+      state.columnsUserEdited = true;
+      // A mixed column cannot be selected, so a programmatic tick would claim
+      // one quantity for every file. Refuse it and say why on the spot.
+      var mixedCheck = target.type === 'checkbox'
+        ? closest(target, '.column-check.column-mixed')
+        : null;
+      if (mixedCheck) {
+        target.checked = false;
+        showMixedColumnHint(mixedCheck.title);
+        markSettingsChanged();
+        return;
+      }
+      clearMixedColumnHint();
       // A scatter's x/y/color selects change the axis labels, not a checkbox
       // selection, so they take the xy branch instead of the series cache.
       if (state.columnsMode === 'xy') {
@@ -3867,6 +4734,12 @@
       syncCmapPreview();
     }
     markUserEdit(target);
+    if (target.name && target.name === modeControlName()) {
+      syncModeFields();
+    }
+    if (command() === 'ndx_split' && target.name === 'additional_list') {
+      syncNdxSplit();
+    }
     if (closest(target, '#params .field')) {
       if (target.name) { syncMappedChoices(false, target.name); }
       markFormDirty();
@@ -3941,10 +4814,14 @@
       ? panel.getAttribute('data-supported') === '1'
       : false;
     baselineForm = collectFormState();
+    syncFormatOptions();
     restoreFormat();
+    applyPathRoles();
     initEvents();
     restoreFormState();
     syncMappedChoices(false);
+    syncModeFields();
+    applyNdxPolicy();
     initCmap();
     initTabs();
     initStyle();

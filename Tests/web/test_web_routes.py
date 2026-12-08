@@ -783,6 +783,14 @@ def test_xvg_ave_bar_shares_one_column_panel(mounted):
     assert 'name="columns"' not in panel
 
 
+def test_xvg_ave_bar_mounts_the_shared_column_notice(mounted):
+    """The page carries the warning and reject slots the shared model fills."""
+    html = mounted.page("?command=xvg_ave_bar").text
+
+    assert 'id="columnsWarning"' in html
+    assert 'id="columnsMixedHint"' in html
+
+
 def test_commands_without_columns_have_no_column_panel(mounted):
     """Only the commands declaring ``-c`` show the column panel."""
     for command in ("xvg_show", "xvg_rama", "xpm_show"):
@@ -1107,8 +1115,8 @@ def test_inspect_reports_the_xy_column_pair(mounted):
     assert columns[0]["label"] == "Time (ps)"
 
 
-def test_inspect_reads_the_first_file_of_the_first_ave_bar_group(mounted):
-    """The groups share one ``-c`` list, so one file describes the columns."""
+def test_inspect_reads_every_file_of_every_ave_bar_group(mounted):
+    """The groups share one ``-c`` list, so every file describes the columns."""
     first = os.path.realpath(_fixture("xvg", "bar_0_0.xvg"))
     second = os.path.realpath(_fixture("xvg", "bar_0_1.xvg"))
 
@@ -1117,8 +1125,41 @@ def test_inspect_reads_the_first_file_of_the_first_ave_bar_group(mounted):
     assert response.status_code == 200, response.text
     payload = response.json()
     assert payload["columns_mode"] == "series"
-    assert [entry["path"] for entry in payload["files"]] == [first]
+    assert [entry["path"] for entry in payload["files"]] == [first, second]
     assert payload["defaults"]["columns"] == [["1"]]
+    assert [column["index"] for column in payload["shared_columns"]] == [1, 2]
+    assert all(
+        column["consistent"]
+        and column["present_in"] == 2
+        and column["total"] == 2
+        for column in payload["shared_columns"]
+    )
+    assert "warnings" not in payload
+
+
+def test_inspect_marks_mixed_ave_bar_columns_between_groups(mounted):
+    """``-c 1`` names Rg in one file and RMSD in another, so it is unsafe."""
+    gyrate = os.path.realpath(_fixture("xvg", "gyrate.xvg"))
+    rmsd = os.path.realpath(_fixture("xvg", "rmsd.xvg"))
+
+    response = _inspect(
+        mounted, "xvg_ave_bar", [gyrate + "," + rmsd, rmsd]
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    shared = {column["index"]: column for column in payload["shared_columns"]}
+    assert shared[1]["consistent"] is False
+    assert shared[1]["present_in"] == 3
+    assert shared[1]["total"] == 3
+    assert shared[1]["labels"] == {
+        "gyrate.xvg": "Rg",
+        "rmsd.xvg": "RMSD (nm)",
+    }
+    assert payload["defaults"]["columns"] == []
+    assert "additional_list" not in payload["defaults"]
+    messages = [warning["message"] for warning in payload["warnings"]]
+    assert any("do not share the same column headers" in text for text in messages)
 
 
 def test_inspect_reports_a_bad_part_of_a_later_ave_bar_group(mounted):
@@ -1699,7 +1740,14 @@ def test_the_browse_root_stops_the_dialog_at_its_boundary(tmp_path):
     (root / "inner").mkdir(parents=True)
     (root / "a.xvg").write_text("@ title \"a\"\n0 1\n", encoding="utf-8")
 
-    with Harness(browse_start=str(root), browse_root=str(root)) as app:
+    # This test is about browsing, not about the run directory: keep its runs
+    # root inside pytest's tmp tree so a leftover DIT_web_run in the process
+    # working directory cannot interfere with the assertion.
+    with Harness(
+        runs_dir=str(tmp_path / "runs"),
+        browse_start=str(root),
+        browse_root=str(root),
+    ) as app:
         inside = app.client.get("/api/list", params={"path": str(root / "inner"), "kind": "xvg"})
         assert inside.status_code == 200, inside.text
         assert inside.json()["root"] == str(root)
@@ -2675,7 +2723,7 @@ def test_xpm2csv_render_builds_the_server_owned_output(mounted, runs_dir):
     assert argv[argv.index("-xs") + 1] == "0.001"
     assert argv.count("-o") == 1
     target = argv[argv.index("-o") + 1]
-    assert os.path.basename(target) == "xpm2csv.csv"
+    assert os.path.basename(target) == "dit_gibbs.csv"
     assert _inside(target, runs_dir)
 
     job = mounted.settle(payload["job_id"])
@@ -2683,11 +2731,11 @@ def test_xpm2csv_render_builds_the_server_owned_output(mounted, runs_dir):
     assert list(Path(job.run_dir).glob("*.mplstyle")) == []
     assert _inside(mounted.spawn.calls[0][1]["cwd"], runs_dir)
 
-    (job.run_dir / "xpm2csv.csv").write_text("x,y,z\n1,2,3\n", encoding="utf-8")
+    (job.run_dir / "dit_gibbs.csv").write_text("x,y,z\n1,2,3\n", encoding="utf-8")
     artifacts = mounted.client.get(f"/api/job/{job.id}").json()["artifacts"]
     kinds = {item["name"]: item["kind"] for item in artifacts}
-    assert kinds["xpm2csv.csv"] == "text"
-    download = mounted.client.get(f"/download/{job.id}/xpm2csv.csv")
+    assert kinds["dit_gibbs.csv"] == "text"
+    download = mounted.client.get(f"/download/{job.id}/dit_gibbs.csv")
     assert download.status_code == 200
     assert download.text.startswith("x,y,z")
 
@@ -2821,7 +2869,7 @@ def test_upload_accepts_an_ndx_file(mounted):
 def test_xpm_diff_render_uses_two_real_fixtures_and_keeps_the_output_inside(
     mounted, runs_dir
 ):
-    """``xpm_diff`` needs exactly two files and writes xpm_diff.xpm in the run dir."""
+    """``xpm_diff`` needs exactly two files and writes dit_xpm_diff.xpm in the run dir."""
     files = [_fixture("xpm", "gibbs.xpm"), _fixture("xpm", "dccm.xpm")]
     response = mounted.render(
         {
@@ -2841,21 +2889,21 @@ def test_xpm_diff_render_uses_two_real_fixtures_and_keeps_the_output_inside(
     assert argv[argv.index("-xs") + 1] == "0.001"
     assert argv.count("-o") == 1
     target = argv[argv.index("-o") + 1]
-    assert os.path.basename(target) == "xpm_diff.xpm"
+    assert os.path.basename(target) == "dit_xpm_diff.xpm"
     assert _inside(target, runs_dir)
 
     job = mounted.settle(payload["job_id"])
     assert _inside(target, job.run_dir)
     assert _inside(mounted.spawn.calls[0][1]["cwd"], runs_dir)
 
-    (job.run_dir / "xpm_diff.xpm").write_text("/* XPM */\n", encoding="utf-8")
+    (job.run_dir / "dit_xpm_diff.xpm").write_text("/* XPM */\n", encoding="utf-8")
     artifacts = mounted.client.get(f"/api/job/{job.id}").json()["artifacts"]
     kinds = {item["name"]: item["kind"] for item in artifacts}
-    assert kinds["xpm_diff.xpm"] == "text"
+    assert kinds["dit_xpm_diff.xpm"] == "text"
 
 
 def test_xvg_combine_render_sends_one_column_row_per_file(mounted, runs_dir):
-    """``xvg_combine`` reads ``-c`` per file and writes xvg_combine.xvg."""
+    """``xvg_combine`` reads ``-c`` per file and writes dit_xvg_combine.xvg."""
     files = [_fixture("xvg", "gyrate.xvg"), _fixture("xvg", "rmsd.xvg")]
     response = mounted.render(
         {
@@ -2871,7 +2919,7 @@ def test_xvg_combine_render_sends_one_column_row_per_file(mounted, runs_dir):
     start = argv.index("-c")
     assert argv[start + 1:start + 3] == ["1", "1"]
     target = argv[argv.index("-o") + 1]
-    assert os.path.basename(target) == "xvg_combine.xvg"
+    assert os.path.basename(target) == "dit_xvg_combine.xvg"
     assert _inside(target, runs_dir)
 
 
@@ -2963,10 +3011,10 @@ def test_show_style_render_validates_engine_and_output_as_a_pair(mounted):
     assert accepted.status_code == 200, accepted.text
     assert accepted.json()["argv"] == [
         "show_style",
-        "-o",
-        "DIT.gpstyle",
         "-eg",
         "gnuplot",
+        "-o",
+        "DIT.gpstyle",
     ]
 
     refused = mounted.render(
@@ -3043,6 +3091,57 @@ def test_find_center_needs_the_group_only_with_an_index_file(mounted):
     assert kwargs["cwd"] == str(mounted.job(accepted.json()["job_id"]).run_dir)
 
 
+def test_find_center_accepts_a_group_name_of_the_index_file(mounted):
+    """A name the stdin lookup resolves is a valid group, as DIT reads it."""
+    response = mounted.render(
+        {
+            "command": "find_center",
+            "files": [_fixture("gro", "test.gro"), _fixture("ndx", "index.ndx")],
+            "values": {"group": "Protein-H"},
+        }
+    )
+
+    assert response.status_code == 200, response.text
+    assert mounted.spawn.calls
+
+
+def test_find_center_accepts_a_group_number_of_the_index_file(mounted):
+    """DIT turns a numeric stdin line into the group id, so the form does too."""
+    response = mounted.render(
+        {
+            "command": "find_center",
+            "files": [_fixture("gro", "test.gro"), _fixture("ndx", "index.ndx")],
+            "values": {"group": "1"},
+        }
+    )
+
+    assert response.status_code == 200, response.text
+    argv = response.json()["argv"]
+    assert argv[:2] == ["find_center", "-f"]
+    assert "1" not in argv
+
+
+@pytest.mark.parametrize("group", ("Nope", "99"))
+def test_find_center_rejects_a_group_the_index_file_does_not_have(
+    mounted, group
+):
+    response = mounted.render(
+        {
+            "command": "find_center",
+            "files": [_fixture("gro", "test.gro"), _fixture("ndx", "index.ndx")],
+            "values": {"group": group},
+        }
+    )
+
+    assert response.status_code == 400
+    errors = response.json()["errors"]
+    assert [error["field"] for error in errors] == ["group"]
+    message = errors[0]["message"]
+    assert "available groups" in message
+    assert "Protein" in message
+    assert mounted.spawn.calls == []
+
+
 def test_find_center_gro_only_uses_an_empty_stdin(mounted):
     response = mounted.render(
         {
@@ -3098,14 +3197,15 @@ def test_dssp_render_keeps_the_prefix_inside_the_run_dir(mounted, runs_dir):
         {
             "command": "dssp",
             "files": [_fixture("dssp", "2023dssp.dat")],
-            "values": {"columns": ["1-43"], "xlabel": "Time (ps)"},
+            # The fixture matrix is 932 residues wide, so 1-933 is 932 labels.
+            "values": {"columns": ["1-933"], "xlabel": "Time (ps)"},
         }
     )
 
     assert response.status_code == 200, response.text
     argv = response.json()["argv"]
     assert argv[argv.index("-x") + 1] == "Time (ps)"
-    assert argv[argv.index("-c") + 1] == "1-43"
+    assert argv[argv.index("-c") + 1] == "1-933"
     assert target_of(argv) == "dssp.xpm"
     assert "-ns" not in argv and "-eg" not in argv
 
@@ -3120,6 +3220,55 @@ def test_dssp_render_keeps_the_prefix_inside_the_run_dir(mounted, runs_dir):
         "dssp_residue.xvg",
         "dssp_sc.xvg",
     ]
+
+
+def test_dssp_accepts_the_dit_index_spellings_with_the_matrix_count(mounted):
+    """``1-933``, a comma list and a stepped range all expand to 932 labels."""
+    for expression in ("1-933", "1-100,100-933", "1-1865-2"):
+        response = mounted.render(
+            {
+                "command": "dssp",
+                "files": [_fixture("dssp", "2023dssp.dat")],
+                "values": {"columns": [expression]},
+            }
+        )
+        assert response.status_code == 200, (expression, response.text)
+        argv = response.json()["argv"]
+        assert argv[argv.index("-c") + 1] == expression
+
+
+def test_dssp_rejects_a_column_count_that_does_not_match_the_matrix(mounted):
+    """The form must not start a run whose y axis has the wrong length."""
+    response = mounted.render(
+        {
+            "command": "dssp",
+            "files": [_fixture("dssp", "2023dssp.dat")],
+            "values": {"columns": ["1-43"]},
+        }
+    )
+
+    assert response.status_code == 400
+    errors = response.json()["errors"]
+    assert [error["field"] for error in errors] == ["columns"]
+    assert "expected 932 residue labels" in errors[0]["message"]
+    assert "got 42" in errors[0]["message"]
+    assert mounted.spawn.calls == []
+
+
+def test_dssp_accepts_one_residue_label_for_a_one_residue_matrix(
+    mounted, tmp_path
+):
+    """A single value is the third DIT spelling; N comes from the chosen file."""
+    dat = tmp_path / "one_residue.dat"
+    dat.write_text("H\n", encoding="utf-8")
+
+    response = mounted.render(
+        {"command": "dssp", "files": [str(dat)], "values": {"columns": ["7"]}}
+    )
+
+    assert response.status_code == 200, response.text
+    argv = response.json()["argv"]
+    assert argv[argv.index("-c") + 1] == "7"
 
 
 def test_dccm_ascii_render_names_its_own_output(mounted, runs_dir):
@@ -3144,7 +3293,7 @@ def test_ndx_split_render_passes_the_group_and_the_count(mounted):
         {
             "command": "ndx_split",
             "files": [_fixture("ndx", "index.ndx")],
-            "values": {"additional_list": ["Protein", "3"]},
+            "values": {"additional_list": "Protein 3"},
         }
     )
 
@@ -3159,7 +3308,7 @@ def test_ndx_split_render_refuses_a_missing_count(mounted):
         {
             "command": "ndx_split",
             "files": [_fixture("ndx", "index.ndx")],
-            "values": {"additional_list": ["Protein"]},
+            "values": {"additional_list": "Protein"},
         }
     )
 
@@ -3216,3 +3365,158 @@ def test_upload_accepts_every_input_suffix_of_a_plain_command(mounted, name):
     assert response.status_code == 200, response.text
     uploaded = response.json()["paths"][0]
     assert os.path.basename(uploaded) == name
+
+
+# --------------------------------------------------------------------------- #
+# The per-command contract on the page and on the render route
+# --------------------------------------------------------------------------- #
+
+
+def _capture_page(mounted, monkeypatch, query):
+    """GET a page and capture the template context the route really built.
+
+    The template response itself is reused, so the HTML is the real page; only
+    the final (request, name, context) call is intercepted to read the model.
+    """
+    captured = {}
+    templates = mounted.app.state.ctx.templates
+    original = templates.TemplateResponse
+
+    def capture(request, name, context=None, *args, **kwargs):
+        captured.update(context or {})
+        return original(request, name, context, *args, **kwargs)
+
+    monkeypatch.setattr(templates, "TemplateResponse", capture)
+    html = mounted.page(query).text
+    return html, captured
+
+
+def test_mdp_gen_page_requires_a_template_and_starts_on_the_first(mounted):
+    html = mounted.page("?command=mdp_gen").text
+    field = _field(_panel(html), "output")
+    assert 'id="f_output"' in field
+
+    select = re.search(r'<select[^>]*id="f_output"[^>]*>(.*?)</select>', field, re.S)
+    assert select, "mdp_gen.output is not a select"
+    assert "required" in re.search(r"<select[^>]*>", field).group(0)
+    options = re.findall(r'<option value="([^"]*)"', select.group(1))
+    assert options == [""] + list(core.MDP_TEMPLATES)
+    first = core.MDP_TEMPLATES[0]
+    assert (
+        f'<option value="{first}" selected' in select.group(1)
+    ), "the first template is not pre-selected"
+
+    missing = mounted.render(
+        {"command": "mdp_gen", "files": [], "values": {"output": ""}}
+    )
+    assert missing.status_code == 400
+    assert [error["field"] for error in missing.json()["errors"]] == ["output"]
+
+
+def test_ndx_split_page_is_one_line_with_the_pair_placeholder(mounted):
+    html = mounted.page("?command=ndx_split").text
+    field = _field(_panel(html), "additional_list")
+    tag = re.search(r'<input[^>]*id="f_additional_list"[^>]*>', field)
+    assert tag, "ndx_split.additional_list is not a single line input"
+    assert 'type="text"' in tag.group(0)
+    assert 'placeholder="Protein 2"' in tag.group(0)
+    assert "data-multi" not in tag.group(0)
+
+
+def test_xvg_rama_refuses_a_non_png_format(mounted, runs_dir):
+    png = mounted.render(
+        {
+            "command": "xvg_rama",
+            "files": [_fixture("xvg", "rama.xvg")],
+            "format": "png",
+        }
+    )
+    assert png.status_code == 200, png.text
+    target = target_of(png.json()["argv"])
+    assert target.endswith("xvg_rama.png")
+    assert _inside(target, runs_dir)
+
+    started = len(mounted.spawn.calls)
+    for format_name in ("svg", "pdf"):
+        refused = mounted.render(
+            {
+                "command": "xvg_rama",
+                "files": [_fixture("xvg", "rama.xvg")],
+                "format": format_name,
+            }
+        )
+        assert refused.status_code == 400, format_name
+        errors = refused.json()["errors"]
+        assert [error["field"] for error in errors] == ["format"]
+        assert "png" in errors[0]["message"]
+        assert len(mounted.spawn.calls) == started
+
+
+def test_the_other_figure_commands_still_take_every_format(mounted):
+    accepted = mounted.render(
+        {
+            "command": "xvg_show",
+            "files": [_fixture("xvg", "gyrate.xvg")],
+            "format": "svg",
+        }
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert target_of(accepted.json()["argv"]).endswith("xvg_show.svg")
+
+
+def test_xvg_energy_compute_page_context_exposes_the_row_roles(mounted, monkeypatch):
+    _html, context = _capture_page(
+        mounted, monkeypatch, "?command=xvg_energy_compute"
+    )
+    assert context["input_roles"] == ["prolig", "pro", "lig"]
+    assert context["spec"].input_count == 3
+    assert len(context["input_roles"]) == context["spec"].input_count
+
+
+def test_the_page_context_exposes_param_modes_and_mode_dependencies(
+    mounted, monkeypatch
+):
+    _html, context = _capture_page(mounted, monkeypatch, "?command=xpm_show")
+    assert context["param_modes"] == {
+        "interpolation_fold": ["pcolormesh", "3d", "contour"]
+    }
+    assert context["mode_dependencies"] == {
+        "xvg_compare": {
+            "windowsize": ["origin", "CI"],
+            "confidence": ["CI"],
+            "alpha": ["CI"],
+        },
+        "xvg_show_distribution": {"additional_list": [""]},
+        "xpm_show": {
+            "interpolation_fold": ["pcolormesh", "3d", "contour"]
+        },
+    }
+    assert context["formats"] == ["png", "svg", "pdf"]
+
+    _html, rama = _capture_page(mounted, monkeypatch, "?command=xvg_rama")
+    assert rama["formats"] == ["png"]
+    assert rama["param_modes"] == {}
+
+
+def test_the_page_context_exposes_the_output_template(mounted, monkeypatch):
+    _html, context = _capture_page(mounted, monkeypatch, "?command=xpm2csv")
+    assert context["output_template"] == "dit_{stem}.csv"
+    _html, plain = _capture_page(mounted, monkeypatch, "?command=xvg_show")
+    assert plain["output_template"] == ""
+
+
+def test_ndx_split_render_still_accepts_the_old_two_item_list(mounted):
+    """A JSON caller may still reuse the old ``multi_text`` shape."""
+    response = mounted.render(
+        {
+            "command": "ndx_split",
+            "files": [_fixture("ndx", "index.ndx")],
+            "values": {"additional_list": ["Protein", "2"]},
+        }
+    )
+    assert response.status_code == 200, response.text
+    argv = response.json()["argv"]
+    assert argv[argv.index("-al") + 1: argv.index("-al") + 3] == [
+        "Protein",
+        "2",
+    ]

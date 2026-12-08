@@ -380,6 +380,38 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 .path-row:hover .path-del,
 .path-row:focus-within .path-del { opacity: 1; }
 
+/* A fixed-count command labels each row with its role (prolig, minuend, ...).
+   The role is written before the path and the row count never changes. */
+
+.path-role {
+  flex: none;
+  min-width: 48px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: 10.5px/1.6 var(--mono);
+  text-align: center;
+}
+
+/* ``xvg``/``xpm`` files the inspect route cannot use: errors block Draw, while
+   a warning is only a consistency note drawn in the file area. */
+
+.path-warnings {
+  margin: 8px 0 0;
+  padding: 7px 9px;
+  border: 1px solid #f0d38a;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #7a5b00;
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+#pathError { white-space: pre-line; }
+
 @media (hover: none) {
   .path-del { opacity: 1; }
 }
@@ -942,6 +974,50 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
   font-size: 10.5px;
 }
 
+/* One shared ``-c`` list: the note explains the category / group mapping, and a
+   column whose meaning differs between files is visible but not tickable. */
+.columns-note {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.column-count {
+  flex: none;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.column-check.column-mixed {
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+.column-check.column-mixed:hover {
+  background: transparent;
+  color: var(--muted);
+}
+.column-check.column-mixed input[type="checkbox"] { cursor: not-allowed; }
+
+.columns-warning {
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  border: 1px solid #fedf89;
+  border-radius: 7px;
+  background: #fffaeb;
+  color: #b54708;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.columns-mixed-hint {
+  margin: 6px 0 0;
+  color: #b54708;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
 .column-empty {
   margin: 0;
   font-size: 11.5px;
@@ -1099,6 +1175,23 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
   color: var(--danger);
   overflow-wrap: anywhere;
 }
+
+/* A hint a widget writes for itself: the ndx group list / split check and the
+   "not used in this mode" note of a disabled mode driven field. */
+
+.field-hint {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.field-hint.is-error,
+.ndx-hint.is-error { color: var(--danger); }
+
+.field.is-mode-disabled .field-label { opacity: .55; }
+.field.is-mode-disabled .mode-disabled-note { font-style: italic; }
 
 input[type="text"],
 input[type="number"],

@@ -187,6 +187,32 @@ PLACEHOLDERS: dict[str, str] = {
     "interpolation": "e.g. cubic",
 }
 
+#: Commands whose CLI substitutes a fixed caption for a blank ``-t``. The
+#: placeholder repeats that caption, so an empty title field says what the
+#: figure will really be called instead of looking like an unnamed figure.
+TITLE_PLACEHOLDERS: dict[str, str] = {
+    "xvg_compare": "XVG Comparison",
+    "xvg_box_compare": "XVG box comparison",
+    "xvg_ave_bar": "XVG ave bar comparison",
+}
+
+#: Command -> parameter -> the ``-m`` / mode values that parameter applies to.
+#: The page hands this to the client so a mode driven field can be disabled
+#: instead of silently ignored by the CLI. It is transport metadata, not a
+#: second copy of the schema: ``core.ParamSpec.param_modes`` covers the plain
+#: ``-m`` cases, while this table adds the two commands whose controlling value
+#: is not ``-m`` (``xvg_compare`` reads ``-smv``, ``xvg_show_distribution`` has
+#: an empty mode for the histogram) and keeps the frozen contract in one place.
+MODE_DEPENDENCIES: dict[str, dict[str, tuple[str, ...]]] = {
+    "xvg_compare": {
+        "windowsize": ("origin", "CI"),
+        "confidence": ("CI",),
+        "alpha": ("CI",),
+    },
+    "xvg_show_distribution": {"additional_list": ("",)},
+    "xpm_show": {"interpolation_fold": ("pcolormesh", "3d", "contour")},
+}
+
 #: Hint rendered under ``-c``. It is a UI note, not a replacement for the help
 #: text: the panel offers the columns of the inspected files, and this line only
 #: explains the spelling of a hand typed row.
@@ -270,6 +296,17 @@ NO_FILES = "select at least one file"
 ONE_FILE_ONLY = "this command takes one file; {} were given"
 NO_CHART = "this job has no image artifact"
 COLUMN_MISMATCH = "fill one column row per file ({} files)"
+COLUMNS_ONE_LINE = "this field holds one expression; {} rows were given"
+DSSP_COLUMNS_INVALID = (
+    "cannot read the residue expression {!r}; use 1-933, 1-10-2, a comma"
+    " separated list, or one number"
+)
+DSSP_COLUMNS_COUNT = "expected {} residue labels, got {} from {!r}"
+FIND_CENTER_GROUP_UNKNOWN = "unknown index group {!r}; available groups: {}"
+
+#: How many known group names the find_center error prints before eliding.
+NDX_GROUP_SAMPLE = 10
+
 NO_UPLOAD = "no file was uploaded"
 BAD_UPLOAD_NAME = "invalid upload file name"
 UPLOAD_TOO_LARGE = "file exceeds 200 MB: {}"
@@ -700,7 +737,7 @@ async def _api_render(request: Request) -> Response:
     payload = await _json_body(request)
     spec, files, values = _render_request(payload)
     if spec.figure:
-        format_name, format_error = _render_format(payload)
+        format_name, format_error = _render_format(spec, payload)
     else:
         # A plain command has no image to save, so an unrelated format member
         # must not reject an otherwise valid run.
@@ -809,16 +846,19 @@ def _render_request(
 
 
 def _render_format(
+    spec: core.CommandSpec,
     payload: Mapping[str, object],
 ) -> tuple[str, core.FieldError | None]:
     """The requested figure format, or the field error that rejects it.
 
     The member is optional: an absent or blank ``format`` means ``png``, so every
-    existing client keeps working. Only the three names ``core`` advertises are
-    accepted; anything else is a client error on the ``format`` field.
+    existing client keeps working. The value must be one of the three names
+    ``core`` advertises *and* one the command can actually write: ``xvg_rama``
+    only saves PNG, so asking it for SVG is a client error on the ``format``
+    field instead of a run that silently writes a different file.
     """
     try:
-        return core.figure_format(payload.get("format")), None
+        return core.command_format(spec, payload.get("format")), None
     except ValueError as error:
         return core.DEFAULT_FIGURE_FORMAT, core.FieldError("format", str(error))
 
@@ -889,10 +929,180 @@ def _render_form(
     form.pop("columns", None)
     columns, column_error = _submitted_columns(spec, values, len(inputs))
     if columns:
-        form["columns"] = columns
+        text_param = _columns_text_param(spec)
+        if text_param is not None:
+            # ``dssp`` now edits its residue range as one line: forward one
+            # token instead of the row list the other commands take. Extra rows
+            # would be silently ignored by DIT, so they are refused.
+            if len(columns) > 1 and column_error is None:
+                column_error = core.FieldError(
+                    "columns", COLUMNS_ONE_LINE.format(len(columns))
+                )
+            form["columns"] = columns[0]
+        else:
+            form["columns"] = columns
     if column_error is not None:
         errors.append(column_error)
+    else:
+        errors.extend(_command_render_errors(spec, form))
     return form, errors
+
+
+def _command_render_errors(
+    spec: core.CommandSpec, form: Mapping[str, object]
+) -> list[core.FieldError]:
+    """The render rules that have to read the input file itself.
+
+    ``core.validate`` is pure and never opens a path, so the two rules that
+    compare a submitted value with the content of the resolved file live here.
+    A file that cannot be read is left to the CLI: the form must not claim a
+    count it could not compute.
+    """
+    if spec.name == "dssp":
+        error = _dssp_columns_error(form)
+    elif spec.name == "find_center":
+        error = _find_center_group_error(form)
+    else:
+        return []
+    return [error] if error is not None else []
+
+
+def _dssp_columns_error(form: Mapping[str, object]) -> core.FieldError | None:
+    """Refuse a residue expression whose label count differs from the matrix.
+
+    ``dssp`` writes one y label per character of its matrix, so ``-c`` has to
+    expand to exactly the number of characters of the first data line. An empty
+    field keeps DIT's own ``1..N`` default and is not checked.
+    """
+    expression = str(form.get("columns") or "").strip()
+    path = _first_input_with_suffix(form, ".dat")
+    if not expression or not path:
+        return None
+    try:
+        residues = _first_line_length(path)
+        labels = _dit_column_count(expression)
+    except OSError:
+        return None
+    except ValueError:
+        return core.FieldError(
+            "columns", DSSP_COLUMNS_INVALID.format(expression)
+        )
+    if labels == residues:
+        return None
+    return core.FieldError(
+        "columns", DSSP_COLUMNS_COUNT.format(residues, labels, expression)
+    )
+
+
+def _first_line_length(path: str) -> int:
+    """The residue count of a dssp matrix: the length of its first data line.
+
+    Only one line is read, so an oversized matrix costs nothing to check. DIT
+    strips every line before counting its characters, so surrounding whitespace
+    is not a residue.
+    """
+    with open(path, "r", encoding="utf-8", errors="replace") as stream:
+        return len(stream.readline().strip())
+
+
+def _dit_column_count(expression: str) -> int:
+    """Count the labels DIT's column parser expands one expression to.
+
+    DIT reads ``1-10`` as ``range(1, 10)``, ``1-10-2`` as ``range(1, 10, 2)``,
+    a comma separated list and one number. The ranges are end exclusive, so
+    ``1-933`` names the 932 residues of a 932 character matrix. A spelling DIT
+    would fail on raises ``ValueError`` instead of guessing a count.
+    """
+    count = 0
+    for token in expression.strip(",").split(","):
+        dashes = token.strip("-").count("-")
+        if dashes == 0:
+            int(token)
+            count += 1
+        elif dashes == 1:
+            start, end = (int(part) for part in token.split("-"))
+            count += len(range(start, end))
+        elif dashes == 2:
+            start, end, step = (int(part) for part in token.split("-"))
+            count += len(range(start, end, step))
+        else:
+            raise ValueError(token)
+    return count
+
+
+def _find_center_group_error(
+    form: Mapping[str, object],
+) -> core.FieldError | None:
+    """Refuse a group that names no group of the supplied index file.
+
+    DIT reads the value from stdin and tries it as a group number before a
+    group name, so both spellings are accepted here. A gro-only run has no
+    groups to check and never reaches this rule.
+    """
+    group = str(form.get("group") or "").strip()
+    path = _first_input_with_suffix(form, ".ndx")
+    if not group or not path:
+        return None
+    try:
+        names = _ndx_group_names(path)
+    except OSError:
+        return None
+    if _is_ndx_group(group, names):
+        return None
+    shown = ", ".join(names[:NDX_GROUP_SAMPLE]) or "(none)"
+    if len(names) > NDX_GROUP_SAMPLE:
+        shown += ", ..."
+    return core.FieldError(
+        "group", FIND_CENTER_GROUP_UNKNOWN.format(group, shown)
+    )
+
+
+def _ndx_group_names(path: str) -> list[str]:
+    """The ``[ name ]`` groups of one index file, in file order.
+
+    The whole file is scanned because a group may start anywhere; only the
+    header lines are kept, so the atom index lines cost one read and no
+    storage.
+    """
+    names: list[str] = []
+    with open(path, "r", encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            text = line.strip()
+            if text.startswith("[") and text.endswith("]"):
+                names.append(text[1:-1].strip())
+    return names
+
+
+def _is_ndx_group(group: str, names: Sequence[str]) -> bool:
+    """Tell whether DIT's stdin lookup would find this group.
+
+    A decimal string is a group id (``0 <= id < len(names)``); anything else is
+    matched against the names exactly, as DIT does.
+    """
+    if group.isdecimal():
+        return int(group) < len(names)
+    return group in names
+
+
+def _first_input_with_suffix(
+    form: Mapping[str, object], suffix: str
+) -> str:
+    """The first resolved input ending with ``suffix``, or the empty string."""
+    value = form.get("input")
+    items = value if isinstance(value, (list, tuple)) else ()
+    for item in items:
+        path = str(item)
+        if path.lower().endswith(suffix):
+            return path
+    return ""
+
+
+def _columns_text_param(spec: core.CommandSpec) -> core.ParamSpec | None:
+    """Return the ``-c`` field when it is a single-line text expression."""
+    for param in spec.params:
+        if param.name == "columns" and param.kind == "text":
+            return param
+    return None
 
 
 def _needs_files(spec: core.CommandSpec) -> bool:
@@ -936,9 +1146,24 @@ def _input_accepts(spec: core.CommandSpec) -> tuple[str, ...]:
 def _submitted_values(
     spec: core.CommandSpec, values: Mapping[str, object]
 ) -> dict[str, object]:
-    """Keep only the values the command declares, keyed by ``ParamSpec.name``."""
-    names = {param.name for param in spec.params}
-    return {name: value for name, value in values.items() if name in names}
+    """Keep only the values the command declares, keyed by ``ParamSpec.name``.
+
+    A single-line text field is one string. An older client (or a JSON caller
+    that reuses the ``multi_text`` shape) may still send a list for a field that
+    is now ``kind="text"``; the items are joined with one space so the field
+    keeps its meaning instead of reaching the CLI as ``"['a', 'b']"``.
+    """
+    params = {param.name: param for param in spec.params}
+    kept: dict[str, object] = {}
+    for name, value in values.items():
+        param = params.get(name)
+        if param is None:
+            continue
+        if param.kind == "text" and isinstance(value, (list, tuple)):
+            kept[name] = " ".join(str(item) for item in value)
+        else:
+            kept[name] = value
+    return kept
 
 
 def _submitted_columns(
@@ -999,11 +1224,47 @@ async def _api_inspect(request: Request) -> Response:
 def _inspect_payload(
     spec: core.CommandSpec, rows: Sequence[object]
 ) -> dict[str, Any]:
-    """Resolve and inspect the rows off the event loop thread."""
+    """Resolve and inspect the rows off the event loop thread.
+
+    The whole ``CommandSpec`` travels along so ``inspect`` can read the label and
+    legend policy from the same table the form uses (``legend_scope``,
+    ``label_mode`` and the ``auto_*`` switches). ``groups`` is the resolved
+    per-row file list of ``xvg_ave_bar``; its default legend is one label per
+    group, so the header reader needs the group count and the files of each
+    group, not only the first file. Both are keyword arguments so the inspect
+    module keeps a small required parameter list.
+    """
     paths, errors = _inspect_targets(spec, rows)
+    groups = _inspect_groups(spec, rows) if core.takes_file_groups(spec) else None
     return inspect.inspection_payload(
-        spec.name, paths, _param_defaults(spec), errors
+        spec.name,
+        paths,
+        _param_defaults(spec),
+        errors,
+        spec=spec,
+        groups=groups,
     )
+
+
+def _inspect_groups(
+    spec: core.CommandSpec, rows: Sequence[object]
+) -> list[list[str]]:
+    """Resolve every grouped row into the absolute files of that row.
+
+    A row that cannot be resolved is skipped: ``_inspect_targets`` already put
+    its message into ``errors``, and the client can still use the readable
+    groups. The result is ``list[list[str]]``, one list per group, preserving
+    submission order.
+    """
+    accepts = _input_accepts(spec)
+    groups: list[list[str]] = []
+    for row in rows:
+        try:
+            token = core.resolve_grouped_inputs([row], accepts)[0]
+        except ValueError:
+            continue
+        groups.append(token.split(core.FILE_GROUP_SEPARATOR))
+    return groups
 
 
 def _inspect_command(payload: Mapping[str, object]) -> core.CommandSpec:
@@ -1029,10 +1290,11 @@ def _inspect_targets(
     """Resolve the submitted rows, keeping the readable ones when some fail.
 
     ``xvg_ave_bar`` reads one group per row, so its rows are resolved through
-    ``core.resolve_grouped_inputs`` first. The groups share a single ``-c`` list,
-    which means the columns of the first file of the first group describe the
-    whole selection; the remaining rows are still resolved so that a bad path
-    reaches ``errors`` instead of being hidden behind the first good group.
+    ``core.resolve_grouped_inputs`` first. Its ``-c`` list is shared by every
+    file of every group, which means the inspector has to read all of them, not
+    only the first file of the first group. The remaining rows are still
+    resolved so that a bad path reaches ``errors`` instead of being hidden
+    behind the first good group.
     """
     accepts = _input_accepts(spec)
     if core.takes_file_groups(spec):
@@ -1046,7 +1308,7 @@ def _inspect_targets(
 def _inspect_group_targets(
     rows: Sequence[object], accepts: tuple[str, ...]
 ) -> tuple[list[str], list[dict[str, str]]]:
-    """Resolve grouped rows and pick the first file of the first group to inspect."""
+    """Resolve grouped rows into every file of every group, in order."""
     targets: list[str] = []
     errors: list[dict[str, str]] = []
     for row in rows:
@@ -1057,8 +1319,7 @@ def _inspect_group_targets(
                 {"path": "" if row is None else str(row), "message": str(error)}
             )
             continue
-        if not targets:
-            targets.append(token.split(core.FILE_GROUP_SEPARATOR)[0])
+        targets.extend(token.split(core.FILE_GROUP_SEPARATOR))
     return targets, errors
 
 
@@ -1639,16 +1900,52 @@ def _workbench_model(spec: core.CommandSpec) -> dict[str, Any]:
     the user renders. The parameter fields, by contrast, start on the effective
     defaults of the command, so the first render already shows what the CLI
     would use.
+
+    The last group of members is the frozen client contract: ``input_roles``
+    labels the fixed rows of a two/three file command, ``formats`` is the closed
+    list of image formats the command may write, ``param_modes`` turns mode
+    driven fields off (a parameter missing from the mapping is always
+    available), and ``mode_dependencies`` does the same for the commands whose
+    controlling value is not ``-m``. All four are plain JSON data.
     """
     visible, advanced = _param_layout(spec)
     return {
         "values": _default_values(spec),
         "visible_params": visible,
         "advanced_params": advanced,
-        "placeholders": PLACEHOLDERS,
+        "placeholders": _placeholders(spec),
         "columns_shared": core.shares_columns(spec),
         "multi_input": _accepts_multiple(spec),
+        "input_roles": list(spec.input_roles),
+        "formats": list(spec.formats),
+        "output_template": spec.output_template,
+        "param_modes": {
+            name: list(modes) for name, modes in spec.param_modes.items()
+        },
+        "mode_dependencies": {
+            command: {
+                param: list(modes)
+                for param, modes in dependencies.items()
+            }
+            for command, dependencies in MODE_DEPENDENCIES.items()
+        },
     }
+
+
+def _placeholders(spec: core.CommandSpec) -> dict[str, str]:
+    """The generic input placeholders, specialised where one command needs it.
+
+    ``ndx_split`` edits its two arguments on one line, so the hint has to show
+    both of them at once. The three comparison commands substitute a fixed
+    caption when ``-t`` is blank, and their title hint repeats it.
+    """
+    placeholders = dict(PLACEHOLDERS)
+    if spec.name == "ndx_split":
+        placeholders["additional_list"] = "Protein 2"
+    title = TITLE_PLACEHOLDERS.get(spec.name)
+    if title is not None:
+        placeholders["title"] = title
+    return placeholders
 
 
 def _param_docs(spec: core.CommandSpec) -> dict[str, dict[str, Any]]:
