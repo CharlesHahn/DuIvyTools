@@ -2160,6 +2160,8 @@ def _param_docs(spec: core.CommandSpec) -> dict[str, dict[str, Any]]:
     for param in (*visible, *advanced):
         document = docs.resolve_param(spec.name, param.name)
         if document is not None:
+            if docs.uses_math(param.name, figure=spec.figure):
+                document = {**document, "math": docs.MATH_HINT}
             documents[param.name] = document
     return documents
 

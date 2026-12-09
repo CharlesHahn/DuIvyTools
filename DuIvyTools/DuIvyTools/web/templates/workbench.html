@@ -44,6 +44,14 @@
         <span class="doc-zh" lang="zh-CN">{{ pitfall.zh }}</span>
       </span>
       {%- endif %}
+      {%- set math = doc.get("math") %}
+      {%- if math %}
+      <span class="param-tip-row param-tip-math">
+        <span class="param-tip-label">Math / <span class="doc-zh" lang="zh-CN">数学</span></span>
+        <span class="param-tip-en">{{ math.en }}</span>
+        <span class="doc-zh" lang="zh-CN">{{ math.zh }}</span>
+      </span>
+      {%- endif %}
       {%- else %}
       {%- if param.help %}<span class="param-tip-help">{{ param.help }}</span>{% endif %}
       {%- endif %}

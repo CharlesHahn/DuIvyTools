@@ -736,3 +736,67 @@ def test_the_new_guides_state_their_file_counts(monkeypatch):
         guide = docs.command_guide(command)
         assert guide is not None, command
         assert word in guide["needs"]["en"], command
+
+
+# --------------------------------------------------------------------------- #
+# Maths: the hint every free-text parameter carries
+# --------------------------------------------------------------------------- #
+
+
+def test_the_free_text_parameters_are_marked_as_maths():
+    """A title, an axis label and a legend all reach the engine as mathtext."""
+    for name in ("title", "xlabel", "ylabel", "zlabel", "legends"):
+        assert docs.uses_math(name, figure=True), name
+        assert docs.uses_math(name, figure=False), name
+
+
+def test_a_figure_command_marks_its_label_list_as_maths():
+    """``-al`` is a list of bar labels on a figure command such as ave_bar."""
+    assert docs.uses_math("additional_list", figure=True)
+
+
+def test_a_plain_command_does_not_mark_its_list_as_maths():
+    """``ndx_add -al`` takes atom indices, so it is not a maths field."""
+    assert not docs.uses_math("additional_list", figure=False)
+    assert not docs.uses_math("input", figure=True)
+
+
+def test_the_math_hint_is_bilingual_with_a_single_example():
+    """One wording for every card: both languages, one subscript example."""
+    hint = docs.MATH_HINT
+
+    assert set(hint) == {"en", "zh"}
+    assert "$x_1$" in hint["en"]
+    assert "$x_1$" in hint["zh"]
+    assert not _CJK.search(hint["en"])
+    assert _CJK.search(hint["zh"])
+
+
+def test_a_math_parameter_carries_the_hint_in_its_card(tmp_path, monkeypatch):
+    """The hover card of ``-t`` explains that ``$…$`` turns text into maths."""
+    _real_docs_loaded(monkeypatch)
+
+    html = _page(tmp_path, "/?command=xvg_show")
+    tip = _visible_text(_param_tip(html, "title"))
+
+    assert "$x_1$" in tip
+    assert "Math" in tip
+
+
+def test_a_non_text_parameter_has_no_math_hint(tmp_path, monkeypatch):
+    """``-l`` gets the hint, ``-b`` (begin) does not: it is not rendered text."""
+    _real_docs_loaded(monkeypatch)
+
+    html = _page(tmp_path, "/?command=xvg_show")
+
+    assert "$x_1$" in _visible_text(_param_tip(html, "legends"))
+    assert "$x_1$" not in _visible_text(_param_tip(html, "begin"))
+
+
+def test_a_plain_command_never_shows_the_math_hint(tmp_path, monkeypatch):
+    """``ndx_add`` writes text files, so nothing on that page carries maths."""
+    _real_docs_loaded(monkeypatch)
+
+    html = _page(tmp_path, "/?command=ndx_add")
+
+    assert "$x_1$" not in _visible_text(_param_tip(html, "additional_list"))

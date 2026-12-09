@@ -50,6 +50,23 @@ GUIDE_FIELDS: tuple[str, ...] = ("what", "when", "needs")
 
 RELATES_FIELD = "relates"
 
+#: Parameters whose text matplotlib renders as maths when it is wrapped in
+#: dollar signs. The user types these values straight into the argv, so DIT's
+#: own header shorthand (``\s`` … ``\N``) never reaches them: only ``$…$`` works.
+MATH_TEXT_FIELDS: frozenset[str] = frozenset(
+    {"title", "xlabel", "ylabel", "zlabel", "legends"}
+)
+
+#: The one list-bearing text parameter: the bar labels of a figure command.
+MATH_LABEL_LIST = "additional_list"
+
+#: The hint every maths-capable parameter carries. One wording, one example,
+#: so the card cannot drift from command to command.
+MATH_HINT: dict[str, str] = {
+    "en": "Wrap it in $…$ for maths, e.g. $x_1$ renders a subscript.",
+    "zh": "用 $…$ 包起来就是数学公式，例如 $x_1$ 是下标。",
+}
+
 #: A resolved parameter entry: ``plain`` plus any of the optional fields, where
 #: every text field is ``{"en": str, "zh": str}`` and ``relates`` is a list of
 #: ``{"param": str, "note": {"en": str, "zh": str}}``.
@@ -71,6 +88,18 @@ _store_dir: str | None = None
 # --------------------------------------------------------------------------- #
 # Validation: never let a malformed file reach a request
 # --------------------------------------------------------------------------- #
+
+
+def uses_math(name: str, *, figure: bool) -> bool:
+    """Whether this parameter's text is rendered as maths by the plot engine.
+
+    Args:
+        name (str): the parameter name, not its flag.
+        figure (bool): whether the command draws a figure. ``additional_list``
+            only carries text on a figure command; ``ndx_add`` takes atom
+            indices with the same option.
+    """
+    return name in MATH_TEXT_FIELDS or (figure and name == MATH_LABEL_LIST)
 
 
 def _bilingual(value: object) -> dict[str, str] | None:
