@@ -2093,8 +2093,8 @@ def _record_picker_run(monkeypatch, stdout=""):
 
 
 def test_the_picker_script_quotes_the_opening_directory(tmp_path, monkeypatch):
-    """A path with spaces, quotes and a backslash stays a valid string literal."""
-    odd = tmp_path / "it's a \\ odd dir"
+    """A real directory with spaces and a quote stays a valid string literal."""
+    odd = tmp_path / "it's a  odd dir"
     odd.mkdir()
     calls = _record_picker_run(monkeypatch, stdout=str(tmp_path / "picked.xvg"))
 
@@ -2103,6 +2103,21 @@ def test_the_picker_script_quotes_the_opening_directory(tmp_path, monkeypatch):
     assert picked == str(tmp_path / "picked.xvg")
     script = calls[0][2]
     assert "initialdir=" + repr(str(odd)) in script
+    compile(script, "<dialog>", "exec")
+
+
+def test_the_picker_script_escapes_a_backslash_in_the_directory(monkeypatch):
+    """A backslash in the name stays escaped in the generated source.
+
+    POSIX allows a backslash in a file name and Windows does not, so the quoting
+    is checked without touching the disk: only the generated source matters.
+    """
+    odd = "it's a \\ odd dir"
+    monkeypatch.setattr(app_module.picker.os.path, "isdir", lambda _path: True)
+
+    script = app_module.picker._script("xvg", initialdir=odd)
+
+    assert "initialdir=" + repr(odd) in script
     compile(script, "<dialog>", "exec")
 
 
