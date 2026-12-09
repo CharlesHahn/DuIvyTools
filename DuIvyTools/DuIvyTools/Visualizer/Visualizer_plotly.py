@@ -7,6 +7,7 @@ Written by DuIvy and provided to you by GPLv3 license.
 import os
 import sys
 import json
+import time
 from typing import Tuple
 
 import numpy as np
@@ -124,6 +125,28 @@ class ParentPlotly(log):
         pio.templates.default = name
         self.templates_name = name
 
+    def save_html(self, outfig: str) -> str:
+        """Write the current figure as one self contained HTML file."""
+        suffix = os.path.splitext(outfig)[1]
+        if suffix == "":
+            outfig = f"{outfig}.html"
+        elif suffix.lower() != ".html":
+            self.error(
+                "plotly engine only writes .html files; please use a .html suffix"
+            )
+        if os.path.exists(outfig):
+            root, suffix = os.path.splitext(outfig)
+            new_outfig = (
+                f"{root}_{time.strftime('%Y%m%d%H%M%S', time.localtime())}{suffix}"
+            )
+            self.warn(
+                f"{outfig} is already in current directory, save to {new_outfig} for instead."
+            )
+            outfig = new_outfig
+        self.figure.write_html(outfig, include_plotlyjs=True, auto_open=False)
+        self.info(f"save figure to {outfig} successfully")
+        return outfig
+
     def final(self, outfig: str, noshow: bool) -> None:
         """do final process of drawing figure with plotly
 
@@ -131,8 +154,8 @@ class ParentPlotly(log):
             outfig (str): the user specified output figure name
             noshow (bool): True for no display the figure
         """
-        if outfig is not None:
-            self.warn("unable to save figure by DIT, please save figure by yourself")
+        if outfig is not None and outfig != "":
+            self.save_html(outfig)
         if noshow == False:
             self.figure.show()
 
@@ -560,6 +583,12 @@ class RamachandranPlotly(ParentPlotly):
         rama_preferences = kwargs["rama_preferences"]
         outfig = kwargs["outfig"]
         noshow = kwargs["noshow"]
+        if outfig is not None and outfig != "":
+            suffix = os.path.splitext(outfig)[1]
+            if suffix != "" and suffix.lower() != ".html":
+                self.error(
+                    "plotly engine only writes .html files; please use a .html suffix"
+                )
         for key in ["General", "GLY", "Pre-PRO", "PRO"]:
             self.figure = go.Figure()
             if len(normals[key]["phi"]) + len(outliers[key]["phi"]) == 0:
@@ -622,10 +651,9 @@ class RamachandranPlotly(ParentPlotly):
             if kwargs["y_precision"] is not None:
                 self.figure.update_layout(yaxis_tickformat=f".{kwargs['y_precision']}f")
 
-            if outfig is not None:
-                self.warn(
-                    "unable to save figure by DIT, please save figure by yourself"
-                )
+            if outfig is not None and outfig != "":
+                stem = os.path.splitext(outfig)[0]
+                self.save_html(f"{stem}_{key}.html")
             if noshow == False:
                 self.figure.show()
 

@@ -10,6 +10,7 @@ Tests for:
 """
 
 import os
+import re
 import sys
 import pytest
 from unittest.mock import patch, MagicMock
@@ -21,6 +22,7 @@ if SRC_PATH not in sys.path:
     sys.path.insert(0, SRC_PATH)
 
 import numpy as np
+import plotly.graph_objs as go
 
 from Visualizer.Visualizer_plotly import (
     ParentPlotly,
@@ -220,20 +222,110 @@ class TestParentPlotly:
         parent.final(None, noshow=False)
         mock_show.assert_called_once()
 
-    def test_final_noshow(self):
-        """Test final method does not show figure when noshow=True."""
+    def test_final_noshow(self, monkeypatch):
+        """Test final method neither writes nor shows when outfig is None."""
         parent = ParentPlotly()
-        # Should not raise any errors
+        mock_write_html = MagicMock()
+        mock_show = MagicMock()
+        monkeypatch.setattr(parent.figure, "write_html", mock_write_html)
+        monkeypatch.setattr(parent.figure, "show", mock_show)
         parent.final(None, noshow=True)
+        mock_write_html.assert_not_called()
+        mock_show.assert_not_called()
 
-    def test_final_with_output_warning(self, caplog):
-        """Test final method warns when output is specified."""
+    def test_final_writes_html(self, tmp_path, monkeypatch):
+        """Test final writes html with embedded plotly.js."""
+        parent = ParentPlotly()
+        mock_write_html = MagicMock()
+        monkeypatch.setattr(parent.figure, "write_html", mock_write_html)
+        outfig = str(tmp_path / "out.html")
+        parent.final(outfig, noshow=True)
+        mock_write_html.assert_called_once_with(
+            outfig, include_plotlyjs=True, auto_open=False
+        )
+
+    def test_final_appends_html_suffix(self, tmp_path, monkeypatch):
+        """Test final appends .html when the output has no suffix."""
+        parent = ParentPlotly()
+        mock_write_html = MagicMock()
+        monkeypatch.setattr(parent.figure, "write_html", mock_write_html)
+        parent.final(str(tmp_path / "out"), noshow=True)
+        mock_write_html.assert_called_once_with(
+            str(tmp_path / "out.html"), include_plotlyjs=True, auto_open=False
+        )
+
+    def test_final_rejects_non_html_suffix(self, tmp_path, monkeypatch, caplog):
+        """Test final exits when the output suffix is not .html."""
         import logging
         caplog.set_level(logging.WARNING)
         parent = ParentPlotly()
-        parent.final("output.png", noshow=True)
-        # Plotly warns that it cannot save figure directly
-        assert any("unable to save" in record.message.lower() for record in caplog.records)
+        mock_write_html = MagicMock()
+        monkeypatch.setattr(parent.figure, "write_html", mock_write_html)
+        with pytest.raises(SystemExit):
+            parent.final(str(tmp_path / "out.png"), noshow=True)
+        assert "only writes .html" in caplog.text
+        mock_write_html.assert_not_called()
+
+    def test_final_existing_html_gets_timestamp(self, tmp_path, monkeypatch, caplog):
+        """Test final saves under a timestamped name when the output exists."""
+        import logging
+        caplog.set_level(logging.WARNING)
+        (tmp_path / "out.html").write_text("existing")
+        parent = ParentPlotly()
+        mock_write_html = MagicMock()
+        monkeypatch.setattr(parent.figure, "write_html", mock_write_html)
+        parent.final(str(tmp_path / "out.html"), noshow=True)
+        called_outfig = mock_write_html.call_args.args[0]
+        assert re.fullmatch(
+            rf"{re.escape(str(tmp_path / 'out'))}_\d{{14}}\.html", called_outfig
+        )
+        mock_write_html.assert_called_once_with(
+            called_outfig, include_plotlyjs=True, auto_open=False
+        )
+        assert f"{tmp_path / 'out.html'} is already in current directory" in caplog.text
+
+    def test_save_html_appends_html_suffix(self, tmp_path, monkeypatch):
+        """Test save_html appends .html when the output has no suffix."""
+        parent = ParentPlotly()
+        mock_write_html = MagicMock()
+        monkeypatch.setattr(parent.figure, "write_html", mock_write_html)
+        outfig = str(tmp_path / "out")
+        result = parent.save_html(outfig)
+        assert result == f"{outfig}.html"
+        mock_write_html.assert_called_once_with(
+            f"{outfig}.html", include_plotlyjs=True, auto_open=False
+        )
+
+    def test_save_html_rejects_non_html_suffix(self, tmp_path, monkeypatch, caplog):
+        """Test save_html exits when the output suffix is not .html."""
+        import logging
+        caplog.set_level(logging.WARNING)
+        parent = ParentPlotly()
+        mock_write_html = MagicMock()
+        monkeypatch.setattr(parent.figure, "write_html", mock_write_html)
+        with pytest.raises(SystemExit):
+            parent.save_html(str(tmp_path / "out.png"))
+        assert "only writes .html" in caplog.text
+        mock_write_html.assert_not_called()
+
+    def test_save_html_existing_file_gets_timestamp(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        """Test save_html saves under a timestamped name when the output exists."""
+        import logging
+        caplog.set_level(logging.WARNING)
+        (tmp_path / "out.html").write_text("existing")
+        parent = ParentPlotly()
+        mock_write_html = MagicMock()
+        monkeypatch.setattr(parent.figure, "write_html", mock_write_html)
+        result = parent.save_html(str(tmp_path / "out.html"))
+        assert re.fullmatch(
+            rf"{re.escape(str(tmp_path / 'out'))}_\d{{14}}\.html", result
+        )
+        mock_write_html.assert_called_once_with(
+            result, include_plotlyjs=True, auto_open=False
+        )
+        assert f"{tmp_path / 'out.html'} is already in current directory" in caplog.text
 
 
 # ============================================================================
@@ -669,3 +761,76 @@ class TestRamachandranPlotly:
         """Test basic initialization."""
         rama = RamachandranPlotly(**basic_rama_kwargs)
         assert rama.figure is not None
+
+    @staticmethod
+    def _add_gly_category(kwargs):
+        """Add one GLY point so two categories are non-empty."""
+        kwargs["normals"]["GLY"] = {"phi": [60], "psi": [-60], "res": ["G"]}
+        kwargs["rama_pref_values"]["GLY"] = kwargs["rama_pref_values"]["General"]
+        kwargs["rama_preferences"]["GLY"] = kwargs["rama_preferences"]["General"]
+
+    def test_saves_one_html_per_nonempty_category(
+        self, basic_rama_kwargs, monkeypatch
+    ):
+        """Each non-empty category is saved as <stem>_<key>.html."""
+        self._add_gly_category(basic_rama_kwargs)
+        basic_rama_kwargs["outfig"] = "rama.html"
+        basic_rama_kwargs["noshow"] = True
+        saved = []
+        monkeypatch.setattr(
+            RamachandranPlotly,
+            "save_html",
+            lambda self, outfig: saved.append(outfig),
+        )
+        mock_show = MagicMock()
+        monkeypatch.setattr(go.Figure, "show", mock_show)
+        RamachandranPlotly(**basic_rama_kwargs)
+        assert saved == ["rama_General.html", "rama_GLY.html"]
+        mock_show.assert_not_called()
+
+    def test_no_suffix_defaults_to_html_per_category(
+        self, basic_rama_kwargs, monkeypatch
+    ):
+        """An output name without suffix still yields <stem>_<key>.html."""
+        self._add_gly_category(basic_rama_kwargs)
+        basic_rama_kwargs["outfig"] = "rama"
+        basic_rama_kwargs["noshow"] = True
+        saved = []
+        monkeypatch.setattr(
+            RamachandranPlotly,
+            "save_html",
+            lambda self, outfig: saved.append(outfig),
+        )
+        mock_show = MagicMock()
+        monkeypatch.setattr(go.Figure, "show", mock_show)
+        RamachandranPlotly(**basic_rama_kwargs)
+        assert saved == ["rama_General.html", "rama_GLY.html"]
+        mock_show.assert_not_called()
+
+    def test_rejects_non_html_suffix(self, basic_rama_kwargs, monkeypatch, caplog):
+        """Test a non .html suffix exits before any figure is written."""
+        import logging
+        caplog.set_level(logging.WARNING)
+        basic_rama_kwargs["outfig"] = "rama.png"
+        basic_rama_kwargs["noshow"] = True
+        mock_save = MagicMock()
+        monkeypatch.setattr(RamachandranPlotly, "save_html", mock_save)
+        with pytest.raises(SystemExit):
+            RamachandranPlotly(**basic_rama_kwargs)
+        assert "only writes .html" in caplog.text
+        mock_save.assert_not_called()
+
+    def test_no_outfig_shows_one_figure_per_nonempty_category(
+        self, basic_rama_kwargs, monkeypatch
+    ):
+        """Without an output name each non-empty category is shown, not saved."""
+        self._add_gly_category(basic_rama_kwargs)
+        basic_rama_kwargs["outfig"] = None
+        basic_rama_kwargs["noshow"] = False
+        mock_save = MagicMock()
+        monkeypatch.setattr(RamachandranPlotly, "save_html", mock_save)
+        mock_show = MagicMock()
+        monkeypatch.setattr(go.Figure, "show", mock_show)
+        RamachandranPlotly(**basic_rama_kwargs)
+        mock_save.assert_not_called()
+        assert mock_show.call_count == 2
