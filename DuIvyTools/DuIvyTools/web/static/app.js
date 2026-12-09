@@ -133,7 +133,8 @@
       param_modes: {},
       mode_dependencies: {},
       columns_shared: false,
-      multi_input: false
+      multi_input: false,
+      grouped_input: false
     };
   }
 
@@ -1602,6 +1603,9 @@
     if (zone.classList.contains('is-empty') !== empty) {
       zone.classList.toggle('is-empty', empty);
     }
+    /* The path rows are the source of truth of a grouped command; the group
+       cards are only their visual form, so every row mutation re-renders them. */
+    renderGroups();
   }
 
   function showPathRows() {
@@ -1775,6 +1779,190 @@
     syncDropzoneState();
     scheduleFormStateSave();
     scheduleInspect();
+  }
+
+  /* ---------- Group editor: one path row = one group ---------- */
+
+  /* ``xvg_ave_bar`` reads ``-f group1 group2``, one comma joined token per row.
+     The rows stay the source of truth; this editor only renders their chips and
+     rewrites the row value when a group gains or loses a file. */
+
+  function groupedInput() { return !!readFormPolicy().grouped_input; }
+
+  function groupPaths(value) {
+    return String(value === undefined || value === null ? '' : value)
+      .split(',')
+      .map(function (part) { return part.trim(); })
+      .filter(function (part) { return part !== ''; });
+  }
+
+  /* Appending is a set union inside one group: a file already in the group keeps
+     its place instead of being listed twice. Other groups are untouched. */
+  function appendGroupPaths(value, paths) {
+    var current = groupPaths(value);
+    (paths || []).forEach(function (path) {
+      var text = String(path === undefined || path === null ? '' : path).trim();
+      if (!text || current.indexOf(text) >= 0) { return; }
+      current.push(text);
+    });
+    return current.join(',');
+  }
+
+  function removeGroupPath(value, path) {
+    var target = String(path === undefined || path === null ? '' : path).trim();
+    return groupPaths(value).filter(function (item) {
+      return item !== target;
+    }).join(',');
+  }
+
+  /* Empty rows are groups the user has not filled yet: they are rendered, but
+     ``pathRows()`` drops them before inspect and submit. */
+  function groupRowValues() {
+    return pathInputs().map(function (input) {
+      return String(input.value || '').trim();
+    });
+  }
+
+  function fileCountText(count) {
+    return count + (count === 1 ? ' file' : ' files');
+  }
+
+  function groupChip(index, path) {
+    var chip = document.createElement('span');
+    chip.className = 'group-chip';
+    chip.title = path;
+    var name = document.createElement('span');
+    name.className = 'group-chip-name';
+    name.textContent = basenameOf(path);
+    var remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'group-chip-remove';
+    remove.setAttribute('data-group-index', String(index));
+    remove.setAttribute('data-file-path', path);
+    remove.setAttribute('aria-label', 'Remove ' + basenameOf(path));
+    remove.textContent = '✕';
+    chip.appendChild(name);
+    chip.appendChild(remove);
+    return chip;
+  }
+
+  function groupCard(index, value) {
+    var paths = groupPaths(value);
+    var card = document.createElement('div');
+    card.className = 'group-card';
+    card.setAttribute('data-group-index', String(index));
+    /* The whole card is a second `Add files` target: padding, header and the
+       blank chip area all open this group's picker. List semantics would not
+       announce that affordance, so the card exposes button semantics and the
+       keyboard handler in `initGroupEditor` mirrors the click. */
+    card.setAttribute('role', 'button');
+    card.setAttribute('tabindex', '0');
+    card.setAttribute('aria-label', 'Group ' + (index + 1) + ': add files');
+
+    var head = document.createElement('div');
+    head.className = 'group-head';
+    var title = document.createElement('span');
+    title.className = 'group-title';
+    title.textContent = 'Group ' + (index + 1);
+    var count = document.createElement('span');
+    count.className = 'group-count';
+    count.textContent = fileCountText(paths.length);
+    var removeGroup = document.createElement('button');
+    removeGroup.type = 'button';
+    removeGroup.className = 'btn btn-ghost btn-sm group-remove';
+    removeGroup.setAttribute('data-group-index', String(index));
+    removeGroup.textContent = 'Remove group';
+    head.appendChild(title);
+    head.appendChild(count);
+    head.appendChild(removeGroup);
+    card.appendChild(head);
+
+    var chips = document.createElement('div');
+    chips.className = 'group-chips';
+    paths.forEach(function (path) {
+      chips.appendChild(groupChip(index, path));
+    });
+    if (!paths.length) {
+      var empty = document.createElement('span');
+      empty.className = 'group-empty';
+      empty.textContent = 'Drop .xvg files here, or click to add';
+      chips.appendChild(empty);
+    }
+    card.appendChild(chips);
+
+    var add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'btn btn-sm group-add-files';
+    add.setAttribute('data-group-index', String(index));
+    add.textContent = '+ Add files';
+    card.appendChild(add);
+    return card;
+  }
+
+  function renderGroups() {
+    var list = node('groupList');
+    if (!list) { return; }
+    clearNode(list);
+    groupRowValues().forEach(function (value, index) {
+      list.appendChild(groupCard(index, value));
+    });
+  }
+
+  function groupChanged() {
+    invalidateInspectVerdict();
+    syncLegendsFromFiles();
+    markFormDirty();
+    state.showRows = true;
+    syncDropzoneState();
+    scheduleFormStateSave();
+    scheduleInspect();
+  }
+
+  function appendFilesToGroup(index, paths) {
+    var input = pathInputs()[index];
+    if (!input) { return false; }
+    var before = String(input.value).trim();
+    var next = appendGroupPaths(before, paths);
+    if (next === before) { return true; }
+    input.value = next;
+    groupChanged();
+    return true;
+  }
+
+  function removeGroupFile(index, path) {
+    var input = pathInputs()[index];
+    if (!input) { return; }
+    input.value = removeGroupPath(input.value, path);
+    groupChanged();
+  }
+
+  function addGroup(paths) {
+    var row = addPathRow('', false);
+    if (!row) { return null; }
+    var input = row.querySelector('.path-input');
+    if (input && paths && paths.length) {
+      input.value = appendGroupPaths('', paths);
+    }
+    groupChanged();
+    return row;
+  }
+
+  /* The last group is emptied instead of removed: the editor always keeps one
+     row, so the user never loses the input area. */
+  function removeGroup(index) {
+    var inputs = pathInputs();
+    if (!inputs[index]) { return; }
+    if (inputs.length <= 1) {
+      inputs[0].value = '';
+    } else {
+      var row = closest(inputs[index], '.path-row');
+      if (row && row.parentNode) { row.parentNode.removeChild(row); }
+    }
+    groupChanged();
+  }
+
+  function browseGroupFiles(index) {
+    browsePick(index, 'group');
   }
 
   function showPathError(message) {
@@ -2888,22 +3076,36 @@
   }
 
   function browse(rowIndex) {
+    browsePick(rowIndex, 'row');
+  }
+
+  /* ``mode`` is ``row`` for the old "fill the rows" pick, ``group`` to append
+     every chosen file to one group, and ``new`` to put them all into a new one. */
+  function browsePick(rowIndex, mode) {
     if (browseMode() === 'server') {
-      openFilepick(rowIndex);
+      openFilepick(rowIndex, mode);
       return;
     }
-    pickNative(rowIndex);
+    pickNative(rowIndex, mode);
   }
 
   function browseAll() {
+    if (groupedInput()) {
+      browsePick(null, 'new');
+      return;
+    }
     browse(allowsMultipleFiles() ? emptyRowIndex() : 0);
   }
 
   function addFiles() {
+    if (groupedInput()) {
+      browsePick(null, 'new');
+      return;
+    }
     browse(appendIndex());
   }
 
-  function pickNative(rowIndex) {
+  function pickNative(rowIndex, mode) {
     clearPathError();
     postJson('/api/pick', { kind: inputKinds().join(',') }).then(function (result) {
       if (!result.ok) { throw new Error('pick failed'); }
@@ -2911,6 +3113,14 @@
         ? String(result.data.path)
         : '';
       if (!path) { return; }
+      if (mode === 'group') {
+        appendFilesToGroup(rowIndex, [path]);
+        return;
+      }
+      if (mode === 'new') {
+        addGroup([path]);
+        return;
+      }
       setRowValue(rowIndex, path);
     }).catch(function () {
       showPathError('Could not open the system file dialog. Enter the path manually');
@@ -2921,6 +3131,7 @@
 
   var filepick = {
     rowIndex: 0,
+    mode: 'row',
     paths: [],
     current: '',
     parent: '',
@@ -2928,10 +3139,11 @@
     opener: null
   };
 
-  function openFilepick(rowIndex) {
+  function openFilepick(rowIndex, mode) {
     var modal = node('filepickModal');
     if (!modal) { return; }
     filepick.rowIndex = rowIndex;
+    filepick.mode = mode || 'row';
     filepick.paths = [];
     filepick.opener = document.activeElement;
     clearFilepickError();
@@ -2946,7 +3158,10 @@
     var close = node('filepickClose');
     if (close) { close.focus(); }
     syncFilepick();
-    loadDir(filepick.current || modal.getAttribute('data-start') || '');
+    /* An empty path on the first open asks the server for the directory the user
+       browsed last (the browse start the very first time); later opens reuse the
+       current folder of this page. */
+    loadDir(filepick.current || '');
   }
 
   function closeFilepick() {
@@ -2959,6 +3174,7 @@
        opened the picker, so the keyboard flow continues where it stopped. */
     var opener = filepick.opener;
     filepick.opener = null;
+    filepick.mode = 'row';
     if (opener && opener.focus) {
       try {
         opener.focus();
@@ -3144,7 +3360,16 @@
     var paths = filepick.paths.slice();
     if (!paths.length) { return; }
     var start = filepick.rowIndex;
+    var mode = filepick.mode;
     closeFilepick();
+    if (mode === 'group') {
+      appendFilesToGroup(start, paths);
+      return;
+    }
+    if (mode === 'new') {
+      addGroup(paths);
+      return;
+    }
     fillPaths(paths, start);
   }
 
@@ -3261,11 +3486,73 @@
     });
     zone.addEventListener('click', function (event) {
       if (closest(event.target, 'input, button, label, a')) { return; }
+      /* A click on a group card must not open the picker: adding files to that
+         group is what its own ``Add files`` button is for. The blank space
+         around the editor still chooses files for a new group. */
+      if (closest(event.target, '#groupList')) { return; }
       browseAll();
     });
     window.addEventListener('dragend', function () {
       depth = 0;
       zone.classList.remove('active');
+    });
+  }
+
+  /* Group cards are drop targets of their own. The drop listener is attached to
+     the stable ``#groupList`` container, because ``renderGroups`` replaces the
+     cards on every row edit. */
+  function initGroupEditor() {
+    var list = node('groupList');
+    if (!list) { return; }
+    list.addEventListener('dragenter', function (event) {
+      var card = closest(event.target, '.group-card');
+      if (!card) { return; }
+      event.preventDefault();
+      event.stopPropagation();
+      card.classList.add('is-drop-target');
+    });
+    list.addEventListener('dragover', function (event) {
+      var card = closest(event.target, '.group-card');
+      if (!card) { return; }
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.dataTransfer) { event.dataTransfer.dropEffect = 'copy'; }
+      card.classList.add('is-drop-target');
+    });
+    list.addEventListener('dragleave', function (event) {
+      var card = closest(event.target, '.group-card');
+      if (!card) { return; }
+      if (event.relatedTarget && card.contains(event.relatedTarget)) { return; }
+      card.classList.remove('is-drop-target');
+    });
+    list.addEventListener('drop', function (event) {
+      var card = closest(event.target, '.group-card');
+      if (!card) { return; }
+      event.preventDefault();
+      event.stopPropagation();
+      card.classList.remove('is-drop-target');
+      dropGroupFiles(card, event);
+    });
+    /* A click on the card padding, its header or the blank chip area is the
+       same as `+ Add files` for that group. A click that falls through to the
+       outer dropzone would create a brand new group instead. */
+    list.addEventListener('click', function (event) {
+      var card = closest(event.target, '.group-card');
+      if (!card) { return; }
+      if (closest(event.target, 'button, .group-chip')) { return; }
+      var index = parseInt(card.getAttribute('data-group-index'), 10);
+      if (!isNaN(index)) { browseGroupFiles(index); }
+    });
+    /* Enter and Space on the focused card repeat that click. A focused inner
+       button keeps its own native key handling. */
+    list.addEventListener('keydown', function (event) {
+      var key = event.key || '';
+      if (key !== 'Enter' && key !== ' ' && key !== 'Spacebar') { return; }
+      var card = closest(event.target, '.group-card');
+      if (!card || event.target !== card) { return; }
+      event.preventDefault();
+      var index = parseInt(card.getAttribute('data-group-index'), 10);
+      if (!isNaN(index)) { browseGroupFiles(index); }
     });
   }
 
@@ -3277,12 +3564,22 @@
     );
     if (paths.length) {
       clearPathError();
+      /* A grouped command reads one token per group: a drop in the blank area
+         becomes a single new group holding the whole batch. */
+      if (groupedInput()) {
+        addGroup(paths);
+        return;
+      }
       fillPaths(paths, appendIndex());
       return;
     }
     var dropped = transfer.files;
     if (!dropped || !dropped.length) {
       showPathError('No files were read. Try clicking the file card');
+      return;
+    }
+    if (groupedInput()) {
+      uploadDroppedFiles(dropped, '', { mode: 'new' });
       return;
     }
     if (!allowsMultipleFiles()) {
@@ -3318,7 +3615,30 @@
     return /^\/[A-Za-z]:[\/\\]/.test(decoded) ? decoded.slice(1) : decoded;
   }
 
-  function uploadDroppedFiles(files, note) {
+  /* A drop on a group card appends to that card only; the zone level drop would
+     otherwise create a brand new group. */
+  function dropGroupFiles(card, event) {
+    var transfer = event.dataTransfer;
+    if (!transfer) { return; }
+    var index = parseInt(card.getAttribute('data-group-index'), 10);
+    if (isNaN(index)) { return; }
+    var paths = filePathsFromUriText(
+      transfer.getData('text/uri-list') || transfer.getData('text/plain')
+    );
+    if (paths.length) {
+      clearPathError();
+      appendFilesToGroup(index, paths);
+      return;
+    }
+    var dropped = transfer.files;
+    if (!dropped || !dropped.length) {
+      showPathError('No files were read. Try clicking the group card');
+      return;
+    }
+    uploadDroppedFiles(dropped, '', { mode: 'group', index: index });
+  }
+
+  function uploadDroppedFiles(files, note, target) {
     var form = new FormData();
     for (var i = 0; i < files.length; i++) { form.append('file', files[i]); }
     clearPathError();
@@ -3336,6 +3656,14 @@
       if (!result.ok) { throw new Error('upload failed'); }
       var paths = (result.data && result.data.paths) || [];
       if (!paths.length) { throw new Error('no path'); }
+      if (target && target.mode === 'group') {
+        appendFilesToGroup(target.index, paths.map(String));
+        return;
+      }
+      if (target && target.mode === 'new') {
+        addGroup(paths.map(String));
+        return;
+      }
       fillPaths(paths.map(String), appendIndex());
     }).catch(function () {
       if (zone) { zone.classList.remove('active'); }
@@ -4055,6 +4383,32 @@
   }
 
   function handleClick(event) {
+    var addGroupFiles = closest(event.target, '.group-add-files');
+    if (addGroupFiles) {
+      var addGroupIndex = parseInt(
+        addGroupFiles.getAttribute('data-group-index'),
+        10
+      );
+      if (!isNaN(addGroupIndex)) { browseGroupFiles(addGroupIndex); }
+      return;
+    }
+    var removeChip = closest(event.target, '.group-chip-remove');
+    if (removeChip) {
+      var chipIndex = parseInt(removeChip.getAttribute('data-group-index'), 10);
+      if (!isNaN(chipIndex)) {
+        removeGroupFile(chipIndex, removeChip.getAttribute('data-file-path') || '');
+      }
+      return;
+    }
+    var removeGroupButton = closest(event.target, '.group-remove');
+    if (removeGroupButton) {
+      var removeGroupIndex = parseInt(
+        removeGroupButton.getAttribute('data-group-index'),
+        10
+      );
+      if (!isNaN(removeGroupIndex)) { removeGroup(removeGroupIndex); }
+      return;
+    }
     var styleAdd = closest(event.target, '[data-style-add-color]');
     if (styleAdd) { addStyleColor(styleAdd); return; }
     var styleRemove = closest(event.target, '.style-color-row .row-del');
@@ -4786,6 +5140,10 @@
     if (addFileButton) { addFileButton.addEventListener('click', addFiles); }
     var emptyButton = node('dropzoneEmpty');
     if (emptyButton) { emptyButton.addEventListener('click', browseAll); }
+    var groupAddButton = node('groupAdd');
+    if (groupAddButton) {
+      groupAddButton.addEventListener('click', function () { addGroup([]); });
+    }
 
     qsa('.cmd-item').forEach(function (item) {
       item.addEventListener('click', flushFormState);
@@ -4805,6 +5163,7 @@
     initParamTips();
     initFilepick();
     initDropzone();
+    initGroupEditor();
     initShortcuts();
   }
 

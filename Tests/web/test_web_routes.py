@@ -1773,11 +1773,62 @@ def test_api_list_rejects_a_missing_directory(mounted, tmp_path):
     assert response.json()["error"]
 
 
+def test_an_empty_list_opens_on_the_directory_browsed_last(tmp_path):
+    """The server dialog remembers the last directory instead of the start."""
+    start = tmp_path / "start"
+    last = tmp_path / "last"
+    start.mkdir()
+    last.mkdir()
+
+    with Harness(runs_dir=str(tmp_path / "runs"), browse_start=str(start)) as app:
+        first = app.client.get("/api/list", params={"path": "", "kind": "xvg"})
+        assert first.status_code == 200, first.text
+        assert first.json()["path"] == os.path.realpath(start)
+
+        browsed = app.client.get("/api/list", params={"path": str(last), "kind": "xvg"})
+        assert browsed.status_code == 200, browsed.text
+
+        remembered = app.client.get("/api/list", params={"path": "", "kind": "xvg"})
+        assert remembered.status_code == 200
+        assert remembered.json()["path"] == os.path.realpath(last)
+
+
+def test_the_remembered_directory_stays_inside_the_browse_root(tmp_path):
+    """--root confines the memory too: an outside directory is ignored."""
+    root = tmp_path / "root"
+    inner = root / "inner"
+    outside = tmp_path / "outside"
+    inner.mkdir(parents=True)
+    outside.mkdir()
+
+    with Harness(
+        runs_dir=str(tmp_path / "runs"),
+        browse_start=str(root),
+        browse_root=str(root),
+    ) as app:
+        inside = app.client.get(
+            "/api/list", params={"path": str(inner), "kind": "xvg"}
+        )
+        assert inside.status_code == 200, inside.text
+        remembered = app.client.get("/api/list", params={"path": "", "kind": "xvg"})
+        assert remembered.json()["path"] == os.path.realpath(inner)
+
+        context = app.app.state.ctx
+        app_module._remember_browse_dir(context, str(outside))
+        assert context.last_browse_dir == os.path.realpath(inner)
+
+        context.last_browse_dir = os.path.realpath(outside)
+        fallback = app.client.get("/api/list", params={"path": "", "kind": "xvg"})
+        assert fallback.json()["path"] == os.path.realpath(root)
+
+
 def test_api_pick_returns_the_chosen_path(mounted, tmp_path, monkeypatch):
     """The native dialog answers with one real absolute path."""
     chosen = tmp_path / "picked.xvg"
     chosen.write_text("@title \"picked\"\n0 1\n", encoding="utf-8")
-    monkeypatch.setattr(app_module, "pick_file", lambda kind: str(chosen))
+    monkeypatch.setattr(
+        app_module, "pick_file", lambda kind, *, initialdir="": str(chosen)
+    )
 
     response = mounted.client.post("/api/pick", json={"kind": "xvg"})
 
@@ -1788,7 +1839,7 @@ def test_api_pick_returns_the_chosen_path(mounted, tmp_path, monkeypatch):
 def test_api_pick_reports_a_failed_dialog(mounted, monkeypatch):
     """A headless host is a 400 on the JSON channel, not a hung request."""
 
-    def unavailable(kind):
+    def unavailable(kind, *, initialdir=""):
         raise RuntimeError("no display")
 
     monkeypatch.setattr(app_module, "pick_file", unavailable)
@@ -1797,6 +1848,127 @@ def test_api_pick_reports_a_failed_dialog(mounted, monkeypatch):
 
     assert response.status_code == 400
     assert response.json()["error"] == "no display"
+
+
+def test_api_pick_opens_on_the_last_directory_and_remembers_the_parent(
+    tmp_path, monkeypatch
+):
+    """The native dialog starts where the user was and remembers a pick."""
+    start = tmp_path / "start"
+    deep = start / "deep"
+    deep.mkdir(parents=True)
+    chosen = deep / "picked.xvg"
+    chosen.write_text("@title\n0 1\n", encoding="utf-8")
+    seen = []
+
+    def fake_pick(kind, *, initialdir=""):
+        seen.append(initialdir)
+        return str(chosen)
+
+    monkeypatch.setattr(app_module, "pick_file", fake_pick)
+    with Harness(runs_dir=str(tmp_path / "runs"), browse_start=str(start)) as app:
+        first = app.client.post("/api/pick", json={"kind": "xvg"})
+        assert first.status_code == 200
+        assert first.json() == {"path": os.path.realpath(chosen)}
+        second = app.client.post("/api/pick", json={"kind": "xvg"})
+        assert second.status_code == 200
+
+    assert seen == [os.path.realpath(start), os.path.realpath(deep)]
+
+
+def test_a_cancelled_pick_keeps_the_remembered_directory(tmp_path, monkeypatch):
+    """Cancelling the dialog returns no path and does not move the memory."""
+    start = tmp_path / "start"
+    picked_dir = tmp_path / "picked"
+    start.mkdir()
+    picked_dir.mkdir()
+    chosen = picked_dir / "a.xvg"
+    chosen.write_text("@title\n0 1\n", encoding="utf-8")
+    answers = [str(chosen), "", ""]
+    seen = []
+
+    def fake_pick(kind, *, initialdir=""):
+        seen.append(initialdir)
+        return answers.pop(0)
+
+    monkeypatch.setattr(app_module, "pick_file", fake_pick)
+    with Harness(runs_dir=str(tmp_path / "runs"), browse_start=str(start)) as app:
+        app.client.post("/api/pick", json={"kind": "xvg"})
+        cancelled = app.client.post("/api/pick", json={"kind": "xvg"})
+        assert cancelled.status_code == 200
+        assert cancelled.json() == {"path": ""}
+        app.client.post("/api/pick", json={"kind": "xvg"})
+
+    assert seen == [
+        os.path.realpath(start),
+        os.path.realpath(picked_dir),
+        os.path.realpath(picked_dir),
+    ]
+
+
+def test_api_pick_never_opens_outside_the_browse_root(tmp_path, monkeypatch):
+    """A remembered directory outside --root is neither opened nor recorded."""
+    root = tmp_path / "root"
+    (root / "inner").mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    seen = []
+
+    def fake_pick(kind, *, initialdir=""):
+        seen.append(initialdir)
+        return ""
+
+    monkeypatch.setattr(app_module, "pick_file", fake_pick)
+    with Harness(
+        runs_dir=str(tmp_path / "runs"),
+        browse_start=str(root),
+        browse_root=str(root),
+    ) as app:
+        context = app.app.state.ctx
+        context.last_browse_dir = os.path.realpath(outside)
+        app.client.post("/api/pick", json={"kind": "xvg"})
+        app_module._remember_browse_dir(context, str(outside))
+        app.client.post("/api/pick", json={"kind": "xvg"})
+
+    assert seen == [os.path.realpath(root), os.path.realpath(root)]
+
+
+def _record_picker_run(monkeypatch, stdout=""):
+    """Stub the dialog child process and return the argv of every call."""
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        return types.SimpleNamespace(returncode=0, stdout=stdout, stderr="")
+
+    monkeypatch.setattr(app_module.picker.subprocess, "run", fake_run)
+    return calls
+
+
+def test_the_picker_script_quotes_the_opening_directory(tmp_path, monkeypatch):
+    """A path with spaces, quotes and a backslash stays a valid string literal."""
+    odd = tmp_path / "it's a \\ odd dir"
+    odd.mkdir()
+    calls = _record_picker_run(monkeypatch, stdout=str(tmp_path / "picked.xvg"))
+
+    picked = app_module.picker.pick_file("xvg", initialdir=str(odd))
+
+    assert picked == str(tmp_path / "picked.xvg")
+    script = calls[0][2]
+    assert "initialdir=" + repr(str(odd)) in script
+    compile(script, "<dialog>", "exec")
+
+
+def test_the_picker_keeps_tk_default_without_a_usable_directory(tmp_path, monkeypatch):
+    """No directory, or a missing one, leaves the dialog to Tk's default."""
+    calls = _record_picker_run(monkeypatch)
+
+    app_module.picker.pick_file("xvg")
+    app_module.picker.pick_file("xvg", initialdir=str(tmp_path / "gone"))
+
+    assert len(calls) == 2
+    for argv in calls:
+        assert "initialdir" not in argv[2]
 
 
 def test_upload_stores_a_copy_below_the_runs_root(mounted):
@@ -3338,7 +3510,7 @@ def test_api_pick_offers_both_suffixes_of_a_multi_family_command(
 ):
     seen = {}
 
-    def fake_pick(kind):
+    def fake_pick(kind, *, initialdir=""):
         seen["kind"] = kind
         return ""
 

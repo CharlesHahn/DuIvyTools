@@ -188,6 +188,15 @@ def test_the_artifact_list_prefers_images_and_uses_the_download_route():
     assert "isImageArtifact" in script
 
 
+def test_the_browser_dialog_opens_on_the_server_remembered_directory():
+    """The first open sends an empty path; the server answers with its memory."""
+    script = _read(SCRIPT)
+    open_picker = _function_body(script, "openFilepick")
+
+    assert "loadDir(filepick.current || '')" in open_picker
+    assert "data-start" not in open_picker
+
+
 # --------------------------------------------------------------------------- #
 # Styles for the new blocks
 # --------------------------------------------------------------------------- #

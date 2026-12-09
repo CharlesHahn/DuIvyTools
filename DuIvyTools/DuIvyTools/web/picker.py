@@ -44,6 +44,8 @@ FILE_TYPES: Dict[str, List[Tuple[str, str]]] = {
 }
 
 #: Child script: one file dialog; a cancelled dialog writes the empty string.
+#: ``{initialdir}`` is the optional ``initialdir`` keyword, already quoted with
+#: ``repr`` so a path with spaces, quotes or backslashes cannot break the code.
 _DIALOG_SCRIPT = r"""
 import sys
 import tkinter as tk
@@ -53,7 +55,7 @@ root = tk.Tk()
 root.withdraw()
 root.attributes("-topmost", True)
 path = filedialog.askopenfilename(title="Select an input file",
-                                  filetypes={filetypes})
+                                  filetypes={filetypes}{initialdir})
 root.destroy()
 sys.stdout.write(path or "")
 """
@@ -76,11 +78,15 @@ def picker_available() -> bool:
     return True
 
 
-def pick_file(kind: str = "xvg", *, timeout: int = DIALOG_TIMEOUT) -> str:
+def pick_file(
+    kind: str = "xvg", *, initialdir: str = "", timeout: int = DIALOG_TIMEOUT
+) -> str:
     """Show the native file dialog and return the chosen path.
 
     Args:
         kind (str): one of the ``FILE_TYPES`` keys; selects the file type filter.
+        initialdir (str): directory the dialog opens on. Empty, or a path that is
+            not a directory, keeps Tk's own default (used on the first pick).
         timeout (int): seconds before the dialog process is killed.
 
     Returns:
@@ -91,17 +97,32 @@ def pick_file(kind: str = "xvg", *, timeout: int = DIALOG_TIMEOUT) -> str:
         RuntimeError: the dialog process failed or timed out (no display, no
             tkinter, or a Tk error).
     """
-    proc = _run_dialog(_script(kind), timeout)
+    proc = _run_dialog(_script(kind, initialdir), timeout)
     if proc.returncode != 0:
         raise RuntimeError(_last_error_line(proc.stderr))
     return proc.stdout.strip()
 
 
-def _script(kind: str) -> str:
-    """Inject the filetypes of one kind into the child process script."""
+def _script(kind: str, initialdir: str = "") -> str:
+    """Inject the filetypes and the opening directory into the child script."""
     if kind not in FILE_TYPES:
         raise ValueError(f"unsupported kind: {kind}")
-    return _DIALOG_SCRIPT.format(filetypes=repr(FILE_TYPES[kind]))
+    return _DIALOG_SCRIPT.format(
+        filetypes=repr(FILE_TYPES[kind]),
+        initialdir=_initial_dir_argument(initialdir),
+    )
+
+
+def _initial_dir_argument(initialdir: str) -> str:
+    """The ``initialdir`` keyword of the dialog call, or "" for Tk's default.
+
+    ``repr`` is the quoting: the child process parses the script as Python source,
+    so a path with spaces, quotes or backslashes must arrive as a valid string
+    literal, not as concatenated source text.
+    """
+    if not initialdir or not os.path.isdir(initialdir):
+        return ""
+    return ",\n                                  initialdir=" + repr(initialdir)
 
 
 def _run_dialog(script: str, timeout: int) -> subprocess.CompletedProcess:

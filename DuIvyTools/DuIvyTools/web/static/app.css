@@ -491,6 +491,135 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 
 .dropzone.is-empty .add-file { display: none; }
 
+/* ---------- Centre: grouped file editor (xvg_ave_bar) ---------- */
+
+/* One row is one comma joined group here, so the raw path inputs are replaced by
+   cards of file chips. The inputs stay in the DOM (they are the source of truth
+   the form submits) and are only hidden. */
+.dropzone.is-grouped .path-rows,
+.dropzone.is-grouped .add-file,
+.dropzone.is-grouped .dropzone-empty { display: none; }
+
+.group-hint {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.group-editor { margin-top: 8px; }
+
+.group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.group-card {
+  min-width: 0;
+  padding: 8px 9px 9px;
+  background: var(--surface-2);
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background .12s ease, border-color .12s ease, box-shadow .12s ease;
+}
+.group-card:hover {
+  background: var(--surface);
+  border-color: var(--accent);
+}
+.group-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.group-card.is-drop-target {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, .16);
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.group-title { font-size: 12px; font-weight: 650; color: var(--text); }
+.group-count { font-size: 11px; color: var(--muted); }
+.group-remove { margin-left: auto; }
+
+.group-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.group-empty { font-size: 11.5px; color: var(--muted); }
+.group-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 4px 2px 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: default;
+}
+.group-chip-name {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 11.5px var(--mono);
+  color: var(--text);
+}
+.group-chip-remove {
+  flex: none;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font: 11px/1.6 var(--font);
+  cursor: pointer;
+}
+.group-chip-remove:hover { color: var(--danger); background: var(--danger-soft); }
+.group-chip-remove:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.group-add-files { margin-top: 8px; }
+
+.group-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease, color .14s ease;
+}
+.group-add:hover,
+.group-add:focus-visible {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.group-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 /* ---------- Centre: chart ---------- */
 
 /* Result toolbar: output format, the download of the current main figure and
@@ -1601,6 +1730,7 @@ input.mono { font-family: var(--mono); font-size: 12px; }
   .filepick-panel { max-height: 88vh; }
   .dropzone-head { align-items: flex-start; }
   .dropzone-hint { flex-basis: 100%; order: 3; }
+  .group-chip-name { max-width: 150px; }
 }
 
 /* Hide legend: the switch sits under the label rows it disables. */

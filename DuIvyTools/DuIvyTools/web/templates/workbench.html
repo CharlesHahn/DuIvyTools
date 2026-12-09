@@ -143,7 +143,7 @@
   {% if page_notice %}<div class="banner banner-notice" id="pageNotice">{{ page_notice }}</div>{% endif %}
 
   {% if spec.input_kind != "none" %}
-  <div class="dropzone is-empty" id="dropzone" data-kind="{{ input_kinds|join(',') }}" data-multi-file="{{ '1' if (multi_input or spec.input_count > 1) else '0' }}">
+  <div class="dropzone is-empty{% if grouped_input %} is-grouped{% endif %}" id="dropzone" data-kind="{{ input_kinds|join(',') }}" data-multi-file="{{ '1' if (multi_input or spec.input_count > 1) else '0' }}">
     <div class="dropzone-head">
       <span class="dropzone-title">Files</span>
       <span class="dropzone-hint">Drop {{ input_hint }} files here, or click the card to choose</span>
@@ -151,7 +151,7 @@
     {% if input_roles %}
     <p class="dropzone-note">Row order matters: {{ input_roles|join(", ") }}. Each row is one role.</p>
     {% endif %}
-    {% if spec.name == "xvg_ave_bar" %}
+    {% if grouped_input %}
     <p class="dropzone-note">One row = one group. Separate files of a group with commas.</p>
     {% elif not input_required %}
     <p class="dropzone-note">This file input is optional: leave the file area empty to start from a new index file.</p>
@@ -162,7 +162,10 @@
     {% elif not multi_input %}
     <p class="dropzone-note">This command takes one file.</p>
     {% endif %}
-    <div class="path-rows" id="pathRows" role="group" aria-label="Input file paths">
+    {% if grouped_input %}
+    <p class="group-hint" id="groupHint">Each group is averaged; a group's files are its replicates.</p>
+    {% endif %}
+    <div class="path-rows" id="pathRows" role="group" aria-label="Input file paths"{% if grouped_input %} hidden{% endif %}>
       {% if input_roles %}
       {% for role in input_roles %}
       <div class="path-row" data-role="{{ role }}">
@@ -178,7 +181,13 @@
       </div>
       {% endif %}
     </div>
-    {% if multi_input or spec.input_count > 1 %}
+    {% if grouped_input %}
+    <section class="group-editor" id="groupEditor" aria-labelledby="groupHint">
+      <div class="group-list" id="groupList" role="list" aria-label="File groups"></div>
+      <button class="group-add" id="groupAdd" type="button">+ Add group</button>
+    </section>
+    {% endif %}
+    {% if (multi_input or spec.input_count > 1) and not grouped_input %}
     <button class="add-file" id="addFile" type="button"{% if input_roles %} hidden{% endif %}>
       <span class="add-file-plus" aria-hidden="true">+</span>
       <span>Add file</span>
@@ -355,7 +364,8 @@
   "param_modes": param_modes,
   "mode_dependencies": mode_dependencies[spec.name] if spec.name in mode_dependencies else {},
   "columns_shared": columns_shared,
-  "multi_input": multi_input
+  "multi_input": multi_input,
+  "grouped_input": grouped_input
 }|tojson }}</script>
 <script type="application/json" id="commandGuides">{{ command_guides|tojson }}</script>
 {% endblock %}

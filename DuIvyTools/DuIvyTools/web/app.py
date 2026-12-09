@@ -83,7 +83,7 @@ import uuid
 import webbrowser
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode
@@ -330,6 +330,12 @@ class _Context:
     style tab: one sheet per application, shared by every page it serves, and
     protected by ``style_lock`` because ``POST /api/style`` writes it while a
     render reads the same values to write the run directory sheet.
+
+    ``last_browse_dir`` is the last directory the user browsed in the server
+    dialog or picked a file from in the native one; both open there next time.
+    ``browse_lock`` guards that read-modify-write because request threads may
+    browse at the same time. It is separate from ``style_lock`` on purpose: the
+    two pieces of state have no reason to make each other wait.
     """
 
     store: dict[str, Any]
@@ -342,6 +348,8 @@ class _Context:
     style_preset: str
     style_values: dict[str, str]
     style_lock: threading.Lock
+    last_browse_dir: str = ""
+    browse_lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 def create_app(
@@ -365,8 +373,10 @@ def create_app(
             listing). It only reaches the template, which branches on it; the
             server itself accepts both API routes.
         browse_start: directory ``GET /api/list`` opens on when ``?path=`` is
-            empty. Empty means the current working directory, resolved once here
-            so a later chdir cannot move the browse start under the user.
+            empty and the last browsed directory is not usable (the first
+            browse, a removed directory, or one outside ``browse_root``). Empty
+            means the current working directory, resolved once here so a later
+            chdir cannot move the browse start under the user.
         browse_root: when set, the browse dialog cannot leave this directory and
             a path outside it is refused. Empty means the whole filesystem,
             which is what a loopback binding defaults to.
@@ -439,6 +449,60 @@ def _browse_root(root_arg: str) -> str:
 def _browse_start(browse_start: str) -> str:
     """The directory the browse dialog opens on: explicit path or the cwd."""
     return os.path.realpath(os.path.expanduser(browse_start or os.getcwd()))
+
+
+def _browse_origin(context: _Context) -> str:
+    """The directory the next browse opens on: the last one, else the start.
+
+    A remembered directory is reused only while it still exists and stays inside
+    ``browse_root``, so a ``--root`` session can never be moved outside by a
+    stale entry (or by a directory that was removed since it was visited).
+    """
+    with context.browse_lock:
+        remembered = context.last_browse_dir
+    if remembered and _inside_browse_root(context, remembered):
+        if os.path.isdir(remembered):
+            return remembered
+    return context.browse_start
+
+
+def _remember_browse_dir(context: _Context, path: str) -> None:
+    """Remember the directory to open next time; ignore unusable paths.
+
+    ``path`` names the directory itself or one file inside it (a picked file
+    remembers its parent). A path that does not exist, or that falls outside
+    ``browse_root``, leaves the previous memory untouched so ``--root`` keeps
+    its meaning.
+    """
+    directory = _browse_directory(path)
+    if not directory or not _inside_browse_root(context, directory):
+        return
+    with context.browse_lock:
+        context.last_browse_dir = directory
+
+
+def _browse_directory(path: str) -> str:
+    """The absolute directory one submitted path names; "" when it is unknown."""
+    raw = os.path.expanduser(str(path or "").strip())
+    if not raw:
+        return ""
+    absolute = os.path.realpath(raw)
+    if os.path.isdir(absolute):
+        return absolute
+    if os.path.isfile(absolute):
+        return os.path.dirname(absolute)
+    return ""
+
+
+def _inside_browse_root(context: _Context, directory: str) -> bool:
+    """Whether a directory is still reachable under the configured browse root."""
+    root = context.browse_root
+    if not root:
+        return True
+    if directory == root:
+        return True
+    boundary = root if root.endswith(os.sep) else root + os.sep
+    return directory.startswith(boundary)
 
 
 def _runs_root(runs_dir: str | None) -> Path:
@@ -1407,17 +1471,19 @@ def _api_list(
 
     The handler is synchronous on purpose: FastAPI runs it in the threadpool, so
     the directory walk of a slow filesystem never blocks the event loop.
-    ``path`` empty means the browse start of the application, which ``serve()``
-    set from ``--root`` (or from the current directory). Nothing is confined: the
-    tool is local and single user, and the listing only reads directory entries.
+    ``path`` empty means the directory the dialog opened on last time, falling
+    back to the browse start of the application, which ``serve()`` set from
+    ``--root`` (or from the current directory). Nothing is confined: the tool is
+    local and single user, and the listing only reads directory entries.
     ``kind`` may name several families joined by commas (``gro,ndx``): the union
     of their suffix lists is what a multi-family command offers.
     """
     context = _context(request)
     kinds = _browse_kinds(kind)
+    target = path or _browse_origin(context)
     try:
         listing = fsbrowse.list_directory(
-            path,
+            target,
             start=context.browse_start,
             root=context.browse_root,
             kind=kinds[0],
@@ -1427,7 +1493,7 @@ def _api_list(
             truncated = bool(listing["truncated"])
             for extra in kinds[1:]:
                 other = fsbrowse.list_directory(
-                    path,
+                    target,
                     start=context.browse_start,
                     root=context.browse_root,
                     kind=extra,
@@ -1440,6 +1506,7 @@ def _api_list(
                 files = files[:cap]
                 truncated = True
             listing = {**listing, "files": files, "truncated": truncated}
+        _remember_browse_dir(context, listing["path"])
         return listing
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
@@ -1449,18 +1516,26 @@ async def _api_pick(request: Request) -> Response:
     """Open the native dialog and return the picked path ("" when cancelled).
 
     The dialog blocks for as long as the user keeps it open, so it runs in the
-    threadpool. A headless host fails inside the child process and becomes a 400
-    instead of a request that never returns. A multi-family command registers one
-    combined file type filter (``*.gro *.ndx``) before the dialog opens, so both
-    of its suffixes are offered in one dialog.
+    threadpool. It starts in the directory the user browsed last (the browse
+    start the first time), and a successful pick remembers the parent of the
+    chosen file. A headless host fails inside the child process and becomes a
+    400 instead of a request that never returns. A multi-family command
+    registers one combined file type filter (``*.gro *.ndx``) before the dialog
+    opens, so both of its suffixes are offered in one dialog.
     """
+    context = _context(request)
     body_kind = _body_kind(await request.body())
     kinds = _browse_kinds(body_kind or request.query_params.get("kind", ""))
     try:
-        path = await run_in_threadpool(pick_file, _picker_kind(kinds))
+        path = await run_in_threadpool(
+            pick_file, _picker_kind(kinds), initialdir=_browse_origin(context)
+        )
     except (RuntimeError, ValueError, OSError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
-    return JSONResponse({"path": _picked_path(path)})
+    picked = _picked_path(path)
+    if picked:
+        _remember_browse_dir(context, picked)
+    return JSONResponse({"path": picked})
 
 
 def _picked_path(path: str) -> str:
@@ -1883,7 +1958,8 @@ def _page_context(context: _Context, request: Request) -> dict[str, Any]:
 
     ``browse_mode`` and ``browse_start`` are fixed for the application lifetime:
     the page uses them to decide between the native dialog button and its own
-    directory dialog, and the latter opens on ``browse_start``.
+    directory dialog; the browser dialog opens on the directory the server
+    remembers (``browse_start`` before the first browse).
     """
     return {
         "browse_mode": context.browse_mode,
@@ -1905,8 +1981,10 @@ def _workbench_model(spec: core.CommandSpec) -> dict[str, Any]:
     labels the fixed rows of a two/three file command, ``formats`` is the closed
     list of image formats the command may write, ``param_modes`` turns mode
     driven fields off (a parameter missing from the mapping is always
-    available), and ``mode_dependencies`` does the same for the commands whose
-    controlling value is not ``-m``. All four are plain JSON data.
+    available), ``mode_dependencies`` does the same for the commands whose
+    controlling value is not ``-m``, and ``grouped_input`` tells the file area
+    that one row is a comma joined group of replicates rather than one file.
+    All five are plain JSON data.
     """
     visible, advanced = _param_layout(spec)
     return {
@@ -1916,6 +1994,7 @@ def _workbench_model(spec: core.CommandSpec) -> dict[str, Any]:
         "placeholders": _placeholders(spec),
         "columns_shared": core.shares_columns(spec),
         "multi_input": _accepts_multiple(spec),
+        "grouped_input": core.takes_file_groups(spec),
         "input_roles": list(spec.input_roles),
         "formats": list(spec.formats),
         "output_template": spec.output_template,
