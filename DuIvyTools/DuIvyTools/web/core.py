@@ -15,9 +15,11 @@ tuning the form keeps collapsed. Nothing here reads a file: ``inspect.py`` reads
 only the header of an input to pre-fill the form, and the command line stays the
 only thing that parses one.
 
-Two families of commands are exposed. Plotting commands end in a matplotlib
-figure. Plain commands (``figure=False``) produce text on stdout or a file
-instead, so the page shows their log and offers the produced files for download.
+Two families of commands are exposed. Plotting commands end in a figure, drawn
+by matplotlib (the default engine, saved as an image) or by plotly (one
+interactive HTML file). Plain commands (``figure=False``) produce text on stdout
+or a file instead, so the page shows their log and offers the produced files for
+download.
 A command carries the input families it reads in ``input_kinds`` (one or more of
 ``xvg``, ``xpm``, ``dat``, ``ndx``, ``gro``, or ``none``); ``input_kind`` stays
 as the primary family for the pages that need a single name. ``input_required``
@@ -52,7 +54,11 @@ if base not in sys.path:
 # Constants
 # --------------------------------------------------------------------------- #
 
-FIGURE_ENGINE = "matplotlib"
+#: Engine a figure command runs on when a render does not name one, and the one
+#: the page opens on. ``plotly`` is the second engine: it writes one interactive
+#: HTML file instead of a raster/vector image.
+DEFAULT_ENGINE = "matplotlib"
+FIGURE_ENGINES: tuple[str, ...] = ("matplotlib", "plotly")
 
 #: The one input suffix table of the web layer. Every command declares its
 #: ``accepts`` from it, and the upload list, the browser filter and the native
@@ -110,6 +116,9 @@ DEFAULT_FIGURE_FORMAT = "png"
 
 ARTIFACT_IMAGE_SUFFIXES: frozenset[str] = frozenset({".png", ".svg"})
 ARTIFACT_DOCUMENT_SUFFIXES: frozenset[str] = frozenset({".pdf"})
+#: A plotly figure is one self-contained HTML page, so it is neither an image nor
+#: a plain text artifact: the page mounts it as its own interactive view.
+ARTIFACT_HTML_SUFFIXES: frozenset[str] = frozenset({".html"})
 ARTIFACT_TEXT_SUFFIXES: frozenset[str] = frozenset(
     {".csv", ".dat", ".xvg", ".xpm", ".ndx", ".mdp", ".style", ".mplstyle",
      ".gpstyle", ".json", ".txt"}
@@ -360,10 +369,10 @@ class CommandSpec:
       ``dssp`` residue numbers). The page therefore renders a plain text field
       per row instead of the inspected column checkboxes.
 
-    ``figure`` is ``True`` for a command whose result is a matplotlib figure and
-    ``False`` for a plain command whose result is text or a file. ``build_argv``
-    only adds ``-ns`` / ``-eg`` / an image ``-o`` to a figure command, and
-    ``app.py`` only writes the style sheet for one.
+    ``figure`` is ``True`` for a command whose result is a figure and ``False``
+    for a plain command whose result is text or a file. ``build_argv`` only adds
+    ``-ns`` / ``-eg`` / an output ``-o`` to a figure command, and ``app.py``
+    only writes the matplotlib style sheet for one.
 
     ``input_kinds`` names every input family the command reads, in the order the
     file area lists them; each entry is one key of ``INPUT_SUFFIXES``. The first
@@ -400,9 +409,12 @@ class CommandSpec:
     of a fixed-count command (``xpm_diff`` is ``("minuend", "subtrahend")``), so
     the file area can label the rows instead of saying "input 1". ``formats`` is
     the closed set of image formats the command may write; a request for any
-    other format is a field error. ``param_modes`` maps a parameter name to the
-    ``-m`` values it applies to (an empty tuple at a parameter means "always
-    available"); the page passes it to the client for the mode driven fields.
+    other format is a field error. ``engines`` is the closed set of plotting
+    engines the command may run on: every figure command offers ``matplotlib``
+    and ``plotly``, while a plain command keeps the default and never reads the
+    field. ``param_modes`` maps a parameter name to the ``-m`` values it applies
+    to (an empty tuple at a parameter means "always available"); the page passes
+    it to the client for the mode driven fields.
     """
 
     name: str
@@ -429,6 +441,7 @@ class CommandSpec:
     label_mode: str = "file"
     input_roles: tuple[str, ...] = ()
     formats: tuple[str, ...] = FIGURE_FORMATS
+    engines: tuple[str, ...] = (DEFAULT_ENGINE,)
     output_template: str = ""
     param_modes: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
@@ -777,6 +790,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("legend_location", default="inside"),
             _P("legend_ncol"),
         ),
+        engines=FIGURE_ENGINES,
         example="dit xvg_show -f RMSD.xvg",
     ),
     CommandSpec(
@@ -826,6 +840,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("legend_location", default="inside"),
             _P("legend_ncol"),
         ),
+        engines=FIGURE_ENGINES,
         example="dit xvg_compare -f RMSD.xvg Gyrate.xvg -c 1 1 -l RMSD(nm) Gyrate(nm)",
     ),
     CommandSpec(
@@ -875,6 +890,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
                 " modes, which use a kernel density estimate",
             ),
         ),
+        engines=FIGURE_ENGINES,
         example="dit xvg_show_distribution -f RMSD.xvg Gyrate.xvg -c 1 1",
     ),
     CommandSpec(
@@ -924,6 +940,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("legend_location", default="inside"),
             _P("legend_ncol"),
         ),
+        engines=FIGURE_ENGINES,
         example="dit xvg_show_scatter -f Gyrate.xvg -c 1,2",
     ),
     CommandSpec(
@@ -966,6 +983,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("legend_location", default="outside"),
             _P("legend_ncol"),
         ),
+        engines=FIGURE_ENGINES,
         example="dit xvg_show_stack -f dssp_sc.xvg -c 2-7",
     ),
     CommandSpec(
@@ -1013,6 +1031,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("colorbar_location"),
             _P("mode", choices=("withoutScatter",)),
         ),
+        engines=FIGURE_ENGINES,
         example="dit xvg_box_compare -f RMSD.xvg -c 1 -cmap jet --alpha 1.0",
     ),
     CommandSpec(
@@ -1053,6 +1072,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("legend_ncol"),
             _P("additional_list", note="Auto"),
         ),
+        engines=FIGURE_ENGINES,
         example="dit xvg_ave_bar -f 0_0.xvg,0_1.xvg,0_2.xvg 1_0.xvg,1_1.xvg,1_2.xvg"
                 " -c 1,2 -l MD_0 MD_1 -al data_1 data_2 -csv ave_bar.csv",
     ),
@@ -1076,6 +1096,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("x_precision"),
             _P("y_precision"),
         ),
+        engines=FIGURE_ENGINES,
         example="dit xvg_rama -f rama.xvg",
     ),
     # ---------------------------------------------------------------- xpm ---
@@ -1126,6 +1147,7 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             _P("interpolation"),
             _P("interpolation_fold"),
         ),
+        engines=FIGURE_ENGINES,
         example="dit xpm_show -f FEL.xpm",
     ),
     # -------------------------------------------------------------- plain ---
@@ -2278,8 +2300,37 @@ def _validate_files(param: ParamSpec, value: object) -> FieldError | None:
 
 
 # --------------------------------------------------------------------------- #
-# argv assembly
+# Figure engines and formats
 # --------------------------------------------------------------------------- #
+
+
+def engines_for(spec: CommandSpec) -> tuple[str, ...]:
+    """Return the plotting engines one command can run on.
+
+    Every figure command offers ``FIGURE_ENGINES``; a plain command keeps the
+    default tuple because it has no engine concept at all.
+    """
+    return spec.engines
+
+
+def formats_for(spec: CommandSpec, engine: str) -> tuple[str, ...]:
+    """Return the output formats one engine can write for one command.
+
+    ``matplotlib`` keeps the per command ``formats`` (``xvg_rama`` is PNG only);
+    ``plotly`` always writes one interactive HTML file, whatever the command's
+    image formats are.
+
+    Raises:
+        ValueError: if the engine is not one of ``spec.engines``.
+    """
+    if engine not in spec.engines:
+        raise ValueError(
+            f"{spec.name}: engine must be one of: "
+            + " / ".join(spec.engines)
+        )
+    if engine == "plotly":
+        return ("html",)
+    return spec.formats
 
 
 def figure_format(raw: object = None) -> str:
@@ -2302,24 +2353,46 @@ def figure_format(raw: object = None) -> str:
     return text
 
 
-def command_format(spec: CommandSpec, raw: object = None) -> str:
-    """Validate a figure format against the format list of one command.
+def command_format(
+    spec: CommandSpec,
+    format_name: object = None,
+    engine: str = DEFAULT_ENGINE,
+) -> str:
+    """Validate a figure format against the engine and format list of a command.
 
-    ``xvg_rama`` only ever writes PNG (``Visualizer_matplotlib`` hardcodes the
-    suffix), so its ``formats`` is ``("png",)`` while every other figure command
-    offers the full ``FIGURE_FORMATS``. A blank value still means ``png``.
+    ``matplotlib`` keeps the historical rules: ``xvg_rama`` only ever writes PNG
+    (``Visualizer_matplotlib`` hardcodes the suffix), so its ``formats`` is
+    ``("png",)`` while every other figure command offers the full
+    ``FIGURE_FORMATS``. A blank value still means ``png``.
+
+    ``plotly`` writes one interactive HTML file: a blank value means ``html`` and
+    every other value is refused instead of reaching the CLI as an image suffix.
 
     Args:
         spec (CommandSpec): the command the request is for.
-        raw (object): the ``format`` member of a render request, or ``None``.
+        format_name (object): the ``format`` member of a render request, or ``None``.
+        engine (str): ``matplotlib`` or ``plotly``; both only for a figure command.
 
     Returns:
         str: the format name to build the ``-o`` from.
 
     Raises:
-        ValueError: if the format is unknown, or known but not allowed by ``spec``.
+        ValueError: if the engine is not declared by ``spec``, the format is
+            unknown, or known but not allowed by that engine.
     """
-    text = figure_format(raw)
+    if engine not in spec.engines:
+        raise ValueError(
+            f"{spec.name}: engine must be one of: "
+            + " / ".join(spec.engines)
+        )
+    if engine == "plotly":
+        text = "" if format_name is None else str(format_name).strip()
+        if text and text != "html":
+            raise ValueError(
+                f"{spec.name}: the plotly engine writes html, not {text!r}"
+            )
+        return "html"
+    text = figure_format(format_name)
     if text not in spec.formats:
         raise ValueError(
             f"{spec.name}: figure format must be one of: "
@@ -2328,11 +2401,17 @@ def command_format(spec: CommandSpec, raw: object = None) -> str:
     return text
 
 
+# --------------------------------------------------------------------------- #
+# argv assembly
+# --------------------------------------------------------------------------- #
+
+
 def build_argv(
     spec: CommandSpec,
     form: Mapping[str, object],
     run_dir: str | os.PathLike[str],
-    format_name: str = DEFAULT_FIGURE_FORMAT,
+    format_name: object = None,
+    engine: str = DEFAULT_ENGINE,
 ) -> list[str]:
     """Build the argv of one run, with every output path forced into ``run_dir``.
 
@@ -2340,12 +2419,14 @@ def build_argv(
     no module name: ``jobs.py`` prepends ``[sys.executable, "<DIT.py>"]`` and runs
     the result with ``cwd=run_dir``.
 
-    A figure command gets ``-ns`` (never open a window), ``-eg matplotlib`` (the
-    only engine whose ``final()`` saves) and an ``-o`` inside ``run_dir``; the
-    suffix of that ``-o`` is the requested figure format, ``png`` by default. The
-    three that can also dump a table get an explicit ``-csv``.
+    A figure command gets ``-ns`` (never open a window), ``-eg <engine>`` and an
+    ``-o`` inside ``run_dir``. In ``matplotlib`` the suffix of that ``-o`` is the
+    requested figure format, ``png`` by default; ``plotly`` always writes one
+    interactive HTML file, so its suffix is ``html`` and ``-eg plotly`` reaches
+    the CLI. The three that can also dump a table get an explicit ``-csv``.
 
-    A plain command gets none of the figure flags. When it declares
+    A plain command gets none of the figure flags: the engine never reaches its
+    argv, so its argv is exactly what it was before plotly existed. When it declares
     ``requires_output`` the server appends ``-o <run_dir>/<name>`` itself, where
     ``name`` is ``output_template`` expanded from the stem of the first input
     file (``xpm2csv`` writes ``dit_<stem>.csv`` exactly like DIT's own default)
@@ -2364,18 +2445,27 @@ def build_argv(
         spec (CommandSpec): the command to run.
         form (Mapping[str, object]): field id -> submitted value.
         run_dir (str | os.PathLike[str]): the per-job scratch directory.
-        format_name (str): ``"png"``, ``"svg"`` or ``"pdf"``; ``png`` when omitted
-            and ignored for a plain command.
+        format_name (object): ``"png"``, ``"svg"`` or ``"pdf"`` for matplotlib
+            and ``"html"`` for plotly; omitted (``None``) means the engine's own
+            default, i.e. ``png`` or ``html``. Ignored for a plain command.
+        engine (str): ``matplotlib`` or ``plotly``; it must be one of
+            ``spec.engines``. A plain command never passes it to the CLI.
 
     Returns:
         list[str]: the argv, ready to be prefixed by the interpreter.
 
     Raises:
-        ValueError: if ``format_name`` is not a supported figure format, a fixed
-            input count is not met, a rendered output is a path rather than a
-            name, or ``requires_output`` names no usable artifact name.
+        ValueError: if the engine is not declared by ``spec``, ``format_name`` is
+            not supported by that engine, a fixed input count is not met, a
+            rendered output is a path rather than a name, or ``requires_output``
+            names no usable artifact name.
     """
-    suffix = command_format(spec, format_name) if spec.figure else ""
+    if engine not in spec.engines:
+        raise ValueError(
+            f"{spec.name}: engine must be one of: "
+            + " / ".join(spec.engines)
+        )
+    suffix = command_format(spec, format_name, engine) if spec.figure else ""
     target_dir = Path(os.path.realpath(str(run_dir)))
     if spec.input_count:
         count = len(submitted_inputs(spec, form))
@@ -2419,7 +2509,7 @@ def build_argv(
             [
                 "-ns",
                 "-eg",
-                FIGURE_ENGINE,
+                engine,
                 "-o",
                 str(target_dir / f"{spec.name}.{suffix}"),
             ]
@@ -2720,13 +2810,17 @@ def _artifact_kind(filename: str) -> str:
     """Classify one produced file for the result panel.
 
     ``.png`` / ``.svg`` stay ``"image"`` because a browser can render them in an
-    ``<img>``; a ``.pdf`` is a ``"document"``, offered as a download instead.
+    ``<img>``; a ``.pdf`` is a ``"document"``, offered as a download instead; a
+    ``.html`` is the interactive figure of the plotly engine, which the page
+    embeds on its own.
     """
     suffix = os.path.splitext(filename)[1].lower()
     if suffix in ARTIFACT_IMAGE_SUFFIXES:
         return "image"
     if suffix in ARTIFACT_DOCUMENT_SUFFIXES:
         return "document"
+    if suffix in ARTIFACT_HTML_SUFFIXES:
+        return "html"
     if suffix in ARTIFACT_TEXT_SUFFIXES:
         return "text"
     return "other"
@@ -2743,7 +2837,7 @@ def scan_artifacts(run_dir: str | os.PathLike[str]) -> list[Artifact]:
 
     Returns:
         list[Artifact]: artifacts sorted by relative path, each with size and kind
-        in ``{"image", "document", "text", "other"}``.
+        in ``{"image", "document", "html", "text", "other"}``.
     """
     root = Path(os.path.realpath(str(run_dir)))
     artifacts: list[Artifact] = []

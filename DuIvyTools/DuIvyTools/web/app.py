@@ -8,9 +8,10 @@ parameters of the selected command plus the one button that runs it on the right
 Plotting commands draw a figure; plain commands (``figure=False``) print text or
 write a file, so their result area is a log pane plus the download list. The right column has two tabs: the command options of the selected
 command, and the Plot style sheet of the session. The style sheet is edited
-through ``POST /api/style`` (state only) and is written into the run directory
-as ``{preset}.mplstyle`` when a run starts, where DIT's own ``load_style()``
-picks it up. The file area is path driven: every input row is one absolute path
+through ``POST /api/style`` (state only) and is written into a matplotlib run
+directory as ``{preset}.mplstyle`` when a run starts, where DIT's own
+``load_style()`` picks it up; a plotly run ignores the sheet and writes one
+interactive ``.html`` file instead. The file area is path driven: every input row is one absolute path
 the user browsed through the native dialog (picker mode), through the browser
 dialog backed by ``fsbrowse.py`` (server mode), dropped onto the page (a copy is
 stored under ``<runs>/uploads``) or typed by hand. Several commands take more
@@ -53,7 +54,8 @@ Template contract (variable names ``workbench.html`` relies on):
   ``browse_mode``, ``browse_start``, ``values`` (the
   argparse defaults of the command), ``placeholders``, ``columns_shared``;
 * ``visible_params`` / ``advanced_params`` (``ParamSpec`` objects, data tier
-  first);
+  first), plus ``engines``, ``engine_formats``, ``default_engine`` and
+  ``mode_options`` (the engine switch contract of a figure command);
 * ``commands`` (the left column entries), ``page_notice`` (a banner the plain
   command may need, empty otherwise), ``error``;
 * ``param_docs`` (the merged bilingual entry of every rendered parameter, keyed
@@ -213,6 +215,16 @@ MODE_DEPENDENCIES: dict[str, dict[str, tuple[str, ...]]] = {
     "xpm_show": {"interpolation_fold": ("pcolormesh", "3d", "contour")},
 }
 
+#: Modes each plotting engine offers, sent to the client as ``mode_options``.
+#: The empty string is the engine's own default: matplotlib draws ``imshow``,
+#: plotly falls back on ``pcolormesh``. Only ``xpm_show`` needs the mapping.
+ENGINE_MODE_OPTIONS: dict[str, dict[str, tuple[str, ...]]] = {
+    "xpm_show": {
+        core.DEFAULT_ENGINE: ("", "pcolormesh", "3d", "contour"),
+        "plotly": ("", "pcolormesh", "3d", "contour"),
+    }
+}
+
 #: Hint rendered under ``-c``. It is a UI note, not a replacement for the help
 #: text: the panel offers the columns of the inspected files, and this line only
 #: explains the spelling of a hand typed row.
@@ -295,6 +307,10 @@ BAD_FILES = "files must be a list of file paths"
 NO_FILES = "select at least one file"
 ONE_FILE_ONLY = "this command takes one file; {} were given"
 NO_CHART = "this job has no image artifact"
+PLOTLY_NO_IMSHOW = (
+    "xpm_show: the plotly engine does not support imshow;"
+    " use pcolormesh, 3d or contour"
+)
 COLUMN_MISMATCH = "fill one column row per file ({} files)"
 COLUMNS_ONE_LINE = "this field holds one expression; {} rows were given"
 DSSP_COLUMNS_INVALID = (
@@ -796,12 +812,19 @@ async def _api_render(request: Request) -> Response:
     supplied by the browser. Only a click on the Draw button reaches this route,
     and ``replace=True`` retires a still running job, so repeated clicks cannot
     stack up runs.
+
+    ``engine`` is optional and defaults to ``matplotlib``; a pair the command
+    does not declare (an unknown engine, or ``plotly`` on a plain command) is a
+    field error on ``engine`` before any path is resolved. A figure command also
+    owns the format: plotly has to be asked for ``html``, and ``xpm_show`` has
+    no ``imshow`` mode on plotly.
     """
     context = _context(request)
     payload = await _json_body(request)
     spec, files, values = _render_request(payload)
-    if spec.figure:
-        format_name, format_error = _render_format(spec, payload)
+    engine, engine_error = _render_engine(spec, payload)
+    if spec.figure and engine_error is None:
+        format_name, format_error = _render_format(spec, payload, engine)
     else:
         # A plain command has no image to save, so an unrelated format member
         # must not reject an otherwise valid run.
@@ -809,13 +832,18 @@ async def _api_render(request: Request) -> Response:
     form, errors = _render_form(spec, files, values)
     if format_error is not None:
         errors.insert(0, format_error)
+    if engine_error is not None:
+        errors.insert(0, engine_error)
+    mode_error = _engine_mode_error(spec, form, engine)
+    if mode_error is not None:
+        errors.append(mode_error)
     if not errors:
         errors = core.validate(spec, form)
     if errors:
         return JSONResponse(
             {"errors": _field_errors_payload(errors)}, status_code=400
         )
-    return _start_render(context, spec, form, format_name)
+    return _start_render(context, spec, form, format_name, engine)
 
 
 async def _api_style(request: Request) -> Response:
@@ -909,22 +937,67 @@ def _render_request(
     return spec, files, values
 
 
-def _render_format(
+def _render_engine(
     spec: core.CommandSpec,
     payload: Mapping[str, object],
 ) -> tuple[str, core.FieldError | None]:
+    """The requested plotting engine, or the field error that rejects it.
+
+    The member is optional: an absent or blank ``engine`` means the default
+    ``matplotlib``, so every existing client keeps working. The value must be
+    one of ``spec.engines``; plotly on a plain command is refused here instead
+    of reaching the argv.
+    """
+    raw = payload.get("engine")
+    engine = core.DEFAULT_ENGINE if raw is None else str(raw).strip()
+    if not engine:
+        engine = core.DEFAULT_ENGINE
+    if engine in spec.engines:
+        return engine, None
+    return core.DEFAULT_ENGINE, core.FieldError(
+        "engine",
+        f"{spec.name}: engine must be one of: " + " / ".join(spec.engines),
+    )
+
+
+def _render_format(
+    spec: core.CommandSpec,
+    payload: Mapping[str, object],
+    engine: str,
+) -> tuple[str, core.FieldError | None]:
     """The requested figure format, or the field error that rejects it.
 
-    The member is optional: an absent or blank ``format`` means ``png``, so every
-    existing client keeps working. The value must be one of the three names
-    ``core`` advertises *and* one the command can actually write: ``xvg_rama``
-    only saves PNG, so asking it for SVG is a client error on the ``format``
-    field instead of a run that silently writes a different file.
+    The member is optional: an absent or blank ``format`` means the default of
+    the selected engine (``png`` for matplotlib, ``html`` for plotly), so every
+    existing client keeps working. For matplotlib the value must be one of the
+    three names ``core`` advertises *and* one the command can actually write:
+    ``xvg_rama`` only saves PNG, so asking it for SVG is a client error on the
+    ``format`` field instead of a run that silently writes a different file.
+    Plotly only writes HTML, so any other format is refused the same way.
     """
     try:
-        return core.command_format(spec, payload.get("format")), None
+        return core.command_format(spec, payload.get("format"), engine), None
     except ValueError as error:
         return core.DEFAULT_FIGURE_FORMAT, core.FieldError("format", str(error))
+
+
+def _engine_mode_error(
+    spec: core.CommandSpec,
+    form: Mapping[str, object],
+    engine: str,
+) -> core.FieldError | None:
+    """Refuse a mode the selected engine does not implement.
+
+    ``xpm_show`` is the only command whose modes differ by engine: matplotlib
+    draws the matrix with ``imshow``, plotly has no such mode and falls back on
+    ``pcolormesh``. A request that names ``imshow`` on plotly would otherwise
+    silently draw a pcolormesh, so it is a field error on ``mode``.
+    """
+    if spec.name != "xpm_show" or engine != "plotly":
+        return None
+    if str(form.get("mode") or "").strip() != "imshow":
+        return None
+    return core.FieldError("mode", PLOTLY_NO_IMSHOW)
 
 
 def _start_render(
@@ -932,18 +1005,20 @@ def _start_render(
     spec: core.CommandSpec,
     form: Mapping[str, object],
     format_name: str = core.DEFAULT_FIGURE_FORMAT,
+    engine: str = core.DEFAULT_ENGINE,
 ) -> Response:
     """Mint the run directory, drop the style sheet in, build argv, launch.
 
-    Only a figure command receives the session style sheet: a plain command does
-    not plot, and a stray ``.mplstyle`` in its run directory would only become an
-    artifact the interface never asked for.
+    Only a matplotlib figure command receives the session style sheet: a plain
+    command does not plot, and the plotly engine ignores ``.mplstyle`` entirely,
+    so a stray sheet in its run directory would only become an artifact the
+    interface never asked for.
     """
     try:
         run_dir = _new_run_dir(context.runs_root)
-        if spec.figure:
+        if spec.figure and engine == core.DEFAULT_ENGINE:
             _write_style_file(context, run_dir)
-        argv = core.build_argv(spec, form, run_dir, format_name)
+        argv = core.build_argv(spec, form, run_dir, format_name, engine)
         job = context.manager.start(
             spec.name,
             argv,
@@ -1813,43 +1888,76 @@ async def _json_body(request: Request) -> dict[str, Any]:
 # Chart and download
 # --------------------------------------------------------------------------- #
 
+#: A plotly figure is a self-contained page whose inline scripts draw the chart.
+#: ``/chart`` serves it in a sandbox that may run those scripts but can load
+#: nothing but data URIs, and the artifact is re-scanned on every request anyway,
+#: so it is never cached. ``SAMEORIGIN`` overrides the global ``DENY`` so the
+#: page can embed the interactive figure in its own frame.
+INTERACTIVE_HEADERS: dict[str, str] = {
+    "Content-Security-Policy": (
+        "sandbox allow-scripts; default-src 'none'; "
+        "script-src 'unsafe-inline' 'unsafe-eval'; "
+        "style-src 'unsafe-inline'; img-src data: blob:; font-src data:"
+    ),
+    "X-Frame-Options": "SAMEORIGIN",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": PAGE_CACHE_CONTROL,
+}
+
 
 def _chart(request: Request, job_id: str, name: str = "") -> Response:
-    """Serve the first image a job produced, or one image by its name.
+    """Serve one figure a job produced: an image, or a plotly HTML file.
 
-    An empty ``name`` keeps the original first-image behaviour. A non-empty
-    ``name`` must be the exact ``rel_path`` of one of this job's image
-    artifacts: the scan is the whitelist, so the route never turns a request
-    into an arbitrary read inside (or outside) the run directory.
+    An empty ``name`` keeps the original first-image behaviour and falls back to
+    the first HTML artifact when the job produced no image (a plotly run). A
+    non-empty ``name`` must be the exact ``rel_path`` of one of this job's image
+    or HTML artifacts: the scan is the whitelist, so the route never turns a
+    request into an arbitrary read inside (or outside) the run directory.
+
+    An image keeps the historical ``no-store`` response. HTML is served as
+    ``text/html`` with the sandbox CSP below, because the file carries inline
+    plotly scripts that must run, while nothing external may be loaded.
 
     A render replaces the figure behind the same job id only in the sense that
     the client asks again with a new ``?v=``; browsers must not reuse the old
     bytes, hence the explicit ``no-store`` (the page policy, spelled out here
-    because an image request is the one a browser is most eager to cache).
+    because a figure request is the one a browser is most eager to cache).
     """
     job = _context(request).manager.get(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail=JOB_NOT_FOUND)
-    images = [
-        artifact
-        for artifact in core.scan_artifacts(job.run_dir)
-        if artifact.kind == "image"
-    ]
-    if not images:
-        raise HTTPException(status_code=404, detail=NO_CHART)
+    artifacts = core.scan_artifacts(job.run_dir)
+    images = [artifact for artifact in artifacts if artifact.kind == "image"]
+    interactives = [artifact for artifact in artifacts if artifact.kind == "html"]
     if name:
         matches = [artifact for artifact in images if artifact.rel_path == name]
+        interactive = False
+        if not matches:
+            matches = [
+                artifact for artifact in interactives if artifact.rel_path == name
+            ]
+            interactive = True
         if not matches:
             raise HTTPException(status_code=404, detail=NO_CHART)
-        relative = matches[0].rel_path
+        chosen = matches[0]
+    elif images:
+        chosen, interactive = images[0], False
+    elif interactives:
+        chosen, interactive = interactives[0], True
     else:
-        relative = images[0].rel_path
+        raise HTTPException(status_code=404, detail=NO_CHART)
     try:
-        target = core.confine(job.run_dir, relative)
+        target = core.confine(job.run_dir, chosen.rel_path)
     except core.OutOfRoot:
         raise HTTPException(status_code=404, detail=NO_CHART) from None
     if not target.is_file():
         raise HTTPException(status_code=404, detail=NO_CHART)
+    if interactive:
+        return FileResponse(
+            target,
+            media_type="text/html",
+            headers=dict(INTERACTIVE_HEADERS),
+        )
     return FileResponse(
         target,
         media_type=_media_type(target.name),
@@ -1979,12 +2087,15 @@ def _workbench_model(spec: core.CommandSpec) -> dict[str, Any]:
 
     The last group of members is the frozen client contract: ``input_roles``
     labels the fixed rows of a two/three file command, ``formats`` is the closed
-    list of image formats the command may write, ``param_modes`` turns mode
+    list of image formats the command may write, ``engines`` /
+    ``engine_formats`` / ``default_engine`` tell the engine switch which output
+    each engine produces, ``mode_options`` narrows the ``-m`` choices per engine
+    (empty for every command but ``xpm_show``), ``param_modes`` turns mode
     driven fields off (a parameter missing from the mapping is always
     available), ``mode_dependencies`` does the same for the commands whose
     controlling value is not ``-m``, and ``grouped_input`` tells the file area
     that one row is a comma joined group of replicates rather than one file.
-    All five are plain JSON data.
+    All of them are plain JSON data.
     """
     visible, advanced = _param_layout(spec)
     return {
@@ -1997,6 +2108,16 @@ def _workbench_model(spec: core.CommandSpec) -> dict[str, Any]:
         "grouped_input": core.takes_file_groups(spec),
         "input_roles": list(spec.input_roles),
         "formats": list(spec.formats),
+        "engines": list(core.engines_for(spec)),
+        "engine_formats": {
+            engine: list(core.formats_for(spec, engine))
+            for engine in core.engines_for(spec)
+        },
+        "default_engine": core.DEFAULT_ENGINE,
+        "mode_options": {
+            engine: list(modes)
+            for engine, modes in ENGINE_MODE_OPTIONS.get(spec.name, {}).items()
+        },
         "output_template": spec.output_template,
         "param_modes": {
             name: list(modes) for name, modes in spec.param_modes.items()
@@ -2241,8 +2362,9 @@ def _job_payload(job: Job) -> dict[str, Any]:
 
     ``started`` is the wall clock time the job was created, i.e. Unix seconds;
     ``elapsed`` is the monotonic duration the runner measured, rounded like the
-    detail route reports it. ``images`` is the image subset of ``artifacts``,
-    carrying only the two members ``/chart/{job_id}`` needs to address one.
+    detail route reports it. ``images`` and ``interactives`` are the image and
+    HTML subsets of ``artifacts``, carrying only the two members
+    ``/chart/{job_id}`` needs to address one.
     """
     artifacts = core.scan_artifacts(job.run_dir)
     return {
@@ -2256,6 +2378,11 @@ def _job_payload(job: Job) -> dict[str, Any]:
             {"name": artifact.name, "rel_path": artifact.rel_path}
             for artifact in artifacts
             if artifact.kind == "image"
+        ],
+        "interactives": [
+            {"name": artifact.name, "rel_path": artifact.rel_path}
+            for artifact in artifacts
+            if artifact.kind == "html"
         ],
         "artifacts": [_artifact_payload(artifact) for artifact in artifacts],
     }

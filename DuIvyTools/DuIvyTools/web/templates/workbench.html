@@ -204,6 +204,16 @@
 
   <h2 class="result-title" id="resultTitle" tabindex="-1">Result</h2>
   <div class="result-toolbar">
+    <label class="engine-field" id="engineField" for="engineSelect" {% if engines|length < 2 %}hidden{% endif %}>
+      <span class="engine-label">Output</span>
+      <select id="engineSelect" name="engine">
+        {% for engine in engines %}
+        <option value="{{ engine }}"{% if engine == default_engine %} selected{% endif %}>
+          {{ "Interactive (plotly)" if engine == "plotly" else "Static (matplotlib)" }}
+        </option>
+        {% endfor %}
+      </select>
+    </label>
     {% if spec.figure %}
     {% if formats|length > 1 %}
     <label class="format-field" for="formatSelect">
@@ -225,6 +235,7 @@
     {% endif %}
     <span class="result-toolbar-spacer"></span>
     <a class="btn btn-sm" id="chartDownload" href="#" download hidden>Download</a>
+    <a class="btn btn-sm" id="chartOpen" target="_blank" rel="noopener" hidden>Open</a>
     <button class="btn btn-sm btn-ghost" type="button" id="clearStateBtn" title="Clear the saved paths and parameters of this command">Clear</button>
   </div>
   <p class="result-status" id="resultStatus" role="status" aria-live="polite" hidden></p>
@@ -237,6 +248,8 @@
       <span class="chart-pdf-title">PDF ready — download it</span>
       <a class="btn btn-sm" id="pdfDownload" href="#" download>Download PDF</a>
     </div>
+    <iframe class="chart-frame" id="chartFrame" title="Interactive figure"
+            sandbox="allow-scripts allow-downloads" hidden></iframe>
     <div class="chart-overlay" id="chartOverlay" hidden>
       <span class="spinner"></span>
       <div class="overlay-body">
@@ -334,6 +347,7 @@
     {% endif %}
   </div>
   <div class="params-body" id="stylePanel" role="tabpanel" aria-labelledby="tabStyle" hidden>
+    <p class="style-engine-note" id="styleEngineNote" hidden>Plotly uses its bundled template (DIT.json); matplotlib style fields do not apply.</p>
     <p class="style-shared-note">This style sheet is shared by every tab of this browser session.</p>
     {% include "_style.html" %}
   </div>
@@ -361,6 +375,10 @@
   "auto_ylabel": spec.auto_ylabel,
   "input_roles": input_roles,
   "formats": formats,
+  "engines": engines,
+  "engine_formats": engine_formats,
+  "default_engine": default_engine,
+  "mode_options": mode_options,
   "param_modes": param_modes,
   "mode_dependencies": mode_dependencies[spec.name] if spec.name in mode_dependencies else {},
   "columns_shared": columns_shared,

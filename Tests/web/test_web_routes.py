@@ -1462,6 +1462,153 @@ def test_an_svg_figure_stays_an_image(mounted):
     assert chart.headers["content-type"] == "image/svg+xml"
 
 
+def test_render_runs_plotly_with_an_html_output(mounted):
+    """``engine=plotly`` reaches the CLI and writes ``<command>.html``."""
+    response = mounted.render(_xvg_render(engine="plotly"))
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    argv = payload["argv"]
+    assert argv.count("-eg") == 1
+    assert argv[argv.index("-eg") + 1] == "plotly"
+    output = argv[argv.index("-o") + 1]
+    assert os.path.basename(output) == "xvg_show.html"
+
+    job = mounted.settle(payload["job_id"])
+    assert list(job.run_dir.glob("*.mplstyle")) == []
+
+
+def test_render_rejects_an_engine_the_command_does_not_declare(mounted):
+    """An engine outside ``spec.engines`` is a field error, before any spawn."""
+    response = mounted.render(_xvg_render(engine="gnuplot"))
+
+    assert response.status_code == 400
+    errors = response.json()["errors"]
+    assert [error["field"] for error in errors] == ["engine"]
+    assert mounted.spawn.calls == []
+
+
+def test_render_rejects_plotly_on_a_plain_command(mounted):
+    """A plain command has no engine concept: plotly is a field error there."""
+    response = mounted.render(
+        _xvg_render(
+            files=("xpm/gibbs.xpm",), command="xpm2csv", engine="plotly"
+        )
+    )
+
+    assert response.status_code == 400
+    assert [error["field"] for error in response.json()["errors"]] == ["engine"]
+    assert mounted.spawn.calls == []
+
+
+def test_render_rejects_an_image_format_on_plotly(mounted):
+    """plotly writes HTML only; asking for PNG is a field error on ``format``."""
+    response = mounted.render(_xvg_render(engine="plotly", format="png"))
+
+    assert response.status_code == 400
+    errors = response.json()["errors"]
+    assert [error["field"] for error in errors] == ["format"]
+    assert "plotly" in errors[0]["message"]
+    assert "html" in errors[0]["message"]
+    assert mounted.spawn.calls == []
+
+
+def test_render_rejects_imshow_for_xpm_show_on_plotly(mounted):
+    """plotly has no imshow; the page offers the other three modes instead."""
+    response = mounted.render(
+        _xvg_render(
+            files=("xpm/gibbs.xpm",),
+            command="xpm_show",
+            engine="plotly",
+            values={"mode": "imshow"},
+        )
+    )
+
+    assert response.status_code == 400
+    errors = response.json()["errors"]
+    assert [error["field"] for error in errors] == ["mode"]
+    message = errors[0]["message"]
+    assert "plotly" in message and "imshow" in message
+    assert "pcolormesh" in message
+    assert mounted.spawn.calls == []
+
+
+def test_an_html_job_is_served_with_a_sandbox_and_no_cache(mounted):
+    """A plotly artifact is one sandboxed ``text/html`` page, never cached."""
+    response = mounted.render(_xvg_render(engine="plotly"))
+    assert response.status_code == 200, response.text
+    job = mounted.settle(response.json()["job_id"])
+    body = b"<html><script>Plotly.newPlot('x', [], {})</script></html>"
+    (job.run_dir / "xvg_show.html").write_bytes(body)
+
+    chart = mounted.client.get(f"/chart/{job.id}")
+
+    assert chart.status_code == 200
+    assert chart.content == body
+    assert chart.headers["content-type"].startswith("text/html")
+    assert chart.headers["content-security-policy"] == (
+        "sandbox allow-scripts; default-src 'none'; "
+        "script-src 'unsafe-inline' 'unsafe-eval'; "
+        "style-src 'unsafe-inline'; img-src data: blob:; font-src data:"
+    )
+    assert chart.headers["x-content-type-options"] == "nosniff"
+    assert chart.headers["x-frame-options"] == "SAMEORIGIN"
+    assert chart.headers["cache-control"] == "no-store"
+
+    download = mounted.client.get(f"/download/{job.id}/xvg_show.html")
+    assert download.status_code == 200
+    assert download.headers["content-type"].startswith("text/html")
+
+
+def test_chart_still_prefers_an_image_and_can_name_the_html(mounted):
+    """An image job keeps its historical default; ``?name=`` can pick the HTML."""
+    response = mounted.render(_xvg_render(engine="plotly"))
+    job = mounted.settle(response.json()["job_id"])
+    _write_png(job)
+    (job.run_dir / "xvg_show.html").write_text("<html/>", encoding="utf-8")
+
+    default = mounted.client.get(f"/chart/{job.id}")
+    named = mounted.client.get(
+        f"/chart/{job.id}", params={"name": "xvg_show.html"}
+    )
+
+    assert default.status_code == 200
+    assert default.headers["content-type"] == "image/png"
+    assert named.status_code == 200
+    assert named.headers["content-type"].startswith("text/html")
+
+
+def test_chart_by_name_is_a_404_for_an_unknown_html_name(mounted):
+    """Only an artifact of this job can be fetched: an unknown name is a 404."""
+    response = mounted.render(_xvg_render(engine="plotly"))
+    job = mounted.settle(response.json()["job_id"])
+    (job.run_dir / "xvg_show.html").write_text("<html/>", encoding="utf-8")
+
+    response = mounted.client.get(
+        f"/chart/{job.id}", params={"name": "missing.html"}
+    )
+
+    assert response.status_code == 404
+
+
+def test_workbench_model_exposes_the_engine_contract(mounted):
+    """The page context carries the engine list, its formats and the modes."""
+    model = app_module._workbench_model(core.COMMANDS["xvg_show"])
+    assert model["engines"] == ["matplotlib", "plotly"]
+    assert model["engine_formats"] == {
+        "matplotlib": ["png", "svg", "pdf"],
+        "plotly": ["html"],
+    }
+    assert model["default_engine"] == "matplotlib"
+    assert model["mode_options"] == {}
+
+    xpm = app_module._workbench_model(core.COMMANDS["xpm_show"])
+    assert xpm["mode_options"] == {
+        "matplotlib": ["", "pcolormesh", "3d", "contour"],
+        "plotly": ["", "pcolormesh", "3d", "contour"],
+    }
+
+
 def test_render_turns_the_rows_into_column_tokens(mounted):
     """``["1,2", "1"]`` reaches DIT as ``-c 1,2 1``."""
     response = mounted.render(
@@ -2038,6 +2185,7 @@ def test_chart_serves_the_first_image_of_a_job(mounted):
     assert response.status_code == 200
     assert response.content.startswith(b"\x89PNG\r\n\x1a\n")
     assert response.headers["content-type"] == "image/png"
+    assert response.headers["x-frame-options"] == "DENY"
     assert response.headers["cache-control"] == "no-store"
 
 
@@ -2202,8 +2350,10 @@ def test_jobs_api_lists_two_runs_newest_first(mounted):
             "elapsed",
             "returncode",
             "images",
+            "interactives",
             "artifacts",
         }
+        assert entry["interactives"] == []
         assert entry["command"] == "xvg_show"
         assert entry["status"] == "done"
         assert entry["returncode"] == 0
@@ -2232,6 +2382,24 @@ def test_jobs_api_filters_images_out_of_the_scanned_artifacts(mounted):
     for item in entry["artifacts"]:
         assert set(item) == {"name", "rel_path", "size", "kind"}
         assert item["size"] > 0
+
+
+def test_jobs_api_lists_html_artifacts_as_interactives(mounted):
+    """The history exposes the plotly pages separately from the images."""
+    response = mounted.render(_xvg_render(engine="plotly"))
+    assert response.status_code == 200, response.text
+    job = mounted.settle(response.json()["job_id"])
+    (job.run_dir / "xvg_show.html").write_text("<html/>", encoding="utf-8")
+
+    entry = mounted.client.get("/api/jobs").json()["jobs"][0]
+
+    assert entry["job_id"] == job.id
+    assert entry["images"] == []
+    assert entry["interactives"] == [
+        {"name": "xvg_show.html", "rel_path": "xvg_show.html"}
+    ]
+    kinds = {item["name"]: item["kind"] for item in entry["artifacts"]}
+    assert kinds["xvg_show.html"] == "html"
 
 
 def test_job_log_serves_the_full_run_log(mounted):

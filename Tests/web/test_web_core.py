@@ -1804,6 +1804,7 @@ class TestScanArtifacts:
         (root / "fig.png").write_bytes(b"\x89PNG\r\n\x1a\n0000")
         (root / "plot.svg").write_text("<svg/>", encoding="utf-8")
         (root / "plot.pdf").write_text("%PDF", encoding="utf-8")
+        (root / "plot.html").write_text("<html></html>", encoding="utf-8")
         (root / "out.csv").write_text("a,b\n1,2\n", encoding="utf-8")
         (root / "out.dat").write_text("1 2\n", encoding="utf-8")
         (root / "out.xvg").write_text("@title\n0 1\n", encoding="utf-8")
@@ -1819,6 +1820,7 @@ class TestScanArtifacts:
         assert artifacts["fig.png"].kind == "image"
         assert artifacts["plot.svg"].kind == "image"
         assert artifacts["plot.pdf"].kind == "document"
+        assert artifacts["plot.html"].kind == "html"
         assert artifacts["out.csv"].kind == "text"
         assert artifacts["out.dat"].kind == "text"
         assert artifacts["out.xvg"].kind == "text"
@@ -2684,3 +2686,88 @@ class TestPerCommandDetails:
         }
         for name, spec in core.COMMANDS.items():
             assert dict(spec.param_modes) == expected.get(name, {}), name
+
+
+# ============================================================================
+# Plot engines
+# ============================================================================
+
+
+class TestPlotEngines:
+    """matplotlib stays the default; plotly writes one interactive HTML file."""
+
+    def test_the_default_engine_is_matplotlib(self):
+        assert core.DEFAULT_ENGINE == "matplotlib"
+        assert core.FIGURE_ENGINES == ("matplotlib", "plotly")
+
+    def test_every_figure_command_declares_both_engines(self):
+        for name in sorted(core.FIGURE_COMMANDS):
+            spec = core.COMMANDS[name]
+            assert core.engines_for(spec) == core.FIGURE_ENGINES, name
+
+    def test_every_plain_command_keeps_matplotlib_only(self):
+        for name in sorted(set(core.COMMANDS) - core.FIGURE_COMMANDS):
+            spec = core.COMMANDS[name]
+            assert core.engines_for(spec) == ("matplotlib",), name
+
+    def test_formats_follow_the_engine(self):
+        spec = core.COMMANDS["xvg_show"]
+        assert core.formats_for(spec, "matplotlib") == core.FIGURE_FORMATS
+        assert core.formats_for(spec, "plotly") == ("html",)
+        rama = core.COMMANDS["xvg_rama"]
+        assert core.formats_for(rama, "matplotlib") == ("png",)
+        assert core.formats_for(rama, "plotly") == ("html",)
+
+    def test_an_undeclared_engine_is_refused(self):
+        with pytest.raises(ValueError):
+            core.formats_for(core.COMMANDS["xvg_show"], "gnuplot")
+        with pytest.raises(ValueError):
+            core.command_format(core.COMMANDS["xvg_show"], None, "gnuplot")
+
+    def test_plotly_accepts_only_html(self):
+        spec = core.COMMANDS["xvg_show"]
+        assert core.command_format(spec, None, "plotly") == "html"
+        assert core.command_format(spec, "", "plotly") == "html"
+        assert core.command_format(spec, "html", "plotly") == "html"
+        with pytest.raises(ValueError) as error:
+            core.command_format(spec, "png", "plotly")
+        message = str(error.value)
+        assert "plotly" in message and "html" in message
+
+    def test_plotly_argv_sets_the_engine_and_an_html_output(self, tmp_path):
+        spec = core.COMMANDS["xvg_show"]
+        argv = core.build_argv(
+            spec, FORM_SAMPLES["xvg_show"], tmp_path, engine="plotly"
+        )
+        assert argv.count("-eg") == 1
+        assert argv[argv.index("-eg") + 1] == "plotly"
+        assert "-ns" in argv
+        output = argv[argv.index("-o") + 1]
+        assert _inside(output, tmp_path)
+        assert os.path.basename(output) == "xvg_show.html"
+
+    def test_plotly_refuses_an_image_format(self, tmp_path):
+        with pytest.raises(ValueError):
+            core.build_argv(
+                core.COMMANDS["xvg_show"],
+                FORM_SAMPLES["xvg_show"],
+                tmp_path,
+                "png",
+                "plotly",
+            )
+
+    def test_an_undeclared_engine_is_refused_by_build_argv(self, tmp_path):
+        with pytest.raises(ValueError):
+            core.build_argv(
+                core.COMMANDS["xvg_show"],
+                FORM_SAMPLES["xvg_show"],
+                tmp_path,
+                engine="gnuplot",
+            )
+
+    def test_matplotlib_stays_the_default(self, tmp_path):
+        argv = core.build_argv(
+            core.COMMANDS["xvg_show"], FORM_SAMPLES["xvg_show"], tmp_path
+        )
+        assert argv[argv.index("-eg") + 1] == "matplotlib"
+        assert os.path.basename(argv[argv.index("-o") + 1]) == "xvg_show.png"

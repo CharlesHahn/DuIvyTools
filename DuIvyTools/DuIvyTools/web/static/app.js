@@ -130,6 +130,10 @@
       auto_ylabel: true,
       input_roles: [],
       formats: FORMATS.slice(),
+      engines: ['matplotlib'],
+      engine_formats: { matplotlib: FORMATS.slice() },
+      default_engine: 'matplotlib',
+      mode_options: {},
       param_modes: {},
       mode_dependencies: {},
       columns_shared: false,
@@ -168,9 +172,60 @@
       ? policy.formats.map(String)
       : FORMATS.slice();
     if (!policy.formats.length) { policy.formats = FORMATS.slice(); }
+    policy.engines = Array.isArray(policy.engines)
+      ? policy.engines.map(String)
+      : ['matplotlib'];
+    if (!policy.engines.length) { policy.engines = ['matplotlib']; }
+    policy.default_engine = String(policy.default_engine || policy.engines[0]);
+    if (policy.engines.indexOf(policy.default_engine) < 0) {
+      policy.default_engine = policy.engines[0];
+    }
+    policy.engine_formats = normalizeEngineFormats(
+      policy.engine_formats, policy.engines, policy.formats
+    );
+    policy.mode_options = normalizeModeOptions(policy.mode_options);
     policy.param_modes = normalizeModeMap(policy.param_modes);
     policy.mode_dependencies = normalizeModeMap(policy.mode_dependencies);
     return policy;
+  }
+
+  function normalizeEngineFormats(raw, engines, fallback) {
+    var out = {};
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      Object.keys(raw).forEach(function (engine) {
+        var formats = raw[engine];
+        if (Array.isArray(formats) && formats.length) {
+          out[String(engine)] = formats.map(String);
+        }
+      });
+    }
+    if (!Object.keys(out).length) {
+      engines.forEach(function (engine) {
+        out[engine] = engine === 'plotly' ? ['html'] : fallback.slice();
+      });
+    }
+    return out;
+  }
+
+  function normalizeModeOptions(raw) {
+    var out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { return out; }
+    Object.keys(raw).forEach(function (name) {
+      var value = raw[name];
+      if (Array.isArray(value)) {
+        out[String(name)] = value.map(String);
+        return;
+      }
+      if (!value || typeof value !== 'object') { return; }
+      var nested = {};
+      Object.keys(value).forEach(function (engine) {
+        if (Array.isArray(value[engine])) {
+          nested[String(engine)] = value[engine].map(String);
+        }
+      });
+      out[String(name)] = nested;
+    });
+    return out;
   }
 
   function normalizeModeMap(raw) {
@@ -186,7 +241,29 @@
 
   function inputRoles() { return readFormPolicy().input_roles; }
 
-  function allowedFormats() { return readFormPolicy().formats; }
+  /* The selected plotting engine. The server publishes the closed list and the
+     default; an old page without the control keeps working as matplotlib. */
+  function currentEngine() {
+    var policy = readFormPolicy();
+    var engines = policy.engines || [];
+    var select = node('engineSelect');
+    var value = select ? String(select.value || '') : '';
+    if (engines.indexOf(value) < 0) {
+      value = String(policy.default_engine || '');
+    }
+    if (engines.length && engines.indexOf(value) < 0) {
+      value = String(engines[0]);
+    }
+    return value || 'matplotlib';
+  }
+
+  /* The engine decides the output catalogue: plotly only writes HTML. */
+  function allowedFormats() {
+    var policy = readFormPolicy();
+    var formats = (policy.engine_formats || {})[currentEngine()];
+    if (Array.isArray(formats) && formats.length) { return formats; }
+    return policy.formats;
+  }
 
   function basenameOf(path) {
     var text = String(path || '');
@@ -298,12 +375,14 @@
     return {
       command: command(),
       files: pathRows(),
+      engine: currentEngine(),
       format: formatValue(),
       values: valuesPayload()
     };
   }
 
   function formatValue() {
+    if (currentEngine() === 'plotly') { return 'html'; }
     var select = node('formatSelect');
     var formats = allowedFormats();
     var value = select ? String(select.value || '').toLowerCase() : '';
@@ -329,6 +408,96 @@
     if (next) { select.value = next; }
     var field = closest(select, '.format-field');
     if (field) { field.hidden = formats.length <= 1; }
+  }
+
+  /* ---------- Plot engine: static matplotlib or interactive plotly ---------- */
+
+  /* The engine switch rebuilds the format list, the default label of the xpm
+     mode and the style tab lock; it never changes the command or the inputs. */
+  function normalizedEngine(value) {
+    var policy = readFormPolicy();
+    var engines = policy.engines || [];
+    var text = String(value || '');
+    if (engines.indexOf(text) >= 0) { return text; }
+    if (engines.indexOf(policy.default_engine) >= 0) {
+      return String(policy.default_engine);
+    }
+    return engines.length ? String(engines[0]) : 'matplotlib';
+  }
+
+  function applyEngineSelection(value) {
+    var engine = normalizedEngine(value);
+    var select = node('engineSelect');
+    if (select) { select.value = engine; }
+    syncModeOptions();
+    syncStyleEngine();
+    return engine;
+  }
+
+  function onEngineChange() {
+    var select = node('engineSelect');
+    applyEngineSelection(select ? select.value : '');
+    syncFormatOptions();
+    saveFormat();
+    markFormDirty();
+    saveFormState();
+    markSettingsChanged();
+  }
+
+  /* ``mode_options`` is the per-engine mode catalogue of the selected command:
+     the transport publishes it flat (engine -> modes); the nested spelling is
+     accepted too, so an older payload keeps working. Only ``xpm_show`` has one. */
+  function modeOptionsByEngine() {
+    var raw = readFormPolicy().mode_options || {};
+    var perCommand = raw[command()];
+    if (perCommand && typeof perCommand === 'object' && !Array.isArray(perCommand)) {
+      return perCommand;
+    }
+    return raw;
+  }
+
+  function modeOptionsFor(engine) {
+    var modes = modeOptionsByEngine()[engine];
+    return Array.isArray(modes) ? modes.map(String) : [];
+  }
+
+  function modeDefaultLabel(engine) {
+    return engine === 'plotly' ? 'pcolormesh (default)' : 'imshow (default)';
+  }
+
+  /* The generic widget renders the three xpm modes as a radio group; the engine
+     switch needs one control whose default label follows the engine, so it is
+     rebuilt as a select the first time the server publishes mode_options. */
+  function buildModeSelect(field) {
+    var group = field.querySelector('.choice-group');
+    if (!group) { return null; }
+    var select = document.createElement('select');
+    select.id = 'f_mode';
+    select.name = 'mode';
+    select.setAttribute('data-kind', 'choice');
+    select.setAttribute('aria-labelledby', 'label_mode');
+    field.replaceChild(select, group);
+    return select;
+  }
+
+  function syncModeOptions() {
+    var engine = currentEngine();
+    var values = modeOptionsFor(engine);
+    if (!values.length) { return; }
+    var field = fieldByParam('mode');
+    if (!field) { return; }
+    var select = field.querySelector('select[name="mode"]');
+    var previous = select ? String(select.value || '') : fieldValue(field);
+    if (!select) { select = buildModeSelect(field); }
+    if (!select) { return; }
+    clearNode(select);
+    values.forEach(function (value) {
+      var option = document.createElement('option');
+      option.value = value;
+      option.textContent = value || modeDefaultLabel(engine);
+      select.appendChild(option);
+    });
+    select.value = values.indexOf(previous) >= 0 ? previous : values[0];
   }
 
   /* ---------- In place validation (minimum subset of core.validate) ---------- */
@@ -851,6 +1020,42 @@
     if (card) { card.hidden = true; }
   }
 
+  /* Plotly writes one self contained HTML document per figure. The sandbox
+     keeps its inline scripts alive without granting it same-origin access. */
+  function hideChartFrame() {
+    var frame = node('chartFrame');
+    if (!frame) { return; }
+    frame.hidden = true;
+    frame.removeAttribute('src');
+  }
+
+  function showChartFrame(jobId, artifact) {
+    var frame = node('chartFrame');
+    if (!frame) { return; }
+    /* A hidden iframe completes its first load while invisible, so merely
+       dropping ``hidden`` afterwards leaves it blank. Show the frame first,
+       then set the source, and force one reflow so the visible frame paints. */
+    frame.hidden = false;
+    hideChartEmpty();
+    frame.src = chartUrl(jobId, artifact.rel_path);
+    void frame.offsetWidth;
+  }
+
+  function hideChartOpen() {
+    var link = node('chartOpen');
+    if (!link) { return; }
+    link.hidden = true;
+    link.removeAttribute('href');
+  }
+
+  function setChartOpen(jobId, artifact) {
+    var link = node('chartOpen');
+    if (!link) { return; }
+    if (!artifact) { hideChartOpen(); return; }
+    link.href = chartUrl(jobId, artifact.rel_path);
+    link.hidden = false;
+  }
+
   function setChartDownload(jobId, artifact) {
     var link = node('chartDownload');
     if (!link) { return; }
@@ -873,6 +1078,10 @@
     if (!artifact) { return false; }
     if (artifact.kind === 'document') { return true; }
     return /\.pdf$/i.test(String(artifact.name || artifact.rel_path || ''));
+  }
+
+  function isHtmlArtifact(artifact) {
+    return !!artifact && artifact.kind === 'html';
   }
 
   function artifactRank(artifact) {
@@ -899,6 +1108,15 @@
 
   function imageArtifacts(artifacts) {
     return sortArtifacts(artifacts).filter(isImageArtifact);
+  }
+
+  function htmlArtifacts(artifacts) {
+    return sortArtifacts(artifacts).filter(isHtmlArtifact);
+  }
+
+  function hasChartArtifacts(artifacts) {
+    return imageArtifacts(artifacts).length > 0 ||
+      htmlArtifacts(artifacts).length > 0;
   }
 
   function pdfArtifact(artifacts) {
@@ -983,6 +1201,8 @@
   }
 
   function selectChartArtifact(jobId, artifact, thumb) {
+    hideChartFrame();
+    hideChartOpen();
     showChartImage(
       chartUrl(jobId, artifact.rel_path) + '&v=' + Date.now()
     );
@@ -994,8 +1214,76 @@
     });
   }
 
+  /* The thumbnail label drops the command prefix and the .html suffix, so an
+     xvg_rama run reads ``General`` instead of ``xvg_rama_General.html``. */
+  function htmlThumbLabel(artifact, jobCommand) {
+    var name = String(artifact.name || basenameOf(artifact.rel_path || '') || '');
+    var base = name.replace(/\.html$/i, '');
+    var prefix = String(jobCommand || command() || '');
+    if (prefix && base.indexOf(prefix + '_') === 0) {
+      base = base.slice(prefix.length + 1);
+    }
+    return base || name.replace(/\.html$/i, '') || 'Interactive';
+  }
+
+  function selectChartInteractive(jobId, artifact, thumb) {
+    showChartFrame(jobId, artifact);
+    setChartOpen(jobId, artifact);
+    setChartDownload(jobId, artifact);
+    var gallery = node('chartGallery');
+    if (!gallery) { return; }
+    qsa('.chart-thumb', gallery).forEach(function (button) {
+      button.classList.toggle('active', button === thumb);
+    });
+  }
+
+  function showChartHtmlArtifacts(jobId, htmls, jobCommand) {
+    hideChartImage();
+    hideChartPdf();
+    var gallery = node('chartGallery');
+    if (htmls.length === 1 || !gallery) {
+      clearChartGallery();
+      selectChartInteractive(jobId, htmls[0], null);
+      return;
+    }
+    clearNode(gallery);
+    htmls.forEach(function (artifact, index) {
+      var thumb = document.createElement('button');
+      thumb.type = 'button';
+      thumb.className = 'chart-thumb chart-html-thumb' +
+        (index === 0 ? ' active' : '');
+      thumb.setAttribute('data-name', artifact.rel_path);
+      thumb.setAttribute('aria-label', artifact.rel_path);
+      thumb.textContent = htmlThumbLabel(artifact, jobCommand);
+      thumb.addEventListener('click', function () {
+        selectChartInteractive(jobId, artifact, thumb);
+      });
+      gallery.appendChild(thumb);
+    });
+    gallery.hidden = false;
+    selectChartInteractive(jobId, htmls[0], qsa('.chart-thumb', gallery)[0]);
+  }
+
+  /* The settled run passes the artifact list; a history entry passes the whole
+     job object. HTML wins over images because an interactive run writes no
+     image at all. */
   function showChartArtifacts(jobId, artifacts) {
-    var images = imageArtifacts(artifacts);
+    var job = artifacts && !Array.isArray(artifacts) ? artifacts : null;
+    var list = job
+      ? (Array.isArray(job.artifacts) ? job.artifacts : [])
+      : (artifacts || []);
+    var htmls = job && Array.isArray(job.interactives)
+      ? sortArtifacts(job.interactives)
+      : htmlArtifacts(list);
+    if (htmls.length) {
+      showChartHtmlArtifacts(
+        jobId, htmls, job ? String(job.command || '') : ''
+      );
+      return;
+    }
+    hideChartFrame();
+    hideChartOpen();
+    var images = imageArtifacts(list);
     var gallery = node('chartGallery');
     if (!images.length) {
       clearChartGallery();
@@ -1058,6 +1346,8 @@
   function clearResultDisplay() {
     hideChartImage();
     hideChartPdf();
+    hideChartFrame();
+    hideChartOpen();
     clearChartGallery();
     setChartDownload(null);
     hideArtifactFiles();
@@ -1088,6 +1378,8 @@
     if (state.renderFormat === 'pdf') {
       clearChartGallery();
       hideChartImage();
+      hideChartFrame();
+      hideChartOpen();
       setChartDownload(null);
       var pdf = pdfArtifact(list);
       if (pdf) {
@@ -1108,14 +1400,17 @@
     }
     hideChartPdf();
     showChartArtifacts(jobId, list);
-    if (imageArtifacts(list).length) {
+    if (hasChartArtifacts(list)) {
       hideChartError();
       hideChartNotice();
       appendRunLogRow(jobId);
       setResultStatus('Render finished');
     } else {
       showChartError(
-        'The render finished without an image', state.lines, jobId
+        state.renderFormat === 'html'
+          ? 'The render finished without an HTML figure'
+          : 'The render finished without an image',
+        state.lines, jobId
       );
       setResultStatus('Render failed');
     }
@@ -1220,7 +1515,7 @@
     var succeeded = data.status === 'done';
     clearResultDisplay();
     showArtifactFiles(jobId, artifacts);
-    if (textMode() || !imageArtifacts(artifacts).length) {
+    if (textMode() || !hasChartArtifacts(artifacts)) {
       if (textMode()) {
         if (succeeded) { appendRunLogRow(jobId); }
         showTextOutput(lines);
@@ -1275,7 +1570,9 @@
   function hasVisibleFigure() {
     var image = node('chartImg');
     var pdf = node('chartPdf');
-    return !!((image && !image.hidden) || (pdf && !pdf.hidden));
+    var frame = node('chartFrame');
+    return !!((image && !image.hidden) || (pdf && !pdf.hidden) ||
+      (frame && !frame.hidden));
   }
 
   function markSettingsChanged() {
@@ -1506,6 +1803,8 @@
     clearChartGallery();
     hideChartImage();
     hideChartPdf();
+    hideChartFrame();
+    hideChartOpen();
     setChartDownload(null);
     if (artifacts && artifacts.length) {
       showArtifactFiles(id, artifacts);
@@ -2167,7 +2466,13 @@
   }
 
   function collectFormState() {
-    var data = { paths: pathRows(), fields: {}, multi: {}, hideLegend: false };
+    var data = {
+      paths: pathRows(),
+      fields: {},
+      multi: {},
+      hideLegend: false,
+      engine: currentEngine()
+    };
     qsa('#params .field').forEach(function (field) {
       var name = field.getAttribute('data-param');
       if (!name) { return; }
@@ -2235,6 +2540,12 @@
       return false;
     }
     if (!data || typeof data !== 'object') { return false; }
+    /* An old snapshot has no engine: the page starts on the server default. */
+    applyEngineSelection(
+      data.engine === undefined
+        ? readFormPolicy().default_engine
+        : data.engine
+    );
     resetPathRows(Array.isArray(data.paths) ? data.paths : []);
     var fields = data.fields && typeof data.fields === 'object' ? data.fields : {};
     applyFormValues(
@@ -3913,6 +4224,25 @@
 
   function styleFields() { return qsa('[data-style-key]'); }
 
+  /* A plotly figure carries its own bundled template, so the matplotlib sheet
+     is not applied. The values stay stored for a return to matplotlib, but the
+     controls are locked and the note says why. */
+  function setStylePanelDisabled(disabled) {
+    var panel = node('stylePanel');
+    if (!panel) { return; }
+    qsa('input, select, button', panel).forEach(function (control) {
+      control.disabled = !!disabled;
+    });
+    panel.classList.toggle('is-engine-disabled', !!disabled);
+  }
+
+  function syncStyleEngine() {
+    var plotly = currentEngine() === 'plotly';
+    var note = node('styleEngineNote');
+    if (note) { note.hidden = !plotly; }
+    setStylePanelDisabled(plotly);
+  }
+
   function stylePreset() {
     var select = node('stylePreset');
     return select ? String(select.value) : 'custom';
@@ -4775,6 +5105,12 @@
     if (!control) { return; }
     var dependencies = modeDependencies();
     var current = fieldValue(control).trim();
+    /* Plotly has no imshow: its empty mode means pcolormesh, so the
+       interpolation fold of that default must stay available. */
+    if (command() === 'xpm_show' && currentEngine() === 'plotly' &&
+        current === '') {
+      current = 'pcolormesh';
+    }
     Object.keys(dependencies).forEach(function (name) {
       var allowed = dependencies[name];
       /* An empty list is how the contract spells "always available". */
@@ -5029,6 +5365,10 @@
     var target = event.target;
     if (!target || !target.tagName) { return; }
     if (target.id === 'stylePreset') { return; }
+    if (target.id === 'engineSelect') {
+      if (event.type === 'change') { onEngineChange(); }
+      return;
+    }
     if (target.id === 'formatSelect') { saveFormat(); return; }
     var styleField = closest(target, '[data-style-key]');
     if (styleField) {
@@ -5172,12 +5512,17 @@
     state.columnsSupported = panel
       ? panel.getAttribute('data-supported') === '1'
       : false;
+    applyEngineSelection(
+      node('engineSelect')
+        ? node('engineSelect').value
+        : readFormPolicy().default_engine
+    );
     baselineForm = collectFormState();
+    restoreFormState();
     syncFormatOptions();
     restoreFormat();
     applyPathRoles();
     initEvents();
-    restoreFormState();
     syncMappedChoices(false);
     syncModeFields();
     applyNdxPolicy();
