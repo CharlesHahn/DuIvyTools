@@ -533,3 +533,20 @@ def test_resetting_the_file_derived_fields_leaves_one_empty_row():
     assert "while (rows.length > 1)" in reset
     assert "host.removeChild(rows[rows.length - 1])" in reset
     assert "input.value = ''" in reset
+
+
+# --------------------------------------------------------------------------- #
+# The multi figure gallery keeps its natural height
+# --------------------------------------------------------------------------- #
+
+
+def test_the_chart_gallery_does_not_shrink_below_its_thumbnails():
+    """A fixed-height flex column squashes a scroller, so the strip must not flex."""
+    match = re.search(r"\.chart-gallery\s*\{([^}]*)\}", _read(STYLES))
+    assert match, "the stylesheet carries no .chart-gallery rule"
+    # The comment inside the block explains the property; only declarations count.
+    block = re.sub(r"/\*.*?\*/", "", match.group(1), flags=re.S)
+
+    assert re.search(r"flex:\s*none\s*;", block), block
+    # It is still the horizontal scroller of the strip, now sized by its content.
+    assert "overflow-x: auto" in block

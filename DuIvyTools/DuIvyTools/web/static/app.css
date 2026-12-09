@@ -910,6 +910,8 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 /* Thumbnail strip of a run that produced more than one figure. */
 .chart-gallery {
   display: flex;
+  /* Keep the natural height: the fixed-height column would squash this scroller. */
+  flex: none;
   gap: 8px;
   overflow-x: auto;
   padding: 8px 0;
