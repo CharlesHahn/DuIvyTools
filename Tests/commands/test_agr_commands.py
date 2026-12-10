@@ -169,8 +169,11 @@ class TestAgrShow:
         kwargs = captured[0]
         assert len(kwargs["data_list"]) == 8
         assert len(kwargs["legends"]) == 8
+        # DIT normalises backslashes while it handles mathtext, so a Windows path
+        # reaches the figure with forward slashes; os.sep keeps this portable.
+        expected = f" - {agrfile}".replace(os.sep, "/")
         for legend in kwargs["legends"]:
-            assert legend.endswith(f" - {agrfile}")
+            assert legend.endswith(expected)
 
     def test_csv_long_format(self, tmp_path):
         """Test the long format csv output of agr_show."""

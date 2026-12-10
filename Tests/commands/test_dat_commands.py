@@ -268,8 +268,11 @@ class TestDatShow:
         kwargs = captured[0]
         assert len(kwargs["data_list"]) == 6
         assert len(kwargs["legends"]) == 6
+        # DIT normalises backslashes while it handles mathtext, so a Windows path
+        # reaches the figure with forward slashes; os.sep keeps this portable.
+        expected = f" - {datfile}".replace(os.sep, "/")
         for legend in kwargs["legends"]:
-            assert legend.endswith(f" - {datfile}")
+            assert legend.endswith(expected)
 
     def test_moving_average_ci(self, tmp_path, monkeypatch):
         """Test the moving averages with confidence intervals."""
