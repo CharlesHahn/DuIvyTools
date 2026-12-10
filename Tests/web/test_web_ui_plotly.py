@@ -209,6 +209,24 @@ def test_plotly_empty_mode_keeps_the_interpolation_fold_available():
     assert "allowed.indexOf(current)" in sync
 
 
+def test_dat_matrix_empty_mode_on_plotly_also_means_pcolormesh():
+    """``dat_matrix`` shares xpm_show's plotly default mode.
+
+    A blank mode is matplotlib's imshow but plotly's pcolormesh, so the
+    interpolation fold of ``dat_matrix`` must stay available there too; a check
+    that only names ``xpm_show`` would wrongly disable it.
+    """
+    script = _read(SCRIPT)
+    sync = _function_body(script, "syncModeFields")
+    flat = " ".join(sync.split())
+
+    assert "command() === 'dat_matrix'" in flat
+    assert "(command() === 'xpm_show' || command() === 'dat_matrix')" in flat
+    assert "currentEngine() === 'plotly'" in flat
+    assert "current === ''" in flat
+    assert "current = 'pcolormesh'" in flat
+
+
 # --------------------------------------------------------------------------- #
 # Script contract: payload, formats, frame and gallery
 # --------------------------------------------------------------------------- #

@@ -93,6 +93,9 @@ COMMAND_ORDER = (
     "xpm2dat",
     "xpm_diff",
     "xpm_merge",
+    "dat_show",
+    "dat_matrix",
+    "agr_show",
     "ndx_show",
     "ndx_add",
     "ndx_split",
@@ -524,7 +527,7 @@ def test_the_chrome_stays_english_and_chinese_lives_in_the_docs(mounted):
     whose class is ``doc-zh`` -- the Chinese half of a parameter card or of a
     command guide. Anything else would mean Chinese leaked into the interface.
     """
-    assert len(core.COMMANDS) == 24
+    assert len(core.COMMANDS) == 27
     for name in core.COMMANDS:
         html = mounted.page(f"?command={name}").text
         cleaned = re.sub(
@@ -2925,7 +2928,7 @@ def test_web_help_says_root_only_confines_the_browser(capsys):
 
 
 def test_web_is_not_a_dit_command():
-    """``web`` stays out of ``DIT.cmds``, which lists the 24 CLI commands."""
+    """``web`` stays out of ``DIT.cmds``, which lists the 27 CLI commands."""
     with open(os.path.join(SRC_PATH, "DIT.py"), "r", encoding="utf-8") as handle:
         text = handle.read()
 
@@ -3709,7 +3712,7 @@ def test_api_pick_offers_both_suffixes_of_a_multi_family_command(
     assert "*.ndx" in patterns[0]
 
 
-@pytest.mark.parametrize("name", ("a.gro", "b.ndx", "c.dat"))
+@pytest.mark.parametrize("name", ("a.gro", "b.ndx", "c.dat", "d.agr", "e.xmgr"))
 def test_upload_accepts_every_input_suffix_of_a_plain_command(mounted, name):
     """The upload filter is the union of ``INPUT_SUFFIXES``, not xvg/xpm only."""
     response = mounted.client.post(

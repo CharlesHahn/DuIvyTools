@@ -5106,9 +5106,10 @@
     var dependencies = modeDependencies();
     var current = fieldValue(control).trim();
     /* Plotly has no imshow: its empty mode means pcolormesh, so the
-       interpolation fold of that default must stay available. */
-    if (command() === 'xpm_show' && currentEngine() === 'plotly' &&
-        current === '') {
+       interpolation fold of that default must stay available. dat_matrix has
+       the same default mode as xpm_show on both engines. */
+    if ((command() === 'xpm_show' || command() === 'dat_matrix') &&
+        currentEngine() === 'plotly' && current === '') {
       current = 'pcolormesh';
     }
     Object.keys(dependencies).forEach(function (name) {

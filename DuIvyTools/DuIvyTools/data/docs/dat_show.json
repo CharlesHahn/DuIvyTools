@@ -1,0 +1,107 @@
+{
+  "command": "dat_show",
+  "guide": {
+    "what": {
+      "en": "Draw the numeric data columns of cpptraj .dat files as line curves.",
+      "zh": "把 cpptraj 的 .dat 文件里的数值列画成折线。"
+    },
+    "when": {
+      "en": "Use it for cpptraj series such as RMSD or distances, and for hbond average tables whose first three columns are text.",
+      "zh": "适合 RMSD、距离等 cpptraj 序列，也适合前三列是文本的氢键平均表。"
+    },
+    "needs": {
+      "en": "One or more .dat files. Column indices start at 0 and column 0 (X) cannot be selected; a text table uses the 1-based row number as X. One -c list per file.",
+      "zh": "一个或多个 .dat 文件。列号从 0 开始，第 0 列（X）不能选；文本表用从 1 开始的行号当 X。每个文件对应一组 -c。"
+    }
+  },
+  "params": {
+    "input": {
+      "plain": {
+        "en": "The cpptraj .dat file or files to draw.",
+        "zh": "要画的 cpptraj .dat 文件，可以选多个。"
+      },
+      "accepts": {
+        "en": "One or more .dat files. Select several files to draw their columns in one figure; each file then needs its own -c row.",
+        "zh": "一个或多个 .dat 文件。选多个文件会把它们的列画进同一张图，此时每个文件都要有自己的一行 -c。"
+      },
+      "pitfall": {
+        "en": "A dense or long-format matrix is refused; use dat_matrix for those files.",
+        "zh": "矩阵文件会被拒绝；矩阵请用 dat_matrix。"
+      }
+    },
+    "columns": {
+      "plain": {
+        "en": "The 0-based original column indices to draw, one row per file.",
+        "zh": "要画的原始列号，从 0 开始，一个文件一行。"
+      },
+      "accepts": {
+        "en": "Comma separated indices such as 1,2 or 3. Column 0 is the X axis and is not selectable; only numeric columns are accepted.",
+        "zh": "用逗号分隔，例如 1,2 或 3。第 0 列是 X 轴，不能选；只能选数值列。"
+      },
+      "blank": {
+        "en": "Every numeric Y column of every file is drawn.",
+        "zh": "留空就画出每个文件的全部数值 Y 列。"
+      }
+    },
+    "legends": {
+      "plain": {
+        "en": "The legend text of the drawn series, in column order.",
+        "zh": "所选数据列的图例文字，按列的顺序排列。"
+      }
+    },
+    "xlabel": {
+      "plain": {
+        "en": "The X axis caption.",
+        "zh": "X 轴标题。"
+      },
+      "effect": {
+        "en": "Filled from the first header token; a table whose first column is text uses Index instead.",
+        "zh": "默认取表头的第一个词；若第一列是文本，则用 Index。"
+      }
+    },
+    "ylabel": {
+      "plain": {
+        "en": "The Y axis caption.",
+        "zh": "Y 轴标题。"
+      },
+      "effect": {
+        "en": "A cpptraj dat file carries no y label, so this stays blank unless you type one.",
+        "zh": "cpptraj 的 dat 文件没有 Y 轴标签，所以留空就是不加标题。"
+      }
+    },
+    "title": {
+      "plain": {
+        "en": "The figure title.",
+        "zh": "图的标题。"
+      },
+      "effect": {
+        "en": "The CLI draws no caption for dat_show, so an empty field means an untitled figure.",
+        "zh": "dat_show 不会自动加标题，留空就是无标题。"
+      }
+    },
+    "showMV": {
+      "plain": {
+        "en": "Draw a moving average of the selected columns.",
+        "zh": "画出所选列的移动平均。"
+      },
+      "accepts": {
+        "en": "origin draws the moving average over the raw data as background; CI adds the confidence interval bands.",
+        "zh": "origin 把移动平均叠在原始数据上作背景；CI 还会画出置信区间。"
+      },
+      "blank": {
+        "en": "No moving average: the raw columns are drawn.",
+        "zh": "留空就是不算移动平均，只画原始列。"
+      }
+    },
+    "csv": {
+      "plain": {
+        "en": "Also dump the drawn series into a long-format csv table.",
+        "zh": "把画出的数据另存为长表 csv。"
+      },
+      "effect": {
+        "en": "The table columns are legend,x,y; with -smv CI they become legend,x,mvave,high,low.",
+        "zh": "表的列为 legend,x,y；用 -smv CI 时变成 legend,x,mvave,high,low。"
+      }
+    }
+  }
+}

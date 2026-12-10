@@ -29,6 +29,7 @@ _KIND_LABELS: Dict[str, str] = {
     "xvg": "XVG",
     "xpm": "XPM",
     "dat": "DAT",
+    "agr": "AGR",
     "ndx": "NDX",
     "gro": "GRO",
 }
@@ -36,9 +37,16 @@ _KIND_LABELS: Dict[str, str] = {
 #: Browse kind -> tkinter filetypes, derived from the one input suffix table of
 #: ``core``. An unknown kind is refused instead of silently falling back to "all
 #: files", which would let the user pick an input the selected command cannot
-#: read.
+#: read. Every suffix of a family is offered, so ``agr`` catches both ``.agr``
+#: and ``.xmgr``.
 FILE_TYPES: Dict[str, List[Tuple[str, str]]] = {
-    kind: [(f"{_KIND_LABELS[kind]} files", f"*{suffixes[0]}"), ("All files", "*")]
+    kind: [
+        (
+            f"{_KIND_LABELS[kind]} files",
+            " ".join(f"*{suffix}" for suffix in suffixes),
+        ),
+        ("All files", "*"),
+    ]
     for kind, suffixes in INPUT_SUFFIXES.items()
     if suffixes
 }

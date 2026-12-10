@@ -3,7 +3,7 @@ Test cases for web/core.py, the pure function layer of the DIT web interface.
 
 The tests pin down the things the web UI cannot get wrong:
 
-* the command catalogue: the 9 commands that draw a figure plus the 15 plain
+* the command catalogue: the 12 commands that draw a figure plus the 15 plain
   commands are exposed, each appearing exactly once, and every declared flag
   really exists in ``utils.Parameters`` (the web-only stdin field is the one
   exception, and it never reaches the argv);
@@ -283,6 +283,19 @@ FORM_SAMPLES = {
         "input": [_fixture("ndx", "index.ndx")],
         "additional_list": "Protein 3",
     },
+    "dat_show": {
+        "input": [_fixture("amber", "cpptraj", "multi_column.dat")],
+        "columns": ["1,2"],
+    },
+    "dat_matrix": {
+        "input": [_fixture("amber", "cpptraj", "matrix_2d.dat")],
+        "mode": "pcolormesh",
+        "interpolation_fold": "5",
+    },
+    "agr_show": {
+        "input": [_fixture("amber", "cpptraj", "grace_single.agr")],
+        "columns": ["1,3"],
+    },
 }
 
 REQUIRED_FIELDS = {
@@ -310,6 +323,9 @@ REQUIRED_FIELDS = {
     "dccm_ascii": {"input"},
     "ndx_add": {"columns", "additional_list"},
     "ndx_split": {"input", "additional_list"},
+    "dat_show": {"input"},
+    "dat_matrix": {"input"},
+    "agr_show": {"input"},
 }
 
 EXPECTED_INPUT_GROUPS = {
@@ -333,6 +349,11 @@ EXPECTED_INPUT_GROUPS = {
         "xpm_diff",
         "xpm_merge",
     ),
+    "amber": (
+        "dat_show",
+        "dat_matrix",
+        "agr_show",
+    ),
     "other": (
         "ndx_show",
         "ndx_add",
@@ -343,6 +364,16 @@ EXPECTED_INPUT_GROUPS = {
         "mdp_gen",
         "show_style",
     ),
+}
+
+#: The command a freshly selected file of each supported kind opens on: the
+#: first of its own group, except ``dat`` whose first command (``dat_show``) is
+#: the series view while ``dat_matrix`` follows it in the same ``amber`` group.
+DEFAULT_COMMAND_BY_KIND = {
+    "xvg": "xvg_show",
+    "xpm": "xpm_show",
+    "dat": "dat_show",
+    "agr": "agr_show",
 }
 
 #: The plain commands of the first batch: a result that is text or a file, not
@@ -381,6 +412,9 @@ EXPECTED_PLOTTING_COMMANDS = frozenset(
         "xvg_ave_bar",
         "xvg_rama",
         "xpm_show",
+        "dat_show",
+        "dat_matrix",
+        "agr_show",
     }
 )
 
@@ -425,6 +459,9 @@ EXPECTED_DATA_FIELDS = {
     "dccm_ascii": {"input"},
     "ndx_add": {"input", "columns", "additional_list"},
     "ndx_split": {"input", "additional_list"},
+    "dat_show": {"input", "columns", "showMV"},
+    "dat_matrix": {"input", "colormap", "mode"},
+    "agr_show": {"input", "columns", "showMV"},
 }
 
 #: Options that only annotate the figure.
@@ -459,6 +496,9 @@ EXPECTED_LABEL_FIELDS = {
     "dccm_ascii": set(),
     "ndx_add": set(),
     "ndx_split": set(),
+    "dat_show": {"legends", "xlabel", "ylabel", "title"},
+    "dat_matrix": {"xlabel", "ylabel", "title"},
+    "agr_show": {"legends", "xlabel", "ylabel", "title"},
 }
 
 # ============================================================================
@@ -470,15 +510,15 @@ class TestCommandCatalogue:
     """The plotting family plus the plain pilots, each exactly once."""
 
     def test_command_count(self):
-        assert len(core.COMMANDS) == 24
+        assert len(core.COMMANDS) == 27
 
     def test_web_commands_are_a_subset_of_the_cli(self):
         """INV-1: the web layer exposes real CLI commands, not new ones."""
-        assert len(core.COMMANDS) == 24
+        assert len(core.COMMANDS) == 27
         assert set(core.COMMANDS) == EXPECTED_PLOTTING_COMMANDS | EXPECTED_PLAIN_COMMANDS
         assert set(core.COMMANDS) <= set(DIT_CMDS)
-        # the CLI itself is untouched: all 24 commands still exist there
-        assert len(DIT_CMDS) == 24
+        # the CLI itself is untouched: all 27 commands still exist there
+        assert len(DIT_CMDS) == 27
 
     def test_the_two_curve_commands_stay_apart(self):
         """A command is the unit of the left column, so the two curve commands
@@ -501,8 +541,8 @@ class TestCommandCatalogue:
         owned = [
             name for names in core.COMMANDS_FOR_INPUT.values() for name in names
         ] + list(core.TOOLBOX_COMMANDS)
-        assert len(owned) == 24
-        assert len(set(owned)) == 24
+        assert len(owned) == 27
+        assert len(set(owned)) == 27
         assert set(owned) == set(core.COMMANDS)
 
     def test_input_groups_match_the_contract(self):
@@ -512,15 +552,15 @@ class TestCommandCatalogue:
         sizes = {
             kind: len(names) for kind, names in core.COMMANDS_FOR_INPUT.items()
         }
-        assert sizes == {"xvg": 11, "xpm": 5, "other": 8}
+        assert sizes == {"xvg": 11, "xpm": 5, "amber": 3, "other": 8}
 
     def test_toolbox_is_empty(self):
         """No toolbox command draws a figure, so the section has nothing to list."""
         assert core.TOOLBOX_COMMANDS == ()
 
     def test_supported_input_kinds(self):
-        assert core.SUPPORTED_INPUT_KINDS == ("xvg", "xpm")
-        assert core.COMMAND_GROUPS == ("xvg", "xpm", "other")
+        assert core.SUPPORTED_INPUT_KINDS == ("xvg", "xpm", "dat", "agr")
+        assert core.COMMAND_GROUPS == ("xvg", "xpm", "amber", "other")
         assert tuple(core.COMMANDS_FOR_INPUT) == core.COMMAND_GROUPS
 
     def test_the_input_suffixes_table(self):
@@ -528,6 +568,7 @@ class TestCommandCatalogue:
             "xvg": (".xvg",),
             "xpm": (".xpm",),
             "dat": (".dat",),
+            "agr": (".agr", ".xmgr"),
             "ndx": (".ndx",),
             "gro": (".gro",),
             "none": (),
@@ -535,7 +576,7 @@ class TestCommandCatalogue:
 
     @pytest.mark.parametrize("kind", core.SUPPORTED_INPUT_KINDS)
     def test_default_command_per_kind(self, kind):
-        assert core.default_command(kind) == EXPECTED_INPUT_GROUPS[kind][0]
+        assert core.default_command(kind) == DEFAULT_COMMAND_BY_KIND[kind]
 
     @pytest.mark.parametrize("kind", ["pdb", "ndx", "gro"])
     def test_default_command_rejects_unknown_kind(self, kind):
@@ -579,7 +620,7 @@ class TestCommandCatalogue:
             for spec in core.COMMANDS.values()
             for kind in core.input_kinds_of(spec)
         }
-        assert kinds == {"xvg", "xpm", "dat", "ndx", "gro", "none"}
+        assert kinds == {"xvg", "xpm", "dat", "agr", "ndx", "gro", "none"}
         assert kinds <= set(core.INPUT_SUFFIXES)
 
     def test_input_kind_of_rejects_an_unknown_family(self):
@@ -624,7 +665,7 @@ class TestCommandClasses:
         figure = core.FIGURE_COMMANDS
         write = core.WRITE_COMMANDS
         text = core.TEXT_COMMANDS
-        assert len(figure) == 9
+        assert len(figure) == 12
         assert len(write) == 12
         assert len(text) == 3
         assert not (figure & write)
@@ -658,7 +699,14 @@ class TestCommandClasses:
 
     def test_csv_commands(self):
         assert CSV_COMMANDS == frozenset(
-            {"xvg_compare", "xvg_show_distribution", "xvg_ave_bar"}
+            {
+                "xvg_compare",
+                "xvg_show_distribution",
+                "xvg_ave_bar",
+                "dat_show",
+                "dat_matrix",
+                "agr_show",
+            }
         )
 
     @pytest.mark.parametrize("name", sorted(core.COMMANDS))
@@ -838,6 +886,9 @@ EXPECTED_FILE_SEMANTICS = {
     "dccm_ascii": (False, "none"),
     "ndx_add": (False, "free"),
     "ndx_split": (False, "none"),
+    "dat_show": (True, "per_file"),
+    "dat_matrix": (False, "none"),
+    "agr_show": (True, "per_file"),
 }
 
 
@@ -1548,7 +1599,7 @@ class TestGroupedInputs:
 
 
 class TestScanWorkspace:
-    """Only the two suffixes a plotting command reads are listed."""
+    """Only the four plotting suffixes are listed, one group per family."""
 
     @pytest.fixture
     def workspace(self, tmp_path):
@@ -1573,12 +1624,19 @@ class TestScanWorkspace:
         (root / ".hidden.txt").write_text("ignored", encoding="utf-8")
         (root / "k.bin").write_text("ignored", encoding="utf-8")
         (root / "sub" / "deep" / "matrix.xpm").write_text("y", encoding="utf-8")
+        (root / "sub" / "ac.agr").write_text("ac", encoding="utf-8")
+        (root / "traj.xmgr").write_text("xmgr", encoding="utf-8")
         return root
 
     def test_groups_cover_every_supported_kind(self, workspace):
         index = core.scan_workspace(workspace)
         assert isinstance(index, core.WorkspaceIndex)
-        assert set(index.groups) == set(core.SUPPORTED_INPUT_KINDS) == {"xvg", "xpm"}
+        assert set(index.groups) == set(core.SUPPORTED_INPUT_KINDS) == {
+            "xvg",
+            "xpm",
+            "dat",
+            "agr",
+        }
 
     def test_entries_are_classified_by_suffix(self, workspace):
         index = core.scan_workspace(workspace)
@@ -1590,9 +1648,17 @@ class TestScanWorkspace:
             "b.xpm",
             "matrix.xpm",
         }
+        assert {entry.name for entry in index.groups["dat"]} == {
+            "nested.dat",
+            "note.dat",
+        }
+        assert {entry.name for entry in index.groups["agr"]} == {
+            "ac.agr",
+            "traj.xmgr",
+        }
 
     def test_unconsumable_suffixes_are_not_listed(self, workspace):
-        """The legacy scan lists only `.xvg` / `.xpm`, whatever else is present."""
+        """Only the four plotting families are listed, whatever else is present."""
         index = core.scan_workspace(workspace)
         listed = {entry.name for entries in index.groups.values() for entry in entries}
         for name in (
@@ -1600,13 +1666,15 @@ class TestScanWorkspace:
             "d.gro",
             "e.pdb",
             "f.mdp",
-            "note.dat",
             "readme.txt",
             "covar.ascii",
-            "nested.dat",
             "k.bin",
         ):
             assert name not in listed
+        # A .dat / .agr is a plotting input now, so it must be listed under its
+        # own family instead of being silently dropped.
+        assert listed & {"note.dat", "nested.dat"} == {"note.dat", "nested.dat"}
+        assert "ac.agr" in listed and "traj.xmgr" in listed
         assert index.others == ()
 
     def test_others_defaults_to_empty(self):
@@ -1630,20 +1698,22 @@ class TestScanWorkspace:
         assert total == 2
         assert scanned.others == ()
 
-    def test_picker_files_cover_the_two_kinds(self, workspace):
+    def test_picker_files_cover_the_four_kinds(self, workspace):
         index = core.scan_workspace(workspace)
         picked = core.picker_files(index)
         kinds = {item["kind"] for item in picked}
-        assert kinds == {"xvg", "xpm"}
+        assert kinds == {"xvg", "xpm", "dat", "agr"}
         names = {item["name"] for item in picked}
         assert "a.xvg" in names
         assert "b.xpm" in names
         assert "sub/g.xvg" in names
         assert "sub/deep/matrix.xpm" in names
-        assert "note.dat" not in names
+        assert "note.dat" in names
+        assert "sub/nested.dat" in names
+        assert "sub/ac.agr" in names
+        assert "traj.xmgr" in names
         assert "c.ndx" not in names
         assert "d.gro" not in names
-        assert "sub/nested.dat" not in names
 
     def test_picker_files_are_sorted_and_unique(self, workspace):
         index = core.scan_workspace(workspace)
@@ -1718,15 +1788,20 @@ class TestScanWorkspace:
         index = core.scan_workspace(FIXTURES)
         assert index.groups["xvg"]
         assert index.groups["xpm"]
-        assert set(index.groups) == {"xvg", "xpm"}
+        assert index.groups["dat"]
+        assert index.groups["agr"]
+        assert set(index.groups) == {"xvg", "xpm", "dat", "agr"}
         assert index.others == ()
         names = {item["name"] for item in core.picker_files(index)}
         assert "xvg/gyrate.xvg" in names
         assert "xpm/gibbs.xpm" in names
-        # the legacy scan still lists the two plotting kinds only; the plain
-        # commands read their .dat / .ndx / .gro paths from the file area.
-        assert "dssp/2023dssp.dat" not in names
+        # The cpptraj / Grace fixtures are plotting inputs now, so the legacy
+        # scan lists them; .ndx / .gro stay out of the indexed families.
+        assert "dssp/2023dssp.dat" in names
+        assert "amber/cpptraj/standard_1d.dat" in names
+        assert "amber/cpptraj/grace_single.agr" in names
         assert not any(name.endswith(".ndx") for name in names)
+        assert not any(name.endswith(".gro") for name in names)
 
 
 # ============================================================================
@@ -2417,6 +2492,13 @@ EXPECTED_PRESENTATION = {
     "xpm_diff": ("per_column", False, False, True, True, "file"),
     "xpm_merge": ("per_column", False, False, True, True, "file"),
     "dssp": ("per_column", False, False, False, False, "file"),
+    # dat_show never takes a title (the CLI has no caption) and never takes a y
+    # label (a dat file carries none): only the X label is read from the header.
+    "dat_show": ("per_column", True, False, True, False, "file"),
+    # A matrix has axes but no series, so it has no legend at all; its title
+    # stays empty and both axis labels come from the row label column.
+    "dat_matrix": ("none", False, False, True, True, "file"),
+    "agr_show": ("per_column", True, True, True, True, "file"),
 }
 
 
@@ -2681,6 +2763,9 @@ class TestPerCommandDetails:
         expected = {
             "xvg_show_distribution": {"additional_list": ("",)},
             "xpm_show": {
+                "interpolation_fold": ("pcolormesh", "3d", "contour")
+            },
+            "dat_matrix": {
                 "interpolation_fold": ("pcolormesh", "3d", "contour")
             },
         }

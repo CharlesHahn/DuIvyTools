@@ -695,11 +695,56 @@ def test_inspect_reports_the_dssp_matrix_shape():
     assert payload["dat_shape"] == {"frames": 10001, "residues": 932}
 
 
+def test_the_dssp_ascii_dump_is_not_read_as_a_cpptraj_dat_table():
+    """``dssp`` reads a GROMACS ascii dump, not cpptraj columns.
+
+    The cpptraj column reader would see one text token per line and could reject
+    the file (or invent a column the form never shows). Only ``dat_shape`` reads
+    it, so the file entry carries no column model and no derived legend.
+    """
+    payload = _payload("dssp", [_fixture("dssp", "2023dssp.dat")])
+
+    assert payload["errors"] == []
+    entry = payload["files"][0]
+    assert entry["rows"] == 0
+    assert entry["columns"] == []
+    assert "columns" not in payload["defaults"]
+    assert "legends" not in payload["defaults"]
+
+
 def test_inspect_reports_the_dccm_matrix_shape():
     """``dccm_ascii`` reads a square matrix dumped as three numbers per row."""
     payload = _payload("dccm_ascii", [_fixture("dccm", "covapic.dat")])
 
     assert payload["dat_shape"] == {"rows": 50700, "residues": 130}
+
+
+def test_the_dccm_ascii_dump_is_not_read_as_a_cpptraj_dat_table():
+    """The three-number dccm dump must not be classified as a cpptraj table."""
+    payload = _payload("dccm_ascii", [_fixture("dccm", "covapic.dat")])
+
+    assert payload["errors"] == []
+    assert payload["files"][0]["columns"] == []
+    assert "columns" not in payload["defaults"]
+    assert "legends" not in payload["defaults"]
+
+
+def test_the_cpptraj_dat_reader_stays_on_for_the_dat_commands(tmp_path):
+    """The command decides whether a dat file is parsed as a cpptraj table."""
+    path = tmp_path / "series.dat"
+    path.write_text("#Frame rmsd\n1 0.1\n2 0.2\n", encoding="utf-8")
+
+    header, message = inspect._inspect_file(str(path), "dat_show")
+    assert message == ""
+    assert header.dat_kind == inspect.DAT_KIND_SERIES
+    # A direct test caller without a command keeps the cpptraj reader.
+    assert inspect._inspect_file(str(path))[0].dat_kind == inspect.DAT_KIND_SERIES
+    # dssp only reads the shape, so the column reader never runs there.
+    header, message = inspect._inspect_file(str(path), "dssp")
+    assert message == ""
+    assert header.kind == "dat"
+    assert header.rows == 0
+    assert header.column_count == 0
 
 
 def test_a_command_without_ndx_or_dat_input_adds_neither_member():

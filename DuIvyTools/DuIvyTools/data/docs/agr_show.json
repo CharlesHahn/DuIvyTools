@@ -1,0 +1,111 @@
+{
+  "command": "agr_show",
+  "guide": {
+    "what": {
+      "en": "Draw the datasets of Grace .agr or .xmgr files as line curves.",
+      "zh": "把 Grace 的 .agr 或 .xmgr 文件里的数据集画成折线。"
+    },
+    "when": {
+      "en": "Use it for cpptraj multicurve output or any Grace file with one or more data sets.",
+      "zh": "适合 cpptraj 的 multicurve 输出，以及任何含一个或多个数据集的 Grace 文件。"
+    },
+    "needs": {
+      "en": "One or more .agr / .xmgr files. Dataset indices start at 1 and one -c list is read per file; the legends come from the Grace file.",
+      "zh": "一个或多个 .agr / .xmgr 文件。数据集编号从 1 开始，每个文件对应一组 -c；图例来自 Grace 文件本身。"
+    }
+  },
+  "params": {
+    "input": {
+      "plain": {
+        "en": "The Grace .agr or .xmgr file or files to draw.",
+        "zh": "要画的 Grace .agr 或 .xmgr 文件，可以选多个。"
+      },
+      "accepts": {
+        "en": "One or more .agr / .xmgr files. Select several to draw their datasets together; each file then needs its own -c row.",
+        "zh": "一个或多个 .agr / .xmgr 文件。选多个会把它们的数据集画进同一张图，此时每个文件都要有自己的一行 -c。"
+      },
+      "pitfall": {
+        "en": "A file without any data set is refused; each set must carry 2 or 3 columns.",
+        "zh": "没有任何数据集的文件会被拒绝；每个数据集必须是 2 或 3 列。"
+      }
+    },
+    "columns": {
+      "plain": {
+        "en": "The dataset indices to draw, one row per file.",
+        "zh": "要画的数据集编号，一个文件一行。"
+      },
+      "accepts": {
+        "en": "Comma separated indices such as 1,3. Counting starts at 1, not 0.",
+        "zh": "用逗号分隔，例如 1,3；编号从 1 开始，不是 0。"
+      },
+      "blank": {
+        "en": "Every dataset of every file is drawn.",
+        "zh": "留空就画出每个文件的全部数据集。"
+      }
+    },
+    "legends": {
+      "plain": {
+        "en": "The legend text of the drawn sets, in dataset order.",
+        "zh": "所选数据集的图例文字，按数据集顺序排列。"
+      },
+      "effect": {
+        "en": "Each set already names itself in the Grace file (its sN legend), so this only overrides those names.",
+        "zh": "每个数据集在 Grace 文件里已有 sN 图例，这里只用于覆盖原名字。"
+      }
+    },
+    "xlabel": {
+      "plain": {
+        "en": "The X axis caption.",
+        "zh": "X 轴标题。"
+      },
+      "effect": {
+        "en": "Defaults to the Grace xaxis label of the first file.",
+        "zh": "默认取第一个文件的 Grace xaxis label。"
+      }
+    },
+    "ylabel": {
+      "plain": {
+        "en": "The Y axis caption.",
+        "zh": "Y 轴标题。"
+      },
+      "effect": {
+        "en": "Defaults to the Grace yaxis label of the first file.",
+        "zh": "默认取第一个文件的 Grace yaxis label。"
+      }
+    },
+    "title": {
+      "plain": {
+        "en": "The figure title.",
+        "zh": "图的标题。"
+      },
+      "effect": {
+        "en": "Defaults to the Grace title of the first file.",
+        "zh": "默认取第一个文件的 Grace title。"
+      }
+    },
+    "showMV": {
+      "plain": {
+        "en": "Draw a moving average of the selected datasets.",
+        "zh": "画出所选数据集的移动平均。"
+      },
+      "accepts": {
+        "en": "origin draws the moving average over the raw data as background; CI adds the confidence interval bands.",
+        "zh": "origin 把移动平均叠在原始数据上作背景；CI 还会画出置信区间。"
+      },
+      "blank": {
+        "en": "No moving average: the raw datasets are drawn.",
+        "zh": "留空就是不算移动平均，只画原始数据集。"
+      }
+    },
+    "csv": {
+      "plain": {
+        "en": "Also dump the drawn datasets into a long-format csv table.",
+        "zh": "把画出的数据集另存为长表 csv。"
+      },
+      "effect": {
+        "en": "The table columns are legend,x,y; a selected set with y errors adds a yerror column.",
+        "zh": "表的列为 legend,x,y；所选数据集带 y 误差时再加一列 yerror。"
+      }
+    }
+  }
+}

@@ -8,9 +8,10 @@ groups, so one column index can be checked against every file it will name.
 It is the only part of the web layer that opens a user file, and it never opens
 one the way the CLI does: only the header and the shape are read, so a malformed
 body costs one error entry instead of the process. An index file contributes its
-group names and atom counts, and a dssp / dccm ``dat`` file its matrix shape, as
-part of that same cheap pass. The module is stdlib only and free of FastAPI; all
-parsers are pure functions over an iterable of lines.
+group names and atom counts, a dssp / dccm ``dat`` file its matrix shape, and a
+cpptraj ``dat`` or Grace ``agr`` file its columns, legends and labels, as part of
+that same cheap pass. The module is stdlib only and free of FastAPI; all parsers
+are pure functions over an iterable of lines.
 
 The parser classes of ``FileParser`` are *not* reused. They report a broken file
 by calling ``sys.exit()``, which would take the whole web server down, so a
@@ -64,6 +65,9 @@ COLUMNS_MODE_BY_COMMAND: dict[str, str] = {
     "xvg_show": NONE_MODE,
     "xvg_rama": NONE_MODE,
     "xpm_show": NONE_MODE,
+    "dat_show": SERIES_MODE,
+    "dat_matrix": NONE_MODE,
+    "agr_show": SERIES_MODE,
 }
 DEFAULT_COLUMNS_MODE = NONE_MODE
 
@@ -97,20 +101,25 @@ COMMAND_DEFAULTS: dict[str, dict[str, str]] = {
 #: Commands that tick every y column by default (a stack shows all layers).
 STACK_COLUMN_COMMANDS: frozenset[str] = frozenset({"xvg_show_stack"})
 
-#: Every suffix the web layer can inspect. ``xvg`` / ``xpm`` / ``ndx`` are
-#: parsed; a ``gro`` / ``dat`` input has no column concept and no metadata the
-#: form declares, so it is accepted without touching the file. ``dat`` gets a
-#: shape only for the two commands that read one (``dssp`` / ``dccm_ascii``).
+#: Every suffix the web layer can inspect. ``xvg`` / ``xpm`` / ``ndx`` / ``dat``
+#: / ``agr`` are parsed; a ``gro`` input has no column concept and no metadata
+#: the form declares, so it is accepted without touching the file. A ``dat`` file
+#: is read for its column model (and for the shape of ``dssp`` / ``dccm_ascii``),
+#: and an ``agr`` / ``xmgr`` file for its datasets.
 KIND_BY_SUFFIX: dict[str, str] = {
     ".xvg": "xvg",
     ".xpm": "xpm",
     ".dat": "dat",
+    ".agr": "agr",
+    ".xmgr": "agr",
     ".ndx": "ndx",
     ".gro": "gro",
 }
 COMMAND_KIND_BY_PREFIX: dict[str, str] = {
     "xvg": "xvg",
     "xpm": "xpm",
+    "dat": "dat",
+    "agr": "agr",
     "ndx": "ndx",
 }
 DEFAULT_COMMAND_KIND = "xvg"
@@ -203,6 +212,52 @@ CONTINUOUS_XPM_TYPE = "Continuous"
 #: one symbol line per frame and ``dccm_ascii`` one square matrix as triplets.
 DAT_SHAPE_COMMANDS: frozenset[str] = frozenset({"dssp", "dccm_ascii"})
 
+#: The four layouts the cpptraj dat parser distinguishes. ``series`` (every
+#: column numeric) and ``table`` (a string column such as the hbond table) are
+#: what ``dat_show`` accepts; ``matrix`` (a dense row-labelled matrix) and
+#: ``long_matrix`` (the three i, j, value columns) belong to ``dat_matrix``.
+DAT_KIND_SERIES = "series"
+DAT_KIND_TABLE = "table"
+DAT_KIND_MATRIX = "matrix"
+DAT_KIND_LONG_MATRIX = "long_matrix"
+DAT_MATRIX_KINDS: frozenset[str] = frozenset(
+    {DAT_KIND_MATRIX, DAT_KIND_LONG_MATRIX}
+)
+
+#: Token names cpptraj uses for the X column. A dat file whose every column is
+#: numeric and whose first column is not one of them was written with
+#: ``write noxcol``; the CLI refuses it, so the web reader reports it instead of
+#: guessing a column model the run would reject.
+KNOWN_X_HEADS: frozenset[str] = frozenset(
+    {
+        "frame",
+        "frames",
+        "time",
+        "residue",
+        "res",
+        "point",
+        "bin",
+        "index",
+        "step",
+        "atom",
+        "x",
+        "window",
+        "lag",
+    }
+)
+
+#: A cpptraj dat value may carry a Fortran ``D`` exponent (``1.0D+03``).
+_FORTRAN_EXPONENT_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)[dD][+-]?\d+$")
+
+#: Grace header fields. The value of a legend, title or axis label is quoted in
+#: a cpptraj written file; ``_text`` removes the quotes when they are present.
+_AGR_TARGET_RE = re.compile(r"^@\s*target\s+\S*?\.S(\d+)", re.I)
+_AGR_LEGEND_RE = re.compile(r"^@\s*s(\d+)\s+legend\s+(?P<value>.*)$", re.I)
+_AGR_TITLE_RE = re.compile(r"^@\s*title\s+(?P<value>.*)$", re.I)
+_AGR_XLABEL_RE = re.compile(r"^@\s*xaxis\s+label\s+(?P<value>.*)$", re.I)
+_AGR_YLABEL_RE = re.compile(r"^@\s*yaxis\s+label\s+(?P<value>.*)$", re.I)
+_AGR_TYPE_RE = re.compile(r"^@\s*type\s+(?P<value>\S+)", re.I)
+
 #: Placeholder of a y column whose xvg header carries no legend, and the suffix
 #: that tells two identically labelled columns apart. ``index + 1`` is the column
 #: number DIT users count with (column 0 is x, so column 1 is "Column 1").
@@ -243,6 +298,15 @@ class FileHeader:
     parsed groups, and an xvg keeps the first and last x value so that
     ``xvg_energy_compute`` can warn when the three time axes differ without
     parsing three whole files again.
+
+    A cpptraj dat file also carries its ``dat_kind`` (``series``, ``table``,
+    ``matrix`` or ``long_matrix``) and, for the first two, the original column
+    indices whose values are numeric, column 0 excluded; ``dat_show`` selects
+    from that tuple. A Grace agr file counts its datasets in
+    ``selectable_columns`` (1-based, the unit of its ``-c``) and names them in
+    ``legends`` in set order. ``legends`` always pairs with the *original*
+    column index: the xvg / dat form is ``legends[index - 1]``, so a non-numeric
+    dat column keeps its slot and does not shift the labels that follow it.
     """
 
     kind: str = ""
@@ -257,6 +321,8 @@ class FileHeader:
     first_x: str = ""
     last_x: str = ""
     ndx_groups: tuple[tuple[str, int], ...] = ()
+    selectable_columns: tuple[int, ...] = ()
+    dat_kind: str = ""
 
 
 @dataclass(frozen=True)
@@ -354,6 +420,25 @@ COMMAND_POLICIES: dict[str, CommandPolicy] = {
         label_mode=LABEL_MODE_FILE,
     ),
     "xpm_merge": CommandPolicy(
+        auto_xlabel=True,
+        auto_ylabel=True,
+        label_mode=LABEL_MODE_FILE,
+    ),
+    "dat_show": CommandPolicy(
+        legend_scope=LEGEND_SCOPE_PER_COLUMN,
+        legend_suffix=True,
+        auto_xlabel=True,
+        label_mode=LABEL_MODE_FILE,
+    ),
+    "dat_matrix": CommandPolicy(
+        auto_xlabel=True,
+        auto_ylabel=True,
+        label_mode=LABEL_MODE_FILE,
+    ),
+    "agr_show": CommandPolicy(
+        legend_scope=LEGEND_SCOPE_PER_COLUMN,
+        legend_suffix=True,
+        auto_title=True,
         auto_xlabel=True,
         auto_ylabel=True,
         label_mode=LABEL_MODE_FILE,
@@ -613,11 +698,483 @@ def _is_integer(token: str) -> bool:
     return token.lstrip("+-").isdigit()
 
 
+def _dat_number(token: str) -> float | None:
+    """Parse one cpptraj dat token, accepting a Fortran ``D`` exponent.
+
+    Args:
+        token (str): one whitespace separated field of a dat line.
+
+    Returns:
+        float | None: the value, or ``None`` when the token is not numeric.
+    """
+    if _FORTRAN_EXPONENT_RE.match(token):
+        token = token.replace("D", "E").replace("d", "e")
+    try:
+        return float(token)
+    except ValueError:
+        return None
+
+
+def _parse_dat(lines: Iterable[str]) -> FileHeader:
+    """Read the column model of one cpptraj dat stream.
+
+    The reader mirrors ``FileParser.datParser.DAT`` closely enough that the form
+    and the command agree on what the file is: the leading ``#`` header, the
+    numeric columns (Fortran exponents included), the four table layouts, and the
+    two layouts the CLI refuses (pairwise ``#F1 F2`` and ``write noxcol``). It
+    intentionally does not import the parser class, which reports a bad file with
+    ``sys.exit()`` and would take the web server down.
+
+    Args:
+        lines (Iterable[str]): the decoded lines of the file head.
+
+    Returns:
+        FileHeader: the labels, the original column indices a user may select and
+        the detected layout.
+
+    Raises:
+        ValueError: the file has no data, mismatched columns, or a layout the CLI
+            refuses; the message is what the form shows.
+    """
+    leading: list[list[str]] = []
+    data: list[tuple[int, list[str]]] = []
+    for lineno, raw in enumerate(lines, 1):
+        text = raw.strip()
+        if not text:
+            continue
+        if text.startswith("#"):
+            if not data:
+                leading.append(text[1:].strip().split())
+            continue
+        data.append((lineno, text.split()))
+    if not data:
+        raise ValueError("no data line detected")
+    column_count = len(data[0][1])
+    for lineno, tokens in data:
+        if len(tokens) != column_count:
+            raise ValueError(
+                f"the number of columns is not equal at line {lineno}"
+            )
+    header = _dat_header_tokens(leading, column_count)
+    heads = header if header is not None else [
+        f"col{index}" for index in range(column_count)
+    ]
+    values, numeric_columns = _dat_columns(data, column_count)
+    _check_dat_layout(heads, header, numeric_columns, column_count)
+    kind = _dat_kind(
+        heads, header, data, values, numeric_columns, column_count
+    )
+    return _dat_file_header(
+        heads, header, kind, len(data), column_count, numeric_columns
+    )
+
+
+def _dat_header_tokens(
+    leading: Sequence[Sequence[str]], column_count: int
+) -> list[str] | None:
+    """Pick the leading comment whose tokens pair with the data columns.
+
+    A free-text comment may precede the real header, so the first comment whose
+    token count matches the data wins; when none matches, the first one is
+    returned so that the mismatch is reported instead of silently ignored.
+
+    Args:
+        leading (Sequence[Sequence[str]]): the tokenised leading comments.
+        column_count (int): the number of columns of the first data line.
+
+    Returns:
+        list[str] | None: the header tokens, or ``None`` when there is no comment.
+
+    Raises:
+        ValueError: the selected header does not pair with the data columns.
+    """
+    if not leading:
+        return None
+    header = next(
+        (comment for comment in leading if len(comment) == column_count),
+        leading[0],
+    )
+    if len(header) != column_count:
+        raise ValueError(
+            f"the header has {len(header)} columns but the data has"
+            f" {column_count}"
+        )
+    return list(header)
+
+
+def _dat_columns(
+    data: Sequence[tuple[int, Sequence[str]]], column_count: int
+) -> tuple[list[list[float]], list[int]]:
+    """Split one dat table into its numeric columns.
+
+    Args:
+        data (Sequence[tuple[int, Sequence[str]]]): ``(line number, tokens)``.
+        column_count (int): the number of columns of every row.
+
+    Returns:
+        tuple[list[list[float]], list[int]]: the converted values of every
+        numeric column, and the original indices of those columns.
+    """
+    values: list[list[float]] = []
+    numeric_columns: list[int] = []
+    for column in range(column_count):
+        converted = [_dat_number(tokens[column]) for _lineno, tokens in data]
+        if all(value is not None for value in converted):
+            values.append([float(value) for value in converted])
+            numeric_columns.append(column)
+        else:
+            values.append([])
+    return values, numeric_columns
+
+
+def _check_dat_layout(
+    heads: Sequence[str],
+    header: Sequence[str] | None,
+    numeric_columns: Sequence[int],
+    column_count: int,
+) -> None:
+    """Reject the two cpptraj layouts the CLI refuses before it parses values.
+
+    Args:
+        heads (Sequence[str]): the column names (synthesised when headerless).
+        header (Sequence[str] | None): the real header, or ``None``.
+        numeric_columns (Sequence[int]): the original indices of numeric columns.
+        column_count (int): the number of data columns.
+
+    Raises:
+        ValueError: the file is a pairwise F1/F2 file, or a noxcol file whose
+            first column is not a recognised X column.
+    """
+    if header is None:
+        return
+    lowered = [head.strip().lower() for head in heads]
+    if len(lowered) >= 2 and lowered[0] == "f1" and lowered[1] == "f2":
+        raise ValueError("pairwise (F1/F2) data files are not supported yet")
+    if len(numeric_columns) != column_count:
+        return
+    if lowered[0] not in KNOWN_X_HEADS:
+        raise ValueError(
+            f"first column '{heads[0]}' is not a recognized X column;"
+            " files written with 'write noxcol' are not supported"
+        )
+
+
+def _dat_kind(
+    heads: Sequence[str],
+    header: Sequence[str] | None,
+    data: Sequence[tuple[int, Sequence[str]]],
+    values: Sequence[Sequence[float]],
+    numeric_columns: Sequence[int],
+    column_count: int,
+) -> str:
+    """Classify one dat table into series, table, matrix or long matrix.
+
+    Args:
+        heads (Sequence[str]): the column names (synthesised when headerless).
+        header (Sequence[str] | None): the real header, or ``None``.
+        data (Sequence[tuple[int, Sequence[str]]]): the data rows.
+        values (Sequence[Sequence[float]]): the values of every numeric column.
+        numeric_columns (Sequence[int]): the original indices of those columns.
+        column_count (int): the number of data columns.
+
+    Returns:
+        str: one of the four ``DAT_KIND_*`` constants.
+    """
+    if _is_dat_matrix(header, data, values, numeric_columns, column_count):
+        return DAT_KIND_MATRIX
+    if _is_dat_long_matrix(
+        header, data, values, numeric_columns, column_count
+    ):
+        return DAT_KIND_LONG_MATRIX
+    if len(numeric_columns) != column_count:
+        return DAT_KIND_TABLE
+    return DAT_KIND_SERIES
+
+
+def _is_dat_matrix(
+    header: Sequence[str] | None,
+    data: Sequence[tuple[int, Sequence[str]]],
+    values: Sequence[Sequence[float]],
+    numeric_columns: Sequence[int],
+    column_count: int,
+) -> bool:
+    """Tell whether one dat table is a dense row-labelled matrix.
+
+    The rule is the CLI's: the header names the numeric X values after the row
+    label column, and the row label column counts the rows (``1..n`` or
+    ``0..n-1``).
+
+    Args:
+        header (Sequence[str] | None): the real header, or ``None``.
+        data (Sequence[tuple[int, Sequence[str]]]): the data rows.
+        values (Sequence[Sequence[float]]): the values of every numeric column.
+        numeric_columns (Sequence[int]): the original indices of those columns.
+        column_count (int): the number of data columns.
+
+    Returns:
+        bool: ``True`` for a dense matrix.
+    """
+    if header is None or len(header) < 2:
+        return False
+    if len(numeric_columns) != column_count:
+        return False
+    if not all(_dat_number(token) is not None for token in header[1:]):
+        return False
+    if len(data) == column_count - 1:
+        return True
+    first = values[0]
+    return first == [float(index) for index in range(1, len(data) + 1)] or (
+        first == [float(index) for index in range(len(data))]
+    )
+
+
+def _is_dat_long_matrix(
+    header: Sequence[str] | None,
+    data: Sequence[tuple[int, Sequence[str]]],
+    values: Sequence[Sequence[float]],
+    numeric_columns: Sequence[int],
+    column_count: int,
+) -> bool:
+    """Tell whether one dat table is a long-format (i, j, value) matrix.
+
+    Args:
+        header (Sequence[str] | None): the real header, or ``None``.
+        data (Sequence[tuple[int, Sequence[str]]]): the data rows.
+        values (Sequence[Sequence[float]]): the values of every numeric column.
+        numeric_columns (Sequence[int]): the original indices of those columns.
+        column_count (int): the number of data columns.
+
+    Returns:
+        bool: ``True`` for a long matrix.
+    """
+    if column_count != 3 or len(numeric_columns) != 3:
+        return False
+    first, second = values[0], values[1]
+    if not all(
+        value.is_integer() and value >= 0 for value in list(first) + list(second)
+    ):
+        return False
+    if header is not None and len(header) == 3:
+        names = [token.lower() for token in header]
+        if names[0] == names[1] or any(
+            "res" in name or "atom" in name for name in names
+        ):
+            return True
+    pairs = {(int(i), int(j)) for i, j in zip(first, second)}
+    if len(pairs) < len(data):
+        return True
+    max_i, max_j = int(max(first)), int(max(second))
+    return len(data) > 0.5 * max_i * max_j
+
+
+def _dat_file_header(
+    heads: Sequence[str],
+    header: Sequence[str] | None,
+    kind: str,
+    rows: int,
+    column_count: int,
+    numeric_columns: Sequence[int],
+) -> FileHeader:
+    """Assemble the metadata one parsed dat table contributes to the form.
+
+    The x label follows the CLI: a dense/long matrix and a series with a numeric
+    first column take the first header token, a hbond-style table whose row label
+    is text falls back to ``Index``, and a headerless numeric file leaves the
+    label to the CLI (empty). A matrix also names its y axis after that first
+    token, because ``dat_matrix`` uses the row label column for both axes.
+
+    Args:
+        heads (Sequence[str]): the column names (synthesised when headerless).
+        header (Sequence[str] | None): the real header, or ``None``.
+        kind (str): the detected layout.
+        rows (int): the number of data rows.
+        column_count (int): the number of data columns.
+        numeric_columns (Sequence[int]): the original indices of numeric columns.
+
+    Returns:
+        FileHeader: the dat metadata; ``legends`` pairs with the original index.
+    """
+    if kind in DAT_MATRIX_KINDS:
+        xlabel = heads[0]
+        # ``dat_matrix`` names both axes after the row label column, so the form
+        # starts on the same caption the CLI would fall back to.
+        ylabel = heads[0]
+    elif header is None:
+        xlabel = "" if 0 in numeric_columns else "Index"
+        ylabel = ""
+    elif 0 in numeric_columns:
+        xlabel = heads[0]
+        ylabel = ""
+    else:
+        xlabel = "Index"
+        ylabel = ""
+    selectable = (
+        ()
+        if kind in DAT_MATRIX_KINDS
+        else tuple(index for index in numeric_columns if index != 0)
+    )
+    return FileHeader(
+        kind="dat",
+        xlabel=xlabel,
+        ylabel=ylabel,
+        rows=rows,
+        column_count=column_count,
+        legends=tuple(heads[1:]),
+        selectable_columns=selectable,
+        dat_kind=kind,
+    )
+
+
+def _dat_without_numeric_columns(header: FileHeader) -> bool:
+    """Tell whether a cpptraj dat table offers no selectable Y column.
+
+    A one-column series (only the X column is numeric) and an all-text table
+    (such as a header plus string rows) both reach the CLI's ``no numeric Y
+    column`` error when ``-c`` is omitted, so the form must offer no checkbox and
+    no default column either. A matrix is excluded here: it has no column choice
+    for a different reason and is judged by its layout instead.
+
+    Args:
+        header (FileHeader): the parsed header of the file.
+
+    Returns:
+        bool: ``True`` for a dat file with no numeric Y column.
+    """
+    return (
+        header.kind == "dat"
+        and header.dat_kind not in DAT_MATRIX_KINDS
+        and not header.selectable_columns
+    )
+
+
+def _parse_agr(lines: Iterable[str]) -> FileHeader:
+    """Read the datasets and the labels of one Grace agr stream.
+
+    Only the header is needed: the count of ``@target`` blocks (the 1-based unit
+    of ``-c``), the legend of each set, and the three labels Grace writes. A data
+    block that has no ``@target`` (old-style xmgr) opens a set as well, exactly
+    like the CLI parser; ``&`` closes the current block and an empty one is
+    dropped again.
+
+    Args:
+        lines (Iterable[str]): the decoded lines of the file.
+
+    Returns:
+        FileHeader: ``column_count`` sets, ``rows`` the longest set, and one
+        legend per set.
+
+    Raises:
+        ValueError: the file has no data set, or a data line does not pair with
+            the ``@type`` of its set; the message is what the form shows.
+    """
+    meta: dict[str, str] = {}
+    legends: dict[int, str] = {}
+    indexes: list[int | None] = []
+    rows: list[int] = []
+    types: list[str] = []
+    pending_labels: list[str] = []
+    pending: str = ""
+    current: int | None = None
+
+    def _open(index: int | None, label: str = "") -> int:
+        indexes.append(index)
+        rows.append(0)
+        types.append("xy")
+        pending_labels.append(label)
+        return len(rows) - 1
+
+    for lineno, raw in enumerate(lines, 1):
+        text = raw.strip()
+        if not text:
+            continue
+        if text.startswith("@"):
+            target = _AGR_TARGET_RE.match(text)
+            if target:
+                current = _open(int(target.group(1)))
+                pending = ""
+                continue
+            legend = _AGR_LEGEND_RE.match(text)
+            if legend:
+                legends[int(legend.group(1))] = _text(legend.group("value"))
+                pending = _text(legend.group("value"))
+                continue
+            title = _AGR_TITLE_RE.match(text)
+            if title:
+                meta["title"] = _text(title.group("value"))
+                continue
+            axis = _AGR_XLABEL_RE.match(text)
+            if axis:
+                meta["xlabel"] = _text(axis.group("value"))
+                continue
+            axis = _AGR_YLABEL_RE.match(text)
+            if axis:
+                meta["ylabel"] = _text(axis.group("value"))
+                continue
+            set_type = _AGR_TYPE_RE.match(text)
+            if set_type and current is not None:
+                types[current] = set_type.group("value").lower()
+            continue
+        if text.startswith("#"):
+            continue
+        if text.startswith("&"):
+            if current is not None and rows[current] == 0:
+                for column in (indexes, rows, types, pending_labels):
+                    column.pop()
+            current = None
+            continue
+        tokens = text.split()
+        if len(tokens) not in (2, 3):
+            raise ValueError(
+                f"wrong number of columns at line {lineno}: expected 2 or 3,"
+                f" got {len(tokens)}"
+            )
+        if current is None:
+            current = _open(None, pending)
+            pending = ""
+        if types[current] == "xydy" and len(tokens) != 3:
+            raise ValueError(
+                f"@type xydy needs 3 columns, but line {lineno} has"
+                f" {len(tokens)}"
+            )
+        for token in tokens:
+            if _dat_number(token) is None:
+                raise ValueError(
+                    f"invalid data token '{token}' at line {lineno}"
+                )
+        rows[current] += 1
+    if not indexes:
+        raise ValueError("no data line detected")
+    for position, index in enumerate(indexes):
+        if rows[position] == 0:
+            label = f"S{index}" if index is not None else "default"
+            raise ValueError(f"no data line detected in {label} set")
+    labels = []
+    for position, index in enumerate(indexes):
+        legend = legends.get(index, "") if index is not None else pending_labels[position]
+        labels.append(legend or f"set {position + 1}")
+    return FileHeader(
+        kind="agr",
+        title=meta.get("title", ""),
+        xlabel=meta.get("xlabel", ""),
+        ylabel=meta.get("ylabel", ""),
+        rows=max(rows),
+        column_count=len(indexes),
+        legends=tuple(labels),
+        selectable_columns=tuple(range(1, len(indexes) + 1)),
+    )
+
+
 # --------------------------------------------------------------------------- #
 # File reading
 # --------------------------------------------------------------------------- #
 
-_PARSERS_BY_KIND = {"xvg": _parse_xvg, "xpm": _parse_xpm, "ndx": _parse_ndx}
+_PARSERS_BY_KIND = {
+    "xvg": _parse_xvg,
+    "xpm": _parse_xpm,
+    "dat": _parse_dat,
+    "agr": _parse_agr,
+    "ndx": _parse_ndx,
+}
 
 
 def _iter_lines(path: str) -> Iterator[str]:
@@ -638,16 +1195,29 @@ def _iter_lines(path: str) -> Iterator[str]:
         yield from source
 
 
-def _inspect_file(path: str) -> tuple[FileHeader | None, str]:
+def _inspect_file(
+    path: str, command: str | None = None
+) -> tuple[FileHeader | None, str]:
     """Parse one file's header, turning every failure into an error message.
 
-    An input kind without a header parser (``gro``, ``dat``) is accepted as-is:
-    those files have no columns, so the module must not read them at all and
-    cannot fail on a format it does not understand. ``FileHeader.kind`` still
-    names the family, so the payload stays truthful.
+    An input kind without a header parser (``gro``) is accepted as-is: it has no
+    columns, so the module must not read it at all and cannot fail on a format it
+    does not understand. A format the parser refuses (a cpptraj pairwise dat
+    file, a Grace file without data) raises ``ValueError`` from the pure parser;
+    it becomes the error entry of the form instead of a process exit. ``kind``
+    still names the family, so the payload stays truthful.
+
+    A ``dat`` file is only read as a cpptraj table for the command that really
+    reads one (``dat_show`` / ``dat_matrix``). ``dssp`` and ``dccm_ascii`` read a
+    GROMACS ascii dump whose shape ``_dat_shape`` counts separately, so opening it
+    with the cpptraj rules could reject it (``write noxcol``-like columns) or
+    invent columns the form never shows. The command is therefore part of the
+    dispatch; a caller without one (a parser test) keeps the cpptraj reader.
 
     Args:
         path (str): the absolute path of the file.
+        command (str | None): the DIT command the file was submitted to, or
+            ``None`` when the caller only wants the kind's default reader.
 
     Returns:
         tuple[FileHeader | None, str]: the header, or ``None`` and the message.
@@ -655,6 +1225,8 @@ def _inspect_file(path: str) -> tuple[FileHeader | None, str]:
     kind = _kind_of(path)
     if not kind:
         return None, UNSUPPORTED_FILE
+    if kind == "dat" and command not in (None, "dat_show", "dat_matrix"):
+        return FileHeader(kind="dat"), ""
     parser = _PARSERS_BY_KIND.get(kind)
     if parser is None:
         return FileHeader(kind=kind), ""
@@ -662,6 +1234,8 @@ def _inspect_file(path: str) -> tuple[FileHeader | None, str]:
         return parser(_iter_lines(path)), ""
     except OSError:
         return None, UNREADABLE_FILE
+    except ValueError as error:
+        return None, str(error) or UNREADABLE_FILE
 
 
 def _kind_of(path: str) -> str:
@@ -697,7 +1271,11 @@ def _selected_indices(
     """
     if command in TIME_COLUMN_COMMANDS:
         return _combined_indices(header, position)
-    available = tuple(range(FIRST_COLUMN_INDEX, header.column_count))
+    if _dat_without_numeric_columns(header):
+        return ()
+    available = header.selectable_columns or tuple(
+        range(FIRST_COLUMN_INDEX, header.column_count)
+    )
     if not available or mode == NONE_MODE:
         return ()
     if command in STACK_COLUMN_COMMANDS:
@@ -1069,7 +1647,7 @@ def inspection_payload(
             shared_selection=shared_selection,
         )
     )
-    columns = _column_defaults(command, mode, selections)
+    columns = None if incompatible else _column_defaults(command, mode, selections)
     if shared_columns is not None:
         columns = [[_token(shared_selection)]] if shared_selection else []
         _apply_shared_selection(files, shared_selection)
@@ -1165,6 +1743,10 @@ ENERGY_ROWS_MESSAGE = (
 ENERGY_TIME_MESSAGE = (
     "xvg_energy_compute needs the same time axis in all three files"
 )
+DAT_MATRIX_ONLY_MESSAGE = "{name} is a matrix; use dat_matrix"
+DAT_SERIES_ONLY_MESSAGE = "{name} is not a matrix; use dat_show"
+DAT_NO_Y_COLUMN_MESSAGE = "{name} has no numeric Y column"
+AGR_NO_SET_MESSAGE = "no data set detected in {name}"
 
 
 def _column_entries(
@@ -1215,7 +1797,7 @@ def _column_entries(
             if budget <= 0:
                 complete = False
                 break
-            header, message = _inspect_file(path)
+            header, message = _inspect_file(path, command)
             budget -= 1
             attempted.add(path)
             if header is None:
@@ -1254,7 +1836,88 @@ def _validate_command(
         return _validate_rama(headers, paths, failures)
     if command in XPM_PAIR_COMMANDS:
         return _validate_xpm_pair(command, headers, paths, failures)
+    if command in ("dat_show", "dat_matrix"):
+        return _validate_dat(command, headers, paths, failures)
+    if command == "agr_show":
+        return _validate_agr(headers, paths, failures)
     return False
+
+
+def _validate_dat(
+    command: str,
+    headers: Sequence[FileHeader],
+    paths: Sequence[str],
+    failures: list[dict[str, str]],
+) -> bool:
+    """Check the dat layout against the command that is about to read it.
+
+    ``dat_show`` refuses a dense or long matrix, and a table with no numeric Y
+    column (an all-text table or a single X column), exactly like its CLI body
+    does; ``dat_matrix`` refuses every other layout. Pre-filling a figure the run
+    would refuse is worse than showing the reason.
+
+    Args:
+        command (str): ``dat_show`` or ``dat_matrix``.
+        headers (Sequence[FileHeader]): the parsed headers, in file order.
+        paths (Sequence[str]): the paths those headers belong to, in order.
+        failures (list[dict[str, str]]): error list to extend in place.
+
+    Returns:
+        bool: ``True`` when one input has the wrong layout.
+    """
+    failed = False
+    for header, path in zip(headers, paths):
+        if header.kind != "dat":
+            continue
+        name = os.path.basename(path)
+        if command == "dat_show":
+            if header.dat_kind in DAT_MATRIX_KINDS:
+                message = DAT_MATRIX_ONLY_MESSAGE.format(name=name)
+            elif _dat_without_numeric_columns(header):
+                message = DAT_NO_Y_COLUMN_MESSAGE.format(name=name)
+            else:
+                continue
+        elif header.dat_kind not in DAT_MATRIX_KINDS:
+            message = DAT_SERIES_ONLY_MESSAGE.format(name=name)
+        else:
+            continue
+        failures.append({"path": path, "message": message})
+        failed = True
+    return failed
+
+
+def _validate_agr(
+    headers: Sequence[FileHeader],
+    paths: Sequence[str],
+    failures: list[dict[str, str]],
+) -> bool:
+    """Check that a Grace input really contains at least one dataset.
+
+    An empty file is already refused by the parser; the guard keeps the contract
+    explicit so a future tolerant parser cannot produce a figure from nothing.
+
+    Args:
+        headers (Sequence[FileHeader]): the parsed headers, in file order.
+        paths (Sequence[str]): the paths those headers belong to, in order.
+        failures (list[dict[str, str]]): error list to extend in place.
+
+    Returns:
+        bool: ``True`` when one input carries no set.
+    """
+    failed = False
+    for header, path in zip(headers, paths):
+        if header.kind != "agr" or header.column_count > 0:
+            continue
+        failures.append(
+            {
+                "path": path,
+                "message": AGR_NO_SET_MESSAGE.format(
+                    name=os.path.basename(path)
+                ),
+            }
+        )
+        failed = True
+    return failed
 
 
 def _validate_rama(
@@ -1627,7 +2290,7 @@ def _inspect_all(
     failures = [dict(error) for error in errors]
     include_x = command in TIME_COLUMN_COMMANDS
     for path in list(paths)[:MAX_INSPECT_FILES]:
-        header, message = _inspect_file(path)
+        header, message = _inspect_file(path, command)
         if header is None:
             failures.append({"path": path, "message": message})
             continue
@@ -1677,6 +2340,16 @@ def _columns_payload(
 ) -> list[dict[str, Any]]:
     """Build the tickable columns of one file, in column order.
 
+    ``FileHeader.selectable_columns`` is the authoritative list when it is set:
+    a cpptraj dat file may offer ``3, 4, 5, 6`` (the three string columns of a
+    hbond table are not selectable), and a Grace file counts its sets from 1.
+    The label of each index is read from ``_column_label`` directly, so a gap in
+    the indices cannot shift the labels of the columns behind it. A cpptraj dat
+    file without any selectable column returns an empty list instead of falling
+    back to the contiguous xvg / xpm range: such a table has no numeric Y column
+    and the CLI refuses it, so offering a fake checkbox would be a lie. Every
+    other kind keeps the contiguous range the xvg / xpm forms have always used.
+
     Args:
         header (FileHeader): the parsed header of the file.
         selected (tuple[int, ...]): the column indices ticked by default.
@@ -1684,15 +2357,23 @@ def _columns_payload(
         include_x (bool): offer column 0 (the x axis) as a tickable column.
 
     Returns:
-        list[dict[str, Any]]: ``index`` (0-based, x is 0), ``label`` and
-        ``selected`` entries; empty when the file has no column to offer.
+        list[dict[str, Any]]: ``index`` (0-based for xvg/xpm/dat, 1-based for
+        agr sets), ``label`` and ``selected`` entries; empty when the file has no
+        column to offer.
     """
-    first = 0 if mode == "xy" or include_x else FIRST_COLUMN_INDEX
-    indices = range(first, header.column_count)
+    if header.dat_kind in DAT_MATRIX_KINDS:
+        return []
+    if _dat_without_numeric_columns(header):
+        return []
+    if header.selectable_columns:
+        indices = list(header.selectable_columns)
+    else:
+        first = 0 if mode == "xy" or include_x else FIRST_COLUMN_INDEX
+        indices = list(range(first, header.column_count))
     labels = _unique_labels([_column_label(header, index) for index in indices])
     return [
-        {"index": index, "label": labels[index - first], "selected": index in selected}
-        for index in indices
+        {"index": index, "label": label, "selected": index in selected}
+        for index, label in zip(indices, labels)
     ]
 
 
@@ -2122,6 +2803,14 @@ def _zlabel(
     """
     if command in XPM_FIRST_HEADER_LABEL_COMMANDS:
         return headers[0].legends[0] if headers[0].legends else ""
+    if command == "dat_matrix":
+        header = headers[0]
+        if header.dat_kind == DAT_KIND_LONG_MATRIX and len(header.legends) > 1:
+            # The CLI names a long matrix's colour quantity after the third
+            # header token (``#Res Res HB[UUresmat]``); the dense layout has no
+            # per-value name there, so it keeps the field blank.
+            return header.legends[1].strip()
+        return ""
     if command == "xvg_show_scatter":
         return _selected_label(headers[0], selections[0], 2)
     return ""

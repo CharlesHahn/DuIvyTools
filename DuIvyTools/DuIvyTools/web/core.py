@@ -15,14 +15,15 @@ tuning the form keeps collapsed. Nothing here reads a file: ``inspect.py`` reads
 only the header of an input to pre-fill the form, and the command line stays the
 only thing that parses one.
 
-Two families of commands are exposed. Plotting commands end in a figure, drawn
-by matplotlib (the default engine, saved as an image) or by plotly (one
-interactive HTML file). Plain commands (``figure=False``) produce text on stdout
+Commands are grouped for the sidebar by input family: ``xvg``, ``xpm``,
+``amber`` (the cpptraj ``dat`` and Grace ``agr`` files the dev branch added) and
+``other``. Plotting commands end in a figure, drawn by matplotlib (the default
+engine, saved as an image) or by plotly (one interactive HTML file). Plain commands (``figure=False``) produce text on stdout
 or a file instead, so the page shows their log and offers the produced files for
 download.
 A command carries the input families it reads in ``input_kinds`` (one or more of
-``xvg``, ``xpm``, ``dat``, ``ndx``, ``gro``, or ``none``); ``input_kind`` stays
-as the primary family for the pages that need a single name. ``input_required``
+``xvg``, ``xpm``, ``dat``, ``agr``, ``ndx``, ``gro``, or ``none``); ``input_kind``
+stays as the primary family for the pages that need a single name. ``input_required``
 says whether the file area may be left empty, and a command that must write a
 file carries a server owned ``output_name`` and ``requires_output`` flag.
 ``INPUT_SUFFIXES`` is the single table every input suffix in the web layer is
@@ -68,16 +69,18 @@ INPUT_SUFFIXES: dict[str, tuple[str, ...]] = {
     "xvg": (".xvg",),
     "xpm": (".xpm",),
     "dat": (".dat",),
+    "agr": (".agr", ".xmgr"),
     "ndx": (".ndx",),
     "gro": (".gro",),
     "none": (),
 }
 
-#: Order of the file kinds in the legacy workspace sidebar: the two kinds the
-#: plotting commands read. ``scan_workspace`` and ``picker_files`` keep this
-#: scope; the path-driven file area, the browse dialog and the native picker use
-#: the per-command ``input_kinds`` / ``INPUT_SUFFIXES`` instead.
-SUPPORTED_INPUT_KINDS: tuple[str, ...] = ("xvg", "xpm")
+#: Order of the file kinds in the legacy workspace sidebar: the kinds the
+#: plotting commands read, the two GROMACS families first. ``scan_workspace`` and
+#: ``picker_files`` keep this scope; the path-driven file area, the browse dialog
+#: and the native picker use the per-command ``input_kinds`` /
+#: ``INPUT_SUFFIXES`` instead.
+SUPPORTED_INPUT_KINDS: tuple[str, ...] = ("xvg", "xpm", "dat", "agr")
 
 #: Suffix -> kind for every file DIT can read. ``scan_workspace`` still indexes
 #: only ``SUPPORTED_INPUT_KINDS``, so the extra entries stay unused here.
@@ -1150,6 +1153,152 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
         engines=FIGURE_ENGINES,
         example="dit xpm_show -f FEL.xpm",
     ),
+    # -------------------------------------------------------------- amber ---
+    CommandSpec(
+        name="dat_show",
+        summary="Show the data columns of cpptraj .dat files as line curves.",
+        label="画 cpptraj dat 折线",
+        group="amber",
+        output_kind="figure+file",
+        writes_files=True,
+        multi_file=True,
+        columns_scope="per_file",
+        legend_scope="per_column",
+        legend_suffix=True,
+        auto_title=False,
+        auto_ylabel=False,
+        input_kinds=("dat",),
+        params=(
+            _P("input", accepts=INPUT_SUFFIXES["dat"], required=True),
+            _P("columns"),
+            _P("legends"),
+            _P("begin"),
+            _P("end"),
+            _P("dt"),
+            _P("xlabel"),
+            _P("ylabel"),
+            _P("title"),
+            _P("xmin"),
+            _P("xmax"),
+            _P("ymin"),
+            _P("ymax"),
+            _P("x_precision"),
+            _P("y_precision"),
+            _P("xshrink"),
+            _P("yshrink"),
+            _P("xplus"),
+            _P("yplus"),
+            _P("x_numticks"),
+            _P("y_numticks"),
+            _P("showMV", tier="data"),
+            _P("windowsize"),
+            _P("confidence"),
+            _P("alpha", default=0.4),
+            _P("csv"),
+            _P("legend_location", default="inside"),
+            _P("legend_ncol"),
+        ),
+        engines=FIGURE_ENGINES,
+        example="dit dat_show -f rmsd.dat -c 1 -smv CI",
+    ),
+    CommandSpec(
+        name="dat_matrix",
+        summary="Show a cpptraj .dat matrix (dense or long format) as a heatmap.",
+        label="把 dat 矩阵画成热图",
+        group="amber",
+        output_kind="figure+file",
+        writes_files=True,
+        multi_file=False,
+        columns_scope="none",
+        legend_scope="none",
+        auto_title=False,
+        input_kinds=("dat",),
+        param_modes={"interpolation_fold": ("pcolormesh", "3d", "contour")},
+        params=(
+            _P("input", accepts=INPUT_SUFFIXES["dat"], required=True),
+            _P("xlabel"),
+            _P("ylabel"),
+            _P("zlabel"),
+            _P("title"),
+            _P("xmin", kind="int", default=0, note=""),
+            _P("xmax", kind="int"),
+            _P("ymin", kind="int", default=0, note=""),
+            _P("ymax", kind="int"),
+            _P("zmin"),
+            _P("zmax"),
+            _P("x_precision"),
+            _P("y_precision"),
+            _P("z_precision"),
+            _P("xshrink"),
+            _P("yshrink"),
+            _P("zshrink"),
+            _P("xplus"),
+            _P("yplus"),
+            _P("zplus"),
+            _P("x_numticks"),
+            _P("y_numticks"),
+            _P("z_numticks"),
+            _P("alpha", note="Auto"),
+            _P("csv"),
+            _P("colormap"),
+            _P("colorbar_location"),
+            _P("legend_location", default="outside"),
+            _P("legend_ncol"),
+            _P("mode", choices=("pcolormesh", "3d", "contour")),
+            _P("interpolation"),
+            _P("interpolation_fold"),
+        ),
+        engines=FIGURE_ENGINES,
+        example="dit dat_matrix -f matrix.dat -m pcolormesh -cmap jet",
+    ),
+    CommandSpec(
+        name="agr_show",
+        summary="Show the datasets of Grace .agr / .xmgr files as line curves.",
+        label="画 Grace agr 折线",
+        group="amber",
+        output_kind="figure+file",
+        writes_files=True,
+        multi_file=True,
+        columns_scope="per_file",
+        legend_scope="per_column",
+        legend_suffix=True,
+        auto_title=True,
+        auto_xlabel=True,
+        auto_ylabel=True,
+        input_kinds=("agr",),
+        params=(
+            _P("input", accepts=INPUT_SUFFIXES["agr"], required=True),
+            _P("columns"),
+            _P("legends"),
+            _P("begin"),
+            _P("end"),
+            _P("dt"),
+            _P("xlabel"),
+            _P("ylabel"),
+            _P("title"),
+            _P("xmin"),
+            _P("xmax"),
+            _P("ymin"),
+            _P("ymax"),
+            _P("x_precision"),
+            _P("y_precision"),
+            _P("xshrink"),
+            _P("yshrink"),
+            _P("xplus"),
+            _P("yplus"),
+            _P("x_numticks"),
+            _P("y_numticks"),
+            _P("showMV", tier="data"),
+            _P("windowsize"),
+            _P("confidence"),
+            _P("alpha", default=0.4),
+            _P("csv"),
+            _P("legend_location", default="inside"),
+            _P("legend_ncol"),
+        ),
+        engines=FIGURE_ENGINES,
+        example="dit agr_show -f ac.agr -c 1,3",
+    ),
     # -------------------------------------------------------------- plain ---
     CommandSpec(
         name="xpm2csv",
@@ -1565,8 +1714,9 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
 COMMANDS: dict[str, CommandSpec] = {spec.name: spec for spec in _COMMAND_SPECS}
 
 #: Commands bound to one sidebar group, in the order the sidebar shows them.
-#: ``"other"`` collects the plain commands that read neither an xvg nor an xpm
-#: (``ndx_show``) or no file at all (``mdp_gen``, ``show_style``).
+#: ``"amber"`` collects the cpptraj / Grace commands the dev branch added;
+#: ``"other"`` collects the plain commands that read neither an xvg, an xpm nor a
+#: dat / agr (``ndx_show``) or no file at all (``mdp_gen``, ``show_style``).
 COMMANDS_FOR_INPUT: dict[str, tuple[str, ...]] = {
     "xvg": (
         "xvg_show",
@@ -1588,6 +1738,11 @@ COMMANDS_FOR_INPUT: dict[str, tuple[str, ...]] = {
         "xpm_diff",
         "xpm_merge",
     ),
+    "amber": (
+        "dat_show",
+        "dat_matrix",
+        "agr_show",
+    ),
     "other": (
         "ndx_show",
         "ndx_add",
@@ -1601,7 +1756,8 @@ COMMANDS_FOR_INPUT: dict[str, tuple[str, ...]] = {
 }
 
 #: Sidebar groups in render order. The plotting commands stay in ``xvg`` /
-#: ``xpm``; a plain command joins its input group or ``other``.
+#: ``xpm``; the cpptraj / Grace plotting commands form ``amber``; a plain command
+#: joins its input group or ``other``.
 COMMAND_GROUPS: tuple[str, ...] = tuple(COMMANDS_FOR_INPUT)
 
 #: Commands bound to no standard input. An empty tuple keeps the sidebar loop
@@ -1633,6 +1789,8 @@ TEXT_COMMANDS: frozenset[str] = frozenset(
 _DEFAULT_COMMANDS: dict[str, str] = {
     "xvg": "xvg_show",
     "xpm": "xpm_show",
+    "dat": "dat_show",
+    "agr": "agr_show",
 }
 
 
@@ -2734,12 +2892,12 @@ def _file_entry(full: Path, root_path: Path, kind: str) -> FileEntry | None:
 
 
 def scan_workspace(root: str | os.PathLike[str]) -> WorkspaceIndex:
-    """Index the files of a workspace: the two kinds the plotting commands read.
+    """Index the files of a workspace, one group per supported input kind.
 
-    Only ``.xvg`` and ``.xpm`` reach ``groups``. Every other suffix is skipped
-    because this legacy index only feeds the two plotting families; commands that
-    read a ``.dat``, ``.ndx`` or ``.gro`` take their paths straight from the
-    path-driven file area. ``others`` is consequently always empty.
+    The four plotting families reach ``groups``: ``.xvg`` / ``.xpm`` and the
+    cpptraj / Grace ``.dat`` / ``.agr`` (``.xmgr``). Every other suffix is
+    skipped; commands that read a ``.ndx`` or ``.gro`` take their paths straight
+    from the path-driven file area. ``others`` is consequently always empty.
 
     Directories are walked without following symlinks, hidden entries are skipped,
     and a single directory contributes at most ``MAX_FILES_PER_DIR`` indexed files.
@@ -2778,9 +2936,9 @@ def scan_workspace(root: str | os.PathLike[str]) -> WorkspaceIndex:
 def picker_files(index: WorkspaceIndex) -> list[dict[str, str]]:
     """Return every file a form picker may offer, as plain dicts for templates.
 
-    Only the indexed kinds (``.xvg`` / ``.xpm``) are offered, deduplicated by
-    absolute path and sorted by the workspace relative name (the same key the
-    groups use).
+    Only the indexed kinds (``.xvg`` / ``.xpm`` / ``.dat`` / ``.agr`` /
+    ``.xmgr``) are offered, deduplicated by absolute path and sorted by the
+    workspace relative name (the same key the groups use).
 
     Returns:
         list[dict[str, str]]: ``{"path": absolute path, "name": relative path,

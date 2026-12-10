@@ -1,0 +1,145 @@
+{
+  "command": "dat_matrix",
+  "guide": {
+    "what": {
+      "en": "Draw a cpptraj .dat matrix, dense or long format, as a heatmap.",
+      "zh": "把 cpptraj 的 .dat 矩阵（dense 或 long 格式）画成热图。"
+    },
+    "when": {
+      "en": "Use it for a matrix written by cpptraj, such as a contact map or a residue-level property map. A dense matrix has numeric X values after the row label column.",
+      "zh": "适合 cpptraj 写出的矩阵，例如接触图或残基级别的性质图。dense 矩阵在行标签列之后是数值 X。"
+    },
+    "needs": {
+      "en": "Exactly one .dat matrix. imshow is matplotlib's default and is selected by leaving mode blank; pcolormesh, 3d and contour are the explicit modes. A series file is refused.",
+      "zh": "恰好一个 .dat 矩阵。matplotlib 默认 imshow，mode 留空即可；可显式选 pcolormesh、3d 或 contour。序列文件会被拒绝。"
+    }
+  },
+  "params": {
+    "input": {
+      "plain": {
+        "en": "The one cpptraj .dat matrix to draw.",
+        "zh": "要画的那个 cpptraj .dat 矩阵。"
+      },
+      "accepts": {
+        "en": "One .dat file in dense or long matrix layout; the command refuses a series or table file.",
+        "zh": "一个 dense 或 long 矩阵格式的 .dat 文件；序列或普通表格会被拒绝。"
+      },
+      "pitfall": {
+        "en": "Only one file is accepted. Use dat_show for a series file.",
+        "zh": "只接受一个文件；序列文件请改用 dat_show。"
+      }
+    },
+    "mode": {
+      "plain": {
+        "en": "How the matrix is drawn.",
+        "zh": "矩阵用哪种方式画。"
+      },
+      "accepts": {
+        "en": "pcolormesh, 3d or contour. Empty means imshow on matplotlib; the plotly engine draws a pcolormesh when the mode is blank.",
+        "zh": "填 pcolormesh、3d 或 contour；留空时 matplotlib 用 imshow，plotly 用 pcolormesh。"
+      },
+      "blank": {
+        "en": "imshow on matplotlib: a flat pixel heatmap. imshow is the default but is not an accepted value.",
+        "zh": "matplotlib 下留空是 imshow，平面像素热图；imshow 是默认值，但不能手填。"
+      }
+    },
+    "interpolation": {
+      "plain": {
+        "en": "Interpolate the matrix before drawing.",
+        "zh": "画之前先对矩阵做插值。"
+      },
+      "accepts": {
+        "en": "linear, cubic or quintic. Only used by the pcolormesh, 3d and contour modes and the engines other than matplotlib imshow.",
+        "zh": "linear、cubic 或 quintic；只在 pcolormesh、3d、contour 模式以及非 matplotlib imshow 的引擎下生效。"
+      },
+      "blank": {
+        "en": "No interpolation: the matrix pixels are drawn as they are.",
+        "zh": "留空就是不插值，按原矩阵像素画。"
+      }
+    },
+    "interpolation_fold": {
+      "plain": {
+        "en": "How many times the interpolated grid is refined.",
+        "zh": "插值后网格放大多少倍。"
+      },
+      "effect": {
+        "en": "Only available for the pcolormesh, 3d and contour modes; imshow handles its own smoothing.",
+        "zh": "只在 pcolormesh、3d、contour 模式下可用；imshow 自己处理平滑。"
+      }
+    },
+    "xmin": {
+      "plain": {
+        "en": "First matrix column index to keep.",
+        "zh": "保留矩阵的起始列下标。"
+      },
+      "effect": {
+        "en": "A pixel index, not a data value; the cut runs from xmin (included) to xmax (excluded).",
+        "zh": "这是像素下标而不是数据值；截取范围从 xmin（含）到 xmax（不含）。"
+      }
+    },
+    "xmax": {
+      "plain": {
+        "en": "Matrix column index where the cut stops (excluded).",
+        "zh": "截取到哪一列为止（不含）。"
+      }
+    },
+    "ymin": {
+      "plain": {
+        "en": "First matrix row index to keep.",
+        "zh": "保留矩阵的起始行下标。"
+      }
+    },
+    "ymax": {
+      "plain": {
+        "en": "Matrix row index where the cut stops (excluded).",
+        "zh": "截取到哪一行为止（不含）。"
+      }
+    },
+    "zlabel": {
+      "plain": {
+        "en": "The colorbar title.",
+        "zh": "色标标题。"
+      },
+      "effect": {
+        "en": "For a long matrix it defaults to the third header token, e.g. HB[UUresmat]; a dense matrix leaves it blank.",
+        "zh": "long 矩阵默认取表头第三个词，例如 HB[UUresmat]；dense 矩阵留空。"
+      }
+    },
+    "xlabel": {
+      "plain": {
+        "en": "The X axis caption.",
+        "zh": "X 轴标题。"
+      },
+      "effect": {
+        "en": "Defaults to the row label header token (Frame for a dense matrix, Res for a long one).",
+        "zh": "默认取行标签的表头词，dense 矩阵是 Frame，long 矩阵是 Res。"
+      }
+    },
+    "ylabel": {
+      "plain": {
+        "en": "The Y axis caption.",
+        "zh": "Y 轴标题。"
+      },
+      "effect": {
+        "en": "The CLI names both axes after the row label column, so this starts on the same token as the X label.",
+        "zh": "CLI 让两个轴都用行标签列命名，所以默认和 X 轴标题相同。"
+      }
+    },
+    "title": {
+      "plain": {
+        "en": "The figure title.",
+        "zh": "图的标题。"
+      }
+    },
+    "csv": {
+      "plain": {
+        "en": "Also dump the matrix into a long-format csv table.",
+        "zh": "把矩阵另存为长表 csv。"
+      },
+      "effect": {
+        "en": "The table columns are x,y,z, one row per matrix cell.",
+        "zh": "表的列为 x,y,z，每个矩阵格子一行。"
+      }
+    }
+  }
+}

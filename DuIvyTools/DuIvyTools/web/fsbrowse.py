@@ -32,11 +32,12 @@ SIZE_DECIMALS = 1
 EMPTY_ROOT = ""
 RELATIVE_SELF = "."
 
-#: Browse kind -> the single suffix its file list shows, derived from the one
-#: input suffix table of ``core`` so a new command input reaches the dialog too.
-#: ``"none"`` has no suffix and is not browsable.
-KIND_SUFFIXES: Dict[str, str] = {
-    kind: suffixes[0]
+#: Browse kind -> every suffix its file list shows, derived from the one input
+#: suffix table of ``core`` so a new command input reaches the dialog too.
+#: ``"none"`` has no suffix and is not browsable. A family with more than one
+#: spelling (``agr`` covers ``.agr`` and ``.xmgr``) lists all of them.
+KIND_SUFFIXES: Dict[str, tuple[str, ...]] = {
+    kind: tuple(suffixes)
     for kind, suffixes in INPUT_SUFFIXES.items()
     if suffixes
 }
@@ -64,7 +65,7 @@ def list_directory(
         start (str): default directory of the application.
         root (str): when set, browsing is confined to this directory and a
             path outside it is refused; empty means the whole filesystem.
-        kind (str): one of the ``KIND_SUFFIXES`` keys; selects the file suffix.
+        kind (str): one of the ``KIND_SUFFIXES`` keys; selects the file suffixes.
         limit (Optional[int]): maximum number of entries returned; ``None``
             means ``LIST_LIMIT`` (read late, so tests can lower the cap).
 
@@ -76,7 +77,7 @@ def list_directory(
         ValueError: the path is missing, is not a directory, cannot be read, or
             the kind is unknown.
     """
-    suffix = _suffix_of(kind)
+    suffixes = _suffixes_of(kind)
     base = _resolve(root) if root else None
     directory = _resolve(path or start or (str(base) if base else ""))
     _require_inside(directory, base, path)
@@ -84,7 +85,7 @@ def list_directory(
     cap = LIST_LIMIT if limit is None else limit
     try:
         dirs = _subdirs(directory)
-        files = _files(directory, suffix)
+        files = _files(directory, suffixes)
     except OSError:
         raise ValueError(f"cannot read directory: {path or directory}") from None
     kept_dirs = dirs[: max(cap, 0)]
@@ -154,12 +155,12 @@ def _visible_dir(entry: Path) -> bool:
     return not entry.name.startswith(HIDDEN_PREFIX) and entry.is_dir()
 
 
-def _files(directory: Path, suffix: str) -> List[Dict[str, Any]]:
-    """Direct files of ``suffix`` with their size; unreadable ones are skipped."""
+def _files(directory: Path, suffixes: tuple[str, ...]) -> List[Dict[str, Any]]:
+    """Direct files of one family with their size; unreadable ones are skipped."""
     rows: List[Dict[str, Any]] = []
     ordered = sorted(directory.iterdir(), key=lambda item: item.name)
     for entry in ordered:
-        if entry.suffix.lower() != suffix or not entry.is_file():
+        if entry.suffix.lower() not in suffixes or not entry.is_file():
             continue
         size = _size_kb(entry)
         if size is not None:
@@ -175,8 +176,8 @@ def _size_kb(entry: Path) -> Optional[float]:
         return None
 
 
-def _suffix_of(kind: str) -> str:
-    """The single suffix one browse kind filters for (an unknown kind is a bug)."""
+def _suffixes_of(kind: str) -> tuple[str, ...]:
+    """The suffixes one browse kind filters for (an unknown kind is a bug)."""
     try:
         return KIND_SUFFIXES[kind]
     except KeyError:
