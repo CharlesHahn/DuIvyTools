@@ -51,7 +51,7 @@ pip install DuIvyTools
 
 ## Commands
 
-DuIvyTools provides about 30 commands for visualization and processing of GMX result files like .xvg or .xpm.
+DuIvyTools provides about 30 commands for visualization and processing of MD result files, including GROMACS result files like .xvg or .xpm and cpptraj result files like .dat or .agr.
 
 ```
 All commands are shown below:
@@ -73,6 +73,10 @@ XPM:
     xpm2dat               : convert xpm data into dat file in form (N*N)
     xpm_diff              : calculate the difference of xpms
     xpm_merge             : merge two xpm by half and half
+AMBER:
+    dat_show              : show cpptraj .dat columns as lines
+    dat_matrix            : show a cpptraj .dat matrix as a heatmap
+    agr_show              : show Grace .agr datasets as lines
 Others:
     mdp_gen               : generate mdp file templates
     show_style            : show figure control style files
