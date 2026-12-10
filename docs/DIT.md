@@ -54,9 +54,9 @@ pip install DuIvyTools -i https://pypi.tuna.tsinghua.edu.cn/simple
 /*v0.6.0  //******/**  //**    **         /**//****** //****** *** ******
 ///////    ////// //    //    //          //  //////   ////// /// //////
 
-DuIvyTools is a simple analysis and visualization tool for GROMACS result files written by 杜艾维 (https://github.com/CharlesHahn/DuIvyTools).
+DuIvyTools is a simple analysis and visualization tool for MD result files written by 杜艾维 (https://github.com/CharlesHahn/DuIvyTools).
 
-DuIvyTools provides about 30 commands for visualization and processing of GMX result files like .xvg or .xpm.
+DuIvyTools provides about 30 commands for visualization and processing of MD result files, including GROMACS .xvg/.xpm and cpptraj .dat/.agr.
 
 All commands are shown below:
 XVG:
@@ -77,6 +77,10 @@ XPM:
     xpm2dat               : convert xpm data into dat file in form (N*N)
     xpm_diff              : calculate the difference of xpms
     xpm_merge             : merge two xpm by half and half
+AMBER:
+    dat_show              : show cpptraj .dat columns as lines
+    dat_matrix            : show a cpptraj .dat matrix as a heatmap
+    agr_show              : show Grace .agr datasets as lines
 Others:
     mdp_gen               : generate mdp file templates
     show_style            : show figure control style files
@@ -702,6 +706,85 @@ dit xpm_diff -f DCCM0.xpm DCCM1.xpm -o DCCM0-1.xpm
 
 ```bash
 dit xpm_merge -f DCCM0.xpm DCCM1.xpm -o DCCM0-1.xpm
+```
+
+
+
+### dat_show
+
+此命令读取cpptraj生成的`.dat`文件，并用折线图展示其中的数据列。支持的数据包括一维数值序列（如RMSD）、多列数据表（如距离、逐残基统计量）以及包含字符串列的氢键平均表（如`hbavg.dat`）。
+
+`.dat`文件中的列索引从0开始，其中第0列是X列，不能被`-c`选中。可以用`-c`为每个输入文件分别指定要展示的列，写法如`-c 1,2`；每个文件对应一组，组之间用空格分隔（如两个文件：`-c 1 1,2`）。如果不指定`-c`，则展示每个文件中所有数值型的Y列。
+
+第0列通常是frame号，**不一定是时间**。如果需要时间轴，可以用`-xs`与`-xp`对X值做缩放与平移（例如每帧0.001 ns时可用`-xs 0.001`），或者让cpptraj直接输出time列。
+
+DIT暂不支持cpptraj `write noxcol`（首列不是已知的X列）、pairwise `#F1 F2`以及`write invert`写出的数据。其中前两种格式会在解析时明确报错；`write invert`无法被自动检测，请不要将其当作普通数据列绘制。
+
+当`.dat`文件的第0列不是数值列时（如氢键平均表中的acceptor、donor等字符串列），DIT将使用从1开始的行号作为X值，此时X轴的默认标签为`Index`。矩阵类型的`.dat`文件不能使用此命令绘制，请使用`dat_matrix`。
+
+`-smv`参数可以展示移动平均，`-smv CI`会同时展示置信区间，`-smv origin`会同时展示原始数据。其余参数如`-b`、`-e`、`-dt`、`-xs`、`-ys`、`-xp`、`-yp`、`-l`等与`xvg_compare`一致。
+
+```bash
+dit dat_show -f rmsd.dat
+dit dat_show -f dist.dat -c 1,2 -ns -o dist.png
+dit dat_show -f hbavg.dat -c 4
+dit dat_show -f rmsd.dat dist.dat -c 1 1 -l RMSD Dist
+dit dat_show -f rmsd.dat -c 1 -smv CI -ws 50 -cf 0.90
+```
+
+`--csv`可以将展示的数据以**长格式**导出为csv文件。默认情况下csv的表头为`legend,x,y`，每行是一个数据点；`-smv CI`时表头为`legend,x,mvave,high,low`，`-smv origin`时表头为`legend,x,mvave,origin`。
+
+```bash
+dit dat_show -f rmsd.dat --csv rmsd.csv
+```
+
+
+
+### dat_matrix
+
+此命令读取cpptraj生成的`.dat`矩阵文件，并绘制为热图。支持两种矩阵格式：一种是稠密矩阵（表头为行标签加数值型的列标签，数据为N*N的矩阵），另一种是长格式矩阵（三列`i j value`，或表头形如`#Res Res value`）。
+
+热图默认使用`imshow`模式，matplotlib还支持`pcolormesh`、`3d`、`contour`模式；plotly支持`pcolormesh`（默认）、`3d`、`contour`；gnuplot支持`imshow`（默认）、`3d`、`contour`。plotext引擎不支持此命令。注意`imshow`是matplotlib的默认模式，通过**不指定`-m`**来使用，CLI不会显式接受`-m imshow`。
+
+用户可以通过`-cmap`设置colormap，通过`-zmin`、`-zmax`设置colorbar的范围，通过`-xmin`、`-xmax`、`-ymin`、`-ymax`（像素索引）对矩阵进行切割，并通过`-ip`、`-ipf`进行插值。`-ip`用于matplotlib的`imshow`模式时会直接使用imshow内置的插值方式，用于其它模式或引擎时使用`linear`、`cubic`、`quintic`三种插值方式。
+
+```bash
+dit dat_matrix -f matrix.dat
+dit dat_matrix -f uumatrix.dat -cmap jet
+dit dat_matrix -f rmsd.dat -m pcolormesh -cmap solar
+dit dat_matrix -f rmsd.dat -m 3d -x Frame -y Frame -z RMSD
+dit dat_matrix -f fel.dat -m contour -ip linear -ipf 5
+dit dat_matrix -f rmsd.dat -eg plotly -m 3d -cmap spectral
+```
+
+`--csv`可以将矩阵以`x,y,z`的长格式导出为csv文件。
+
+```bash
+dit dat_matrix -f rmsd.dat --csv matrix.csv
+```
+
+
+
+### agr_show
+
+此命令读取cpptraj生成的Grace格式文件（`.agr`或`.xmgr`），并用折线图展示其中的数据集。Grace文件中可以包含多个数据集，每个数据集对应图中的一条线。数据集序号从1开始，因此`-c 1,3`表示展示第1个和第3个数据集。
+
+可以用`-c`为每个输入文件分别指定要展示的数据集，写法如`-c 1,3`；每个文件对应一组，组之间用空格分隔（如两个文件：`-c 1 1`）。如果不指定`-c`，则展示每个文件中的所有数据集。数据集的图例默认取其Grace文件中的legend，若没有legend则使用`set N`；当输入多个文件时，图例后面会追加文件名。
+
+`-smv`参数可以展示移动平均（`-smv CI`同时展示置信区间，`-smv origin`同时展示原始数据），其余参数如`-b`、`-e`、`-dt`、`-xs`、`-ys`、`-xp`、`-yp`、`-l`等与`dat_show`一致。
+
+```bash
+dit agr_show -f ac.agr
+dit agr_show -f ac.agr -c 1,3 -ns -o ac.png
+dit agr_show -f ac.agr -x Frame -y ACF -t Autocorrelation
+dit agr_show -f ac.agr ac2.agr -c 1 1 -l ACF1 ACF2
+dit agr_show -f ac.agr -c 1 -smv CI -ws 10 -cf 0.90
+```
+
+`--csv`可以将展示的数据以**长格式**导出为csv文件。默认情况下csv的表头为`legend,x,y`；如果所选数据集带有yerror，则表头为`legend,x,y,yerror`，没有yerror的数据集该列留空。`-smv CI`时表头为`legend,x,mvave,high,low`，`-smv origin`时表头为`legend,x,mvave,origin`。
+
+```bash
+dit agr_show -f ac.agr --csv ac.csv
 ```
 
 

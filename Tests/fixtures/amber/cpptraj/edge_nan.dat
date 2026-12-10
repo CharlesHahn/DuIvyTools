@@ -1,0 +1,9 @@
+# cpptraj-like table with deliberate edge cases
+#Frame  rmsd
+1   0.0
+2   nan
+3   inf
+
+4   1.25
+# trailing comment
+5   2.5

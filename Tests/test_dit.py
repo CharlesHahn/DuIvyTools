@@ -41,6 +41,7 @@ class TestDITInit:
             "xvg_combine", "xvg_show_distribution", "xvg_show_scatter",
             "xvg_show_stack", "xvg_box_compare", "xvg_ave_bar", "xvg_rama",
             "xpm_show", "xpm2csv", "xpm2dat", "xpm_diff", "xpm_merge",
+            "dat_show", "dat_matrix", "agr_show",
             "mdp_gen", "show_style", "find_center", "dccm_ascii", "dssp",
             "ndx_add", "ndx_split", "ndx_show",
         ]
