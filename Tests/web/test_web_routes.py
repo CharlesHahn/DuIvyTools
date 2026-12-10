@@ -74,8 +74,8 @@ mplstyle = importlib.import_module(f"{PACKAGE}.mplstyle")
 
 FIXTURES = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "fixtures"))
 
-#: The commands of the left column, in ``core`` order: the plotting commands
-#: first, then the plain pilots of their group.
+#: The commands of the left column, in ``core.COMMAND_ORDER``: every plotting
+#: command first, then every plain one, each half keeping the catalogue order.
 COMMAND_ORDER = (
     "xvg_show",
     "xvg_compare",
@@ -85,23 +85,23 @@ COMMAND_ORDER = (
     "xvg_box_compare",
     "xvg_ave_bar",
     "xvg_rama",
-    "xvg_ave",
-    "xvg_combine",
-    "xvg_energy_compute",
     "xpm_show",
+    "dat_show",
+    "dat_matrix",
+    "agr_show",
     "xpm2csv",
     "xpm2dat",
     "xpm_diff",
     "xpm_merge",
-    "dat_show",
-    "dat_matrix",
-    "agr_show",
+    "xvg_ave",
+    "xvg_combine",
+    "xvg_energy_compute",
     "ndx_show",
-    "ndx_add",
-    "ndx_split",
     "find_center",
     "dssp",
     "dccm_ascii",
+    "ndx_add",
+    "ndx_split",
     "mdp_gen",
     "show_style",
 )

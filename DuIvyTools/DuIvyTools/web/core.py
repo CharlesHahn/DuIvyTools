@@ -1713,6 +1713,21 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
 
 COMMANDS: dict[str, CommandSpec] = {spec.name: spec for spec in _COMMAND_SPECS}
 
+#: The one stable render order of the left column: every command that draws a
+#: figure first, then every plain command, each half keeping the declared
+#: ``_COMMAND_SPECS`` / ``COMMANDS`` order. ``COMMAND_GROUPS`` still classifies a
+#: command (the entry's ``data-group``), but it no longer decides where the entry
+#: sits, so a plain command of one family never appears between two plotting
+#: commands of another. The index in the sorted key is what makes the sort
+#: stable without repeating the declared list.
+COMMAND_ORDER: tuple[str, ...] = tuple(
+    name
+    for _position, (name, _spec) in sorted(
+        enumerate(COMMANDS.items()),
+        key=lambda entry: (not entry[1][1].figure, entry[0]),
+    )
+)
+
 #: Commands bound to one sidebar group, in the order the sidebar shows them.
 #: ``"amber"`` collects the cpptraj / Grace commands the dev branch added;
 #: ``"other"`` collects the plain commands that read neither an xvg, an xpm nor a

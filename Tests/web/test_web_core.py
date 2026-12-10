@@ -563,6 +563,38 @@ class TestCommandCatalogue:
         assert core.COMMAND_GROUPS == ("xvg", "xpm", "amber", "other")
         assert tuple(core.COMMANDS_FOR_INPUT) == core.COMMAND_GROUPS
 
+    def test_command_order_is_every_command_exactly_once(self):
+        """The left column is one flat list, so it must cover the catalogue."""
+        assert len(core.COMMAND_ORDER) == 27
+        assert len(set(core.COMMAND_ORDER)) == 27
+        assert set(core.COMMAND_ORDER) == set(core.COMMANDS)
+        assert all(name in core.COMMANDS for name in core.COMMAND_ORDER)
+
+    def test_command_order_puts_every_figure_command_first(self):
+        """All plotting commands precede every plain command."""
+        order = core.COMMAND_ORDER
+        figure_positions = [order.index(name) for name in core.FIGURE_COMMANDS]
+        plain = set(order) - core.FIGURE_COMMANDS
+        plain_positions = [order.index(name) for name in plain]
+
+        assert figure_positions, "no figure command in the sidebar"
+        assert plain_positions, "no plain command in the sidebar"
+        assert max(figure_positions) < min(plain_positions)
+        assert order[: len(core.FIGURE_COMMANDS)] == tuple(
+            name for name in order if core.COMMANDS[name].figure
+        )
+        assert order[len(core.FIGURE_COMMANDS):] == tuple(
+            name for name in order if not core.COMMANDS[name].figure
+        )
+
+    def test_command_order_is_stable_inside_each_half(self):
+        """The sort only moves commands across the figure / plain boundary."""
+        declared = list(core.COMMANDS)
+        figures = [name for name in declared if core.COMMANDS[name].figure]
+        plains = [name for name in declared if not core.COMMANDS[name].figure]
+
+        assert list(core.COMMAND_ORDER) == figures + plains
+
     def test_the_input_suffixes_table(self):
         assert core.INPUT_SUFFIXES == {
             "xvg": (".xvg",),

@@ -753,28 +753,32 @@ def _accepts_multiple(spec: core.CommandSpec) -> bool:
 
 
 def _command_rows(current: str) -> list[dict[str, Any]]:
-    """The left column entries, grouped (``xvg`` / ``xpm`` / ``other``).
+    """The left column entries, in the global figure-first order.
+
+    ``core.COMMAND_ORDER`` puts every plotting command before every plain one,
+    each half keeping the declared catalogue order; the sidebar therefore opens
+    on the drawing commands and ends with the plain pilots. ``group`` still
+    classifies the entry for ``data-group`` styling, but it is no longer the
+    render order, so a plain command cannot split a run of plotting commands.
 
     The href only carries the command: the input paths live in the form of the
     page, and switching command keeps whatever the user already typed, because
     that is client side state. ``summary`` and ``example`` feed the hover tip of
-    one entry; both are English help strings of the CLI. ``group`` lets a caller
-    style the three blocks without inventing a second command name.
+    one entry; both are English help strings of the CLI.
     """
     rows: list[dict[str, Any]] = []
-    for group in core.COMMAND_GROUPS:
-        for name in core.COMMANDS_FOR_INPUT.get(group, ()):
-            spec = core.COMMANDS[name]
-            rows.append(
-                {
-                    "name": name,
-                    "label": spec.label,
-                    "summary": spec.summary,
-                    "example": spec.example,
-                    "group": group,
-                    "active": name == current,
-                }
-            )
+    for name in core.COMMAND_ORDER:
+        spec = core.COMMANDS[name]
+        rows.append(
+            {
+                "name": name,
+                "label": spec.label,
+                "summary": spec.summary,
+                "example": spec.example,
+                "group": spec.group,
+                "active": name == current,
+            }
+        )
     return rows
 
 
