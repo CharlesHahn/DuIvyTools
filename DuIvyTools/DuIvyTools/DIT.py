@@ -24,15 +24,15 @@ from utils import Parameters, log
 #: Starlette parses the ``POST /api/upload`` body with it, and a missing package
 #: would turn every drag and drop into a 500.
 WEB_DEPENDENCIES = ("fastapi", "uvicorn", "jinja2", "multipart")
-WEB_INSTALL_HINT = "please install: pip install DuIvyTools[viz]"
+WEB_INSTALL_HINT = "please install: pip install DuIvyTools"
 
 
 def _run_web(args):
     """Serve the local web interface (`dit web`) without building Parameters.
 
-    The web dependencies are optional (`[viz]` extra), so they are checked before
-    the transport layer is imported: a missing package must read as an install
-    hint, never as an ImportError traceback.
+    The web dependencies ship with the main package now, so they are checked
+    before the transport layer is imported: a broken install must read as an
+    install hint, never as an ImportError traceback.
     """
     missing = [
         name for name in WEB_DEPENDENCIES if importlib.util.find_spec(name) is None
@@ -145,7 +145,7 @@ Have a good day !
     def run(self) -> None:
         """show help infos and invoke commands"""
         ## web interface: deliberately not part of self.cmds, which lists the
-        ## 24 command classes that Parameters can dispatch
+        ## about 30 command classes that Parameters can dispatch
         if len(sys.argv) > 1 and sys.argv[1] == "web":
             _run_web(sys.argv[2:])
             sys.exit()

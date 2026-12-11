@@ -5,11 +5,17 @@ date : 20220220
 
 from setuptools import find_packages, setup
 
-INSTALL_REQUIRES = ["matplotlib", "plotly", "numpy", "pandas", "scipy", "argparse", "colorama", "plotext"]
-
-#: Optional dependencies of `dit web`. They stay out of INSTALL_REQUIRES so that
-#: the CLI keeps installing with no web stack at all.
-VIZ_REQUIRES = [
+INSTALL_REQUIRES = [
+    "matplotlib",
+    "plotly",
+    "numpy",
+    "pandas",
+    "scipy",
+    "argparse",
+    "colorama",
+    "plotext",
+    # The web interface (`dit web`) ships with the base install, so a user only
+    # needs `pip install DuIvyTools` and never has to discover an extra.
     "fastapi>=0.100",
     "uvicorn>=0.20",
     "jinja2>=3.0",
@@ -52,7 +58,6 @@ setup(
     install_requires=INSTALL_REQUIRES,
     extras_require={
         "test": TEST_REQUIRES + INSTALL_REQUIRES,
-        "viz": VIZ_REQUIRES,
     },
     package_data={"DuIvyTools":["DuIvyTools/*", "DuIvyTools/data/*/*", "DuIvyTools/Commands/*", "DuIvyTools/Visualizer/*", "DuIvyTools/FileParser/*", "DuIvyTools/web/templates/*.html", "DuIvyTools/web/static/*", "DuIvyTools_old/*", "DuIvyTools_old/data/*"]},
     # package_data={"DuIvyTools":["DuIvyTools/*", "DuIvyTools_old/*"]},
