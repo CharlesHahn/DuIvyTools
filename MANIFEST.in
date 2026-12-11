@@ -1,0 +1,2 @@
+include skills/README.md
+recursive-include skills/duivytools-skills *

@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `-eg term` inline terminal image engine: Kitty graphics protocol (Kitty, WezTerm, Ghostty), iTerm2 OSC 1337 (iTerm2, Warp), and Sixel (Windows Terminal 1.22+, foot, mlterm, yaft, contour).
 - Plotly engine can write a self-contained HTML file: `-o figure.html` embeds plotly.js, so the figure opens offline and can be shared as a single file.
 - Bilingual (Chinese and English) web interface guides with screenshots.
+- DIT-specific agent skill is now maintained in-repo under `skills/duivytools-skills`, versioned with the CLI.
 
 ### Changed
 
