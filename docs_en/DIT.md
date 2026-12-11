@@ -3,7 +3,7 @@
 ![](../docs/static/cover.png)
 
 
-Welcome to DuIvyTools documentation! DuIvyTools (DIT) is a command-line based MD analysis tool for quick visualization and analysis of GROMACS result files.
+Welcome to DuIvyTools documentation! DuIvyTools (DIT) is a command-line based tool for quick visualization and analysis of MD result files, including GROMACS `.xvg`/`.xpm`, cpptraj `.dat`, and Grace `.agr`.
 
 
 ## What's New in v0.6.0
@@ -33,6 +33,8 @@ DIT can be installed from source (https://github.com/CharlesHahn/DuIvyTools) or 
 pip install DuIvyTools
 ```
 
+The base install also includes the web interface dependencies, so `pip install DuIvyTools` is all you need for both the CLI and `dit web`.
+
 For slower connections, use Chinese mirrors such as Tsinghua:
 
 ```bash
@@ -56,9 +58,9 @@ Type `dit` to see all available commands:
 /*v0.6.0  //******/**  //**    **         /**//****** //****** *** ******
 ///////    ////// //    //    //          //  //////   ////// /// //////
 
-DuIvyTools is a simple analysis and visualization tool for GROMACS result files written by 杜艾维 (https://github.com/CharlesHahn/DuIvyTools).
+DuIvyTools is a simple analysis and visualization tool for MD result files written by 杜艾维 (https://github.com/CharlesHahn/DuIvyTools).
 
-DuIvyTools provides about 30 commands for visualization and processing of GMX result files like .xvg or .xpm.
+DuIvyTools provides about 30 commands for visualization and processing of MD result files, including GROMACS .xvg/.xpm and cpptraj .dat/.agr.
 
 All commands are shown below:
 XVG:
@@ -79,6 +81,10 @@ XPM:
     xpm2dat               : convert xpm data into dat file in form (N*N)
     xpm_diff              : calculate the difference of xpms
     xpm_merge             : merge two xpm by half and half
+AMBER:
+    dat_show              : show cpptraj .dat columns as lines
+    dat_matrix            : show a cpptraj .dat matrix as a heatmap
+    agr_show              : show Grace .agr datasets as lines
 Others:
     mdp_gen               : generate mdp file templates
     show_style            : show figure control style files
@@ -88,6 +94,8 @@ Others:
     ndx_add               : new a index group to ndx file
     ndx_split             : split one index group into several groups
     ndx_show              : show the groupnames of index file
+Web:
+    web                   : start the local web interface (dit web --help)
 
 You can type `dit <command> -h` for detailed help messages about each command, like: `dit xvg_show -h`.
 
@@ -185,12 +193,13 @@ options:
                         default to 0.95
   --alpha ALPHA         the alpha of figure items
   -csv CSV, --csv CSV   store data into csv file
-  -eg {matplotlib,plotext,plotly,gnuplot}, --engine {matplotlib,plotext,plotly,gnuplot}
+  -eg {matplotlib,term,plotext,plotly,gnuplot}, --engine {matplotlib,term,plotext,plotly,gnuplot}
                         specify the engine for plotting: 'matplotlib',
-                        'plotext', 'plotly', 'gnuplot'
+                        'term' (inline terminal image), 'plotext', 'plotly',
+                        'gnuplot'
   -cmap COLORMAP, --colormap COLORMAP
                         specify the colormap applied for figures, available
-                        for 'matplotlib' and 'plotly' engine
+                        for 'matplotlib', 'term' and 'plotly' engine
   --colorbar_location {None,left,top,bottom,right}
                         the location of colorbar, also determining the
                         orientation of colorbar, ['left', 'top', 'bottom',
@@ -255,9 +264,11 @@ options:
 
 `-csv`: Export data to CSV file.
 
-`-eg`: Specify plotting engine: matplotlib (default), plotly, gnuplot, or plotext.
+`-eg`: Specify the plotting engine. DIT provides five: matplotlib (default), term (inline terminal image), plotly, gnuplot, and plotext. Gnuplot must be installed separately and available as `gnuplot` on the command line.
 
-`-cmap`: Specify colormap (matplotlib and plotly only).
+`-eg term` reuses the matplotlib drawing classes and renders the figure inline in the current terminal. It supports Kitty graphics, iTerm2 OSC 1337 inline images, and Sixel, detected from the terminal's own identity variables: Kitty/WezTerm/Ghostty use Kitty; iTerm2/Warp use the iTerm2 protocol; Windows Terminal 1.22+, foot, mlterm, yaft, and contour use Sixel; a terminal is also treated as Sixel-capable when `TERM` contains `sixel`. A plain `TERM=xterm` is not assumed to support Sixel. Detection sets no `DIT_*` variable and requires no user configuration. With `-o`, term saves the file first and then displays it; with `-ns` it does not display, and `-ns -o` only writes the file. If stdout is not a TTY or no supported protocol is detected, DIT reports an explicit error and suggests another engine or `-o`; there is no ANSI fallback. The iTerm2 and Warp encoders follow the protocol specification and pass protocol-level tests, but have not been verified on real iTerm2/Warp installations. Windows Terminal support currently only does basic cursor handling.
+
+`-cmap`: Specify colormap (matplotlib, term, and plotly).
 
 `--colorbar_location`: Set colorbar position (matplotlib only): left, top, bottom, right.
 
@@ -478,7 +489,7 @@ dit xvg_rama -f rama.xvg
 
 ### xpm_show
 
-Visualize xpm files with four plotting engines (matplotlib, plotly, gnuplot, plotext) and four modes (imshow, pcolormesh, 3d, contour).
+Visualize xpm files with five plotting engines (matplotlib, term, plotly, gnuplot, and plotext) and several modes. Matplotlib and term support four modes (imshow, pcolormesh, 3d, contour); plotly and gnuplot support three (pcolormesh, 3d, contour); plotext has no mode choice and can only draw small matrices.
 
 For **Discrete** type xpm files, matplotlib's imshow and plotly/gnuplot's pcolormesh use original xpm colors. For **Continuous** type, colormap is applied. Colormap can be set via command line or style files.
 
@@ -580,6 +591,93 @@ Merge two xpm files diagonally (half and half). Useful for symmetric matrices wh
 ```bash
 dit xpm_merge -f DCCM0.xpm DCCM1.xpm -o DCCM0-1.xpm
 ```
+
+
+
+### dat_show
+
+Read a cpptraj `.dat` file and plot its data columns as line plots. Supported layouts include one-dimensional numeric series (such as RMSD), multi-column tables (distances, per-residue statistics), and hydrogen-bond average tables containing string columns (such as `hbavg.dat`).
+
+Columns are indexed from 0; column 0 is the X column and cannot be selected with `-c`. Use `-c` to choose columns for each input file, for example `-c 1,2`; each file is one group, and groups are separated by spaces (two files: `-c 1 1,2`). Without `-c`, every numeric Y column in each file is plotted.
+
+Column 0 is usually the frame number and is **not necessarily time**. To get a time axis, scale and shift X with `-xs` and `-xp` (for example `-xs 0.001` for 0.001 ns per frame), or let cpptraj write a time column directly.
+
+DIT does not support cpptraj `write noxcol` (the first column is not a known X column), pairwise `#F1 F2`, or `write invert` output. The first two formats are rejected explicitly during parsing; `write invert` cannot be detected automatically, so do not plot it as ordinary data columns.
+
+When column 0 is not numeric (for example the acceptor and donor string columns of a hydrogen-bond average table), DIT uses 1-based row numbers as X values and labels the X axis `Index` by default. Matrix `.dat` files cannot be drawn with this command; use `dat_matrix` instead.
+
+`-smv` shows moving averages (`-smv CI` adds the confidence interval, `-smv origin` adds the original data). The other parameters, such as `-b`, `-e`, `-dt`, `-xs`, `-ys`, `-xp`, `-yp`, and `-l`, behave as in `xvg_compare`.
+
+```bash
+dit dat_show -f rmsd.dat
+dit dat_show -f dist.dat -c 1,2 -ns -o dist.png
+dit dat_show -f hbavg.dat -c 4
+dit dat_show -f rmsd.dat dist.dat -c 1 1 -l RMSD Dist
+dit dat_show -f rmsd.dat -c 1 -smv CI -ws 50 -cf 0.90
+```
+
+`--csv` exports the plotted data in **long format**. By default the header is `legend,x,y`, with one row per data point; with `-smv CI` it is `legend,x,mvave,high,low`, and with `-smv origin` it is `legend,x,mvave,origin`.
+
+```bash
+dit dat_show -f rmsd.dat --csv rmsd.csv
+```
+
+
+
+### dat_matrix
+
+Read a cpptraj `.dat` matrix file and draw it as a heatmap. Two matrix layouts are supported: a dense matrix (a row label header followed by numeric column labels and N*N values), and a long-format matrix (three columns `i j value`, or a header such as `#Res Res value`).
+
+Heatmaps use `imshow` by default; matplotlib and term also support `pcolormesh`, `3d`, and `contour`; plotly supports `pcolormesh` (default), `3d`, and `contour`; gnuplot supports `imshow` (default), `3d`, and `contour`. The plotext engine does not support this command. Note that `imshow` is matplotlib's default, selected by **omitting `-m`**; the CLI does not accept `-m imshow` explicitly.
+
+Set the colormap with `-cmap`, the colorbar range with `-zmin` and `-zmax`, crop the matrix with `-xmin`, `-xmax`, `-ymin`, and `-ymax` (pixel indices), and interpolate with `-ip` and `-ipf`. For matplotlib `imshow`, `-ip` is passed to the built-in imshow interpolation; for other modes and engines, `linear`, `cubic`, and `quintic` are available.
+
+```bash
+dit dat_matrix -f matrix.dat
+dit dat_matrix -f uumatrix.dat -cmap jet
+dit dat_matrix -f rmsd.dat -m pcolormesh -cmap solar
+dit dat_matrix -f rmsd.dat -m 3d -x Frame -y Frame -z RMSD
+dit dat_matrix -f fel.dat -m contour -ip linear -ipf 5
+dit dat_matrix -f rmsd.dat -eg plotly -m 3d -cmap spectral
+```
+
+`--csv` exports the matrix in long `x,y,z` format.
+
+```bash
+dit dat_matrix -f rmsd.dat --csv matrix.csv
+```
+
+
+
+### agr_show
+
+Read a cpptraj Grace file (`.agr` or `.xmgr`) and plot its datasets as lines. A Grace file can contain several datasets, each drawn as one line. Dataset numbers start at 1, so `-c 1,3` selects the first and third datasets.
+
+Use `-c` per input file, for example `-c 1,3`; each file is one group, and groups are separated by spaces (two files: `-c 1 1`). Without `-c`, every dataset in each file is drawn. The legend defaults to the dataset legend in the Grace file, or `set N` when it has none; when several files are given, the file name is appended to the legend.
+
+`-smv` shows moving averages (`-smv CI` also shows the confidence interval, `-smv origin` also shows the original data). The other parameters, such as `-b`, `-e`, `-dt`, `-xs`, `-ys`, `-xp`, `-yp`, and `-l`, behave as in `dat_show`.
+
+```bash
+dit agr_show -f ac.agr
+dit agr_show -f ac.agr -c 1,3 -ns -o ac.png
+dit agr_show -f ac.agr -x Frame -y ACF -t Autocorrelation
+dit agr_show -f ac.agr ac2.agr -c 1 1 -l ACF1 ACF2
+dit agr_show -f ac.agr -c 1 -smv CI -ws 10 -cf 0.90
+```
+
+`--csv` exports the plotted data in **long format**. By default the header is `legend,x,y`; if a selected dataset carries yerror, the header is `legend,x,y,yerror`, with that column left empty for datasets without yerror. With `-smv CI` it is `legend,x,mvave,high,low`, and with `-smv origin` it is `legend,x,mvave,origin`.
+
+```bash
+dit agr_show -f ac.agr --csv ac.csv
+```
+
+
+
+### web
+
+`dit web` starts a browser workbench on your own machine for choosing files, setting parameters, drawing figures, and downloading results. It is a friendly entry point if you do not want to remember CLI flags, and it doubles as a parameter explorer for the command line.
+
+See the [full web guide](web.html) for installation, launch options, the interface, a complete plotting walkthrough, output formats, style editing, run directories, and security notes.
 
 
 
@@ -735,6 +833,17 @@ Key parameters:
 - `xaxis`, `yaxis`: Axis styling
 - `scene`: 3D plot axis styling
 
+#### Self-contained HTML
+
+The plotly engine can also save the figure as one self-contained HTML file: plotly.js is embedded, so the file opens offline and can be shared or archived on its own.
+
+```bash
+dit xvg_compare -f energy.xvg -c 1,3 -eg plotly -o energy.html
+dit xpm_show -f fel.xpm -eg plotly -m 3d -o fel.html
+```
+
+Use an `.html` suffix (a missing suffix is completed to `.html`; any other suffix is rejected). The file can be zoomed, panned, and inspected in any modern browser; add `-ns` to skip opening the browser window.
+
 
 
 ### gnuplot
@@ -765,6 +874,29 @@ Terminal-based plotting with limited customization. Best for quick previews.
 
 
 
+### term
+
+`term` is the inline terminal image engine among the five plotting engines. It reuses the matplotlib drawing classes (and therefore the DIT.mplstyle styles), renders the figure directly in the current terminal, and does not open a GUI window. Unlike `plotext`, which draws character art, `term` emits a real image.
+
+```bash
+dit xvg_show -f rmsd.xvg -eg term
+dit xpm_show -f fel.xpm -eg term
+```
+
+Three terminal graphics protocols are supported and detected from the terminal's own identity variables:
+
+- **Kitty graphics**: Kitty, WezTerm, Ghostty
+- **iTerm2 OSC 1337 inline image**: iTerm2, Warp
+- **Sixel**: Windows Terminal 1.22+, foot, mlterm, yaft, contour, and terminals whose `TERM` contains `sixel`
+
+A plain `TERM=xterm` is not assumed to support Sixel. Detection only reads terminal identity variables; it sets no `DIT_*` variable and requires no user configuration.
+
+With `-o`, `term` saves the figure first and then displays it; with `-ns` it does not display, and `-ns -o` only writes the file. If stdout is not a terminal or the terminal does not implement a supported protocol, DIT reports an explicit error and suggests another engine or `-o`; there is **no ANSI character-art fallback**.
+
+The iTerm2 and Warp encoders follow the protocol specification and pass protocol-level tests, but the maintainer has no real iTerm2/Warp environment, so they are marked **not verified on real hardware**. Windows Terminal support currently only does basic cursor handling.
+
+
+
 ## Program Modules
 
 DIT v0.5.0+ has improved modularity:
@@ -779,7 +911,7 @@ from DuIvyTools.DuIvyTools.FileParser import xvgParser, xpmParser, groParser, pd
 
 **Visualization Engines**
 
-Four plotting engines for line, scatter, heatmap, and other plot types:
+Five plotting engines for line, scatter, heatmap, and other plot types:
 
 ```python
 from DuIvyTools.DuIvyTools.Visualizer import Visualizer_matplotlib

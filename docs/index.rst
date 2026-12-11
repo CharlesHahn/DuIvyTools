@@ -10,6 +10,7 @@ Welcome to DuIvyTools's documentation!
    :maxdepth: 3
 
    DIT.md
+   web
    DIT_old.md
 
 

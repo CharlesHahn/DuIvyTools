@@ -3,7 +3,7 @@
 ![](static/cover.png)
 
 
-同学们好，欢迎阅读DuIvyTools的文档。DuIvyTools是一个基于命令行的MD分析工具，可以对GROMACS的结果文件进行快速的可视化和分析。
+同学们好，欢迎阅读DuIvyTools的文档。DuIvyTools是一个基于命令行的MD分析工具，可以对MD结果文件（GROMACS的`.xvg`/`.xpm`、cpptraj的`.dat`、Grace的`.agr`）进行快速的可视化和分析。
 
 
 相较于去年发布的v0.5.0，在v0.6.0中有如下更新和改进：
@@ -90,6 +90,8 @@ Others:
     ndx_add               : new a index group to ndx file
     ndx_split             : split one index group into several groups
     ndx_show              : show the groupnames of index file
+Web:
+    web                   : start the local web interface (dit web --help)
 
 You can type `dit <command> -h` for detailed help messages about each command, like: `dit xvg_show -h`.
 
@@ -193,7 +195,7 @@ options:
                         'gnuplot'
   -cmap COLORMAP, --colormap COLORMAP
                         specify the colormap applied for figures, available
-                        for 'matplotlib' and 'plotly' engine
+                        for 'matplotlib', 'term' and 'plotly' engine
   --colorbar_location {None,left,top,bottom,right}
                         the location of colorbar, also determining the
                         orientation of colorbar, ['left', 'top', 'bottom',
@@ -794,6 +796,14 @@ dit agr_show -f ac.agr --csv ac.csv
 
 
 
+### web
+
+`dit web` 在本机启动浏览器工作台，把选择文件、填写参数、出图和下载结果放到同一个页面里，适合不熟悉 CLI 的用户，也可以当作命令行的参数探索器。
+
+完整的安装、启动选项、界面说明、出图流程、输出格式、样式编辑、目录与安全注意事项，见[完整的 Web 使用教程](web.html)。
+
+
+
 ### mdp_gen
 
 此命令可以提供简单生物体系模拟常见的gromacs的mdp控制文件。
@@ -1101,6 +1111,19 @@ plotly的格式控制json文件主要分为两块：data和layout。
 
 
 
+#### 自包含 HTML
+
+plotly 引擎除了在浏览器中显示交互图，还可以把图保存为一个自包含的 HTML 文件：plotly.js 会嵌入文件中，因此该文件可以离线打开、单独转发或归档。
+
+```bash
+dit xvg_compare -f energy.xvg -c 1,3 -eg plotly -o energy.html
+dit xpm_show -f fel.xpm -eg plotly -m 3d -o fel.html
+```
+
+`-o` 应使用 `.html` 后缀（不写后缀时会自动补 `.html`，写成其他后缀会报错）。文件在任意现代浏览器中打开后都可以缩放、平移和查看数据点；若不想同时弹出浏览器窗口，可再加 `-ns`。
+
+
+
 ### gnuplot
 
 Gnuplot，顶牛的一款科研绘图软件，开源软件的一个成功范例。
@@ -1150,6 +1173,29 @@ set term pngcairo enhanced truecolor font "Arial, 14" fontscale 1 linewidth 2 po
 ### plotext
 
 plotext已经是我能找到的较好的可以进行命令行绘图的工具了，支持格式调整？不太可能。要是觉得不好看，把眼镜摘掉，可能图看起来就会好一些……
+
+
+
+### term
+
+`term` 是五种绘图引擎中的终端内联图像引擎。它复用 matplotlib 的绘图类（因而也使用 DIT.mplstyle 样式），把图像直接渲染到当前终端，不打开 GUI 窗口；与 `plotext` 输出的字符图不同，`term` 输出的是真正的图像。
+
+```bash
+dit xvg_show -f rmsd.xvg -eg term
+dit xpm_show -f fel.xpm -eg term
+```
+
+它支持三种终端图形协议，并通过终端自身的身份变量自动探测：
+
+- **Kitty graphics**：Kitty、WezTerm、Ghostty
+- **iTerm2 OSC 1337 inline image**：iTerm2、Warp
+- **Sixel**：Windows Terminal 1.22+、foot、mlterm、yaft、contour，以及 `TERM` 中含 `sixel` 的终端
+
+普通的 `TERM=xterm` 不会被当作一定支持 Sixel。探测只读取终端身份变量，不新增任何 `DIT_*` 环境变量，也不需要用户设置环境变量。
+
+使用 `-o` 时，`term` 会先保存文件，再在终端中显示；使用 `-ns` 时不显示，若同时指定 `-o` 则只保存文件。标准输出不是终端，或终端不支持上述协议时，DIT 会明确报错，并提示改用其他引擎或 `-o` 保存文件；**没有 ANSI 字符画回退**。
+
+iTerm2 与 Warp 的编码按协议规范实现，并通过协议级测试，但维护者没有对应的实机环境，标记为**未实测**。Windows Terminal 目前只做基础光标处理。
 
 
 
