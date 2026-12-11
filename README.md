@@ -24,6 +24,12 @@ DuIvyTools (DIT) is a simple analysis and visualization tool for MD result
 files — GROMACS `.xvg`/`.xpm`, cpptraj `.dat`, and Grace `.agr` — designed for
 fasten your analysis of molecular dynamics simulations.
 
+## Project direction
+
+> **A validated, reproducible execution layer for MD analysis, callable by both humans and agents.**
+
+> **一个经过验证、可复现、可被人类和 agent 共同调用的 MD 分析执行层。**
+
 ## Intro
 
 The usage of DIT is similar to GMX, type `dit` and followed by commands and 
