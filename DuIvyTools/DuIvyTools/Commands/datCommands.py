@@ -37,6 +37,12 @@ from Visualizer.Visualizer_plotly import (
     PcolormeshPlotly,
     ThreeDimensionPlotly,
 )
+from Visualizer.Visualizer_terminal import (
+    ContourTerminal,
+    ImshowTerminal,
+    PcolormeshTerminal,
+    ThreeDimensionTerminal,
+)
 
 
 class dat_show(Command):
@@ -83,7 +89,7 @@ class dat_show(Command):
         -t, --title (optional)
                 specify the title of figure
         -eg, --engine (optional)
-                specify the plot engine: matplotlib (default), plotly, gnuplot, plotext
+                specify the plot engine: matplotlib (default), term (inline terminal image), plotly, gnuplot, plotext
         -b, --begin (optional)
                 specify the begin index of data to present
         -e, --end (optional)
@@ -444,7 +450,7 @@ class dat_matrix(Command):
                 specify the mode of visualization: pcolormesh, 3d, contour;
                 imshow is used by default if the mode is not specified
         -eg, --engine (optional)
-                specify the plot engine: matplotlib (default), plotly, gnuplot
+                specify the plot engine: matplotlib (default), term (inline terminal image), plotly, gnuplot
         -cmap, --colormap (optional)
                 specify the colormap for visualization
         -ip, --interpolation (optional)
@@ -527,7 +533,7 @@ class dat_matrix(Command):
         mode = self.parm.mode
         ## the interpolation of matplotlib imshow is performed by imshow itself,
         ## while other modes and engines use scipy to do the interpolation
-        imshow_matplotlib = self.parm.engine == "matplotlib" and mode not in [
+        imshow_matplotlib = self.parm.engine in ["matplotlib", "term"] and mode not in [
             "pcolormesh",
             "3d",
             "contour",
@@ -535,7 +541,7 @@ class dat_matrix(Command):
         do_interpolation = (
             interpolation is not None
             and not imshow_matplotlib
-            and self.parm.engine in ["matplotlib", "plotly", "gnuplot"]
+            and self.parm.engine in ["matplotlib", "term", "plotly", "gnuplot"]
         )
         if do_interpolation:
             try:
@@ -546,6 +552,7 @@ class dat_matrix(Command):
                 self.error(str(err))
         elif not imshow_matplotlib and self.parm.engine in [
             "matplotlib",
+            "term",
             "plotly",
             "gnuplot",
         ]:
@@ -592,16 +599,25 @@ class dat_matrix(Command):
             "cmap": self.parm.colormap,
         }
 
-        if self.parm.engine == "matplotlib":
+        is_terminal = self.parm.engine == "term"
+        if self.parm.engine in ["matplotlib", "term"]:
             if mode == "pcolormesh":
-                fig = PcolormeshMatplotlib(**kwargs)
+                fig = (
+                    PcolormeshTerminal if is_terminal else PcolormeshMatplotlib
+                )(**kwargs)
             elif mode == "3d":
-                fig = ThreeDimensionMatplotlib(**kwargs)
+                fig = (
+                    ThreeDimensionTerminal
+                    if is_terminal
+                    else ThreeDimensionMatplotlib
+                )(**kwargs)
             elif mode == "contour":
-                fig = ContourMatplotlib(**kwargs)
+                fig = (
+                    ContourTerminal if is_terminal else ContourMatplotlib
+                )(**kwargs)
             else:
                 kwargs["interpolation"] = interpolation
-                fig = ImshowMatplotlib(**kwargs)
+                fig = (ImshowTerminal if is_terminal else ImshowMatplotlib)(**kwargs)
             fig.final(self.parm.output, self.parm.noshow)
         elif self.parm.engine == "plotly":
             if mode == "3d":

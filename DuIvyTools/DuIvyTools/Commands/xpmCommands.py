@@ -23,6 +23,12 @@ from Visualizer.Visualizer_gnuplot import *
 from Visualizer.Visualizer_matplotlib import *
 from Visualizer.Visualizer_plotext import *
 from Visualizer.Visualizer_plotly import *
+from Visualizer.Visualizer_terminal import (
+    ContourTerminal,
+    ImshowTerminal,
+    PcolormeshTerminal,
+    ThreeDimensionTerminal,
+)
 
 
 class xpm_show(Command):
@@ -78,7 +84,7 @@ class xpm_show(Command):
         -m, --mode (optional)
                 specify the mode of visualization: imshow, pcolormesh, 3d, contour
         -eg, --engine (optional)
-                specify the plot engine: matplotlib (default), plotly, gnuplot, plotext
+                specify the plot engine: matplotlib (default), term (inline terminal image), plotly, gnuplot, plotext
         -cmap, --colormap (optional)
                 specify the colormap for visualization
         -ip, --interpolation (optional)
@@ -321,7 +327,8 @@ class xpm_show(Command):
             ip_fold = self.parm.interpolation_fold
             mode = self.parm.mode
 
-            if self.parm.engine == "matplotlib":
+            is_terminal = self.parm.engine == "term"
+            if self.parm.engine in ["matplotlib", "term"]:
                 if mode in ["pcolormesh", "3d", "contour"]:
                     if interpolation is not None:
                         if self.file.type != "Continuous":
@@ -339,17 +346,27 @@ class xpm_show(Command):
                         kwargs["ydata_list"] = np.array(yaxis)
                         kwargs["data_list"] = np.array(kwargs["data_list"])
                 if mode == "pcolormesh":
-                    fig = PcolormeshMatplotlib(**kwargs)
+                    fig = (
+                        PcolormeshTerminal if is_terminal else PcolormeshMatplotlib
+                    )(**kwargs)
                     fig.final(self.parm.output, self.parm.noshow)
                 elif mode == "3d":
-                    fig = ThreeDimensionMatplotlib(**kwargs)
+                    fig = (
+                        ThreeDimensionTerminal
+                        if is_terminal
+                        else ThreeDimensionMatplotlib
+                    )(**kwargs)
                     fig.final(self.parm.output, self.parm.noshow)
                 elif mode == "contour":
-                    fig = ContourMatplotlib(**kwargs)
+                    fig = (
+                        ContourTerminal if is_terminal else ContourMatplotlib
+                    )(**kwargs)
                     fig.final(self.parm.output, self.parm.noshow)
                 else:
                     kwargs["interpolation"] = interpolation
-                    fig = ImshowMatplotlib(**kwargs)
+                    fig = (
+                        ImshowTerminal if is_terminal else ImshowMatplotlib
+                    )(**kwargs)
                     fig.final(self.parm.output, self.parm.noshow)
 
             elif self.parm.engine == "plotly":

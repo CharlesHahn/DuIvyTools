@@ -22,6 +22,14 @@ from Visualizer.Visualizer_gnuplot import *
 from Visualizer.Visualizer_matplotlib import *
 from Visualizer.Visualizer_plotext import *
 from Visualizer.Visualizer_plotly import *
+from Visualizer.Visualizer_terminal import (
+    BarTerminal,
+    BoxTerminal,
+    LineTerminal,
+    RamachandranTerminal,
+    ScatterTerminal,
+    StackTerminal,
+)
 
 
 class xvg_show(Command):
@@ -44,7 +52,7 @@ class xvg_show(Command):
         -t, --title (optional)
                 specify the title of figure
         -eg, --engine (optional)
-                specify the plot engine: matplotlib (default), plotly, gnuplot, plotext
+                specify the plot engine: matplotlib (default), term (inline terminal image), plotly, gnuplot, plotext
         -b, --begin (optional)
                 specify the begin index of data to present
         -e, --end (optional)
@@ -160,6 +168,9 @@ class xvg_show(Command):
             if self.parm.engine == "matplotlib":
                 line = LineMatplotlib(**kwargs)
                 line.final(self.parm.output, self.parm.noshow)
+            elif self.parm.engine == "term":
+                line = LineTerminal(**kwargs)
+                line.final(self.parm.output, self.parm.noshow)
             elif self.parm.engine == "plotly":
                 line = LinePlotly(**kwargs)
                 line.final(self.parm.output, self.parm.noshow)
@@ -197,7 +208,7 @@ class xvg_compare(Command):
         -t, --title (optional)
                 specify the title of figure
         -eg, --engine (optional)
-                specify the plot engine: matplotlib (default), plotly, gnuplot, plotext (unable to show confidence interval)
+                specify the plot engine: matplotlib (default), term (inline terminal image), plotly, gnuplot, plotext (unable to show confidence interval)
         -b, --begin (optional)
                 specify the begin index of data to present
         -e, --end (optional)
@@ -378,6 +389,9 @@ class xvg_compare(Command):
         }
         if self.parm.engine == "matplotlib":
             line = LineMatplotlib(**kwargs)
+            line.final(self.parm.output, self.parm.noshow)
+        elif self.parm.engine == "term":
+            line = LineTerminal(**kwargs)
             line.final(self.parm.output, self.parm.noshow)
         elif self.parm.engine == "plotly":
             line = LinePlotly(**kwargs)
@@ -802,7 +816,7 @@ class xvg_show_distribution(xvg_compare):
         -t, --title (optional)
                 set the title of figure
         -eg, --engine (optional)
-                specify the plot engine: matplobli (default), plotly, gnuplot, plotext
+                specify the plot engine: matplotlib (default), term (inline terminal image), plotly, gnuplot, plotext
         -b, --begin (optional)
                 specify the begin index of data to calculate distribution
         -e, --end (optional)
@@ -918,6 +932,9 @@ class xvg_show_distribution(xvg_compare):
         if self.parm.engine == "matplotlib":
             line = LineMatplotlib(**kwargs)
             line.final(self.parm.output, self.parm.noshow)
+        elif self.parm.engine == "term":
+            line = LineTerminal(**kwargs)
+            line.final(self.parm.output, self.parm.noshow)
         elif self.parm.engine == "plotly":
             line = LinePlotly(**kwargs)
             line.final(self.parm.output, self.parm.noshow)
@@ -1030,7 +1047,7 @@ class xvg_show_scatter(Command):
         -t, --title (optional)
                 specify the title of figure
         -eg, --engine (optional)
-                specify the plot engine: matplotlib (default), plotly, gnuplot, plotext
+                specify the plot engine: matplotlib (default), term (inline terminal image), plotly, gnuplot, plotext
         -b, --begin (optional)
                 specify the begin index of data to present
         -e, --end (optional)
@@ -1190,6 +1207,9 @@ class xvg_show_scatter(Command):
         if self.parm.engine == "matplotlib":
             line = ScatterMatplotlib(**kwargs)
             line.final(self.parm.output, self.parm.noshow)
+        elif self.parm.engine == "term":
+            line = ScatterTerminal(**kwargs)
+            line.final(self.parm.output, self.parm.noshow)
         elif self.parm.engine == "plotly":
             line = ScatterPlotly(**kwargs)
             line.final(self.parm.output, self.parm.noshow)
@@ -1225,7 +1245,7 @@ class xvg_show_stack(Command):
         -t, --title (optional)
                 specify the title of figure
         -eg, --engine (optional)
-                specify the plot engine: matplotlib (default), plotly, gnuplot, plotext
+                specify the plot engine: matplotlib (default), term (inline terminal image), plotly, gnuplot, plotext
         -b, --begin (optional)
                 specify the begin index of data to present
         -e, --end (optional)
@@ -1369,6 +1389,9 @@ class xvg_show_stack(Command):
             if self.parm.engine == "matplotlib":
                 line = StackMatplotlib(**kwargs)
                 line.final(self.parm.output, self.parm.noshow)
+            elif self.parm.engine == "term":
+                line = StackTerminal(**kwargs)
+                line.final(self.parm.output, self.parm.noshow)
             elif self.parm.engine == "plotly":
                 line = StackPlotly(**kwargs)
                 line.final(self.parm.output, self.parm.noshow)
@@ -1408,7 +1431,7 @@ class xvg_box_compare(xvg_compare):
         -t, --title (optional)
                 specify the title of figure
         -eg, --engine (optional)
-                specify the plot engine: matplotlib (default), plotly, gnuplot
+                specify the plot engine: matplotlib (default), term (inline terminal image), plotly, gnuplot
         -b, --begin (optional)
                 specify the begin index of data to present
         -e, --end (optional)
@@ -1529,6 +1552,9 @@ class xvg_box_compare(xvg_compare):
         if self.parm.engine == "matplotlib":
             line = BoxMatplotlib(**kwargs)
             line.final(self.parm.output, self.parm.noshow)
+        elif self.parm.engine == "term":
+            line = BoxTerminal(**kwargs)
+            line.final(self.parm.output, self.parm.noshow)
         elif self.parm.engine == "plotly":
             line = BoxPlotly(**kwargs)
             line.final(self.parm.output, self.parm.noshow)
@@ -1566,7 +1592,7 @@ class xvg_ave_bar(Command):
         -t, --title (optional)
                 specify the title of figure
         -eg, --engine (optional)
-                specify the plot engine: matplotlib (default), plotly, gnuplot, plotext
+                specify the plot engine: matplotlib (default), term (inline terminal image), plotly, gnuplot, plotext
         -b, --begin (optional)
                 specify the begin index of data to present
         -e, --end (optional)
@@ -1726,6 +1752,9 @@ class xvg_ave_bar(Command):
         if self.parm.engine == "matplotlib":
             line = BarMatplotlib(**kwargs)
             line.final(self.parm.output, self.parm.noshow)
+        elif self.parm.engine == "term":
+            line = BarTerminal(**kwargs)
+            line.final(self.parm.output, self.parm.noshow)
         elif self.parm.engine == "plotly":
             line = BarPlotly(**kwargs)
             line.final(self.parm.output, self.parm.noshow)
@@ -1758,7 +1787,7 @@ class xvg_rama(Command):
         -t, --title (optional)
                 specify the title of figure
         -eg, --engine (optional)
-                specify the plot engine: matplotlib (default), plotly
+                specify the plot engine: matplotlib (default), term (inline terminal image), plotly
         --x_precision (optional)
                 specify the precision of X ticklabels
         --y_precision (optional)
@@ -1923,9 +1952,11 @@ class xvg_rama(Command):
         }
         if self.parm.engine == "matplotlib":
             line = RamachandranMatplotlib(**kwargs)
+        elif self.parm.engine == "term":
+            line = RamachandranTerminal(**kwargs)
         elif self.parm.engine == "plotly":
             line = RamachandranPlotly(**kwargs)
         else:
             self.error(
-                "Ramachandran plot only supported by matplotlib and plotly engine"
+                "Ramachandran plot only supported by matplotlib, plotly and term engine"
             )

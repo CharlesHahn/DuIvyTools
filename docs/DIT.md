@@ -187,9 +187,10 @@ options:
                         default to 0.95
   --alpha ALPHA         the alpha of figure items
   -csv CSV, --csv CSV   store data into csv file
-  -eg {matplotlib,plotext,plotly,gnuplot}, --engine {matplotlib,plotext,plotly,gnuplot}
+  -eg {matplotlib,term,plotext,plotly,gnuplot}, --engine {matplotlib,term,plotext,plotly,gnuplot}
                         specify the engine for plotting: 'matplotlib',
-                        'plotext', 'plotly', 'gnuplot'
+                        'term' (inline terminal image), 'plotext', 'plotly',
+                        'gnuplot'
   -cmap COLORMAP, --colormap COLORMAP
                         specify the colormap applied for figures, available
                         for 'matplotlib' and 'plotly' engine
@@ -257,9 +258,13 @@ options:
 
 `-csv` 对于已经有绘图的命令，此参数可用于将一些数据导出成csv文件；如`xvg_compare`命令搭配这个参数可以将xvg数据转换成csv数据。
 
-`-eg` 用于指定绘图引擎，目前DIT支持四种绘图引擎，matplotlib、plotly、gnuplot（需要自行安装并添加环境变量，保证在命令行中`gnuplot`可以调用），以及plotext（用于直接在命令行中绘制简单的图形）。默认的绘图引擎是matplotlib。
+`-eg` 用于指定绘图引擎，目前DIT支持五种绘图引擎：matplotlib、term、plotly、gnuplot（需要自行安装并添加环境变量，保证在命令行中`gnuplot`可以调用），以及plotext（用于直接在命令行中绘制简单的字符图形）。默认的绘图引擎是matplotlib。
 
-`-cmap` 用于指定绘图的colormap，对于matplotlib和plotly有效。如果开始不清楚具体的可选参数，可以随便写，报错信息里面会列出所有可能的colormap参数。
+`-eg term` 是终端内联图像引擎：它复用 matplotlib 的绘图类，把图像直接显示在当前终端中，支持 Kitty graphics、iTerm2 OSC 1337 inline image 和 Sixel 三种协议，并按终端身份变量自动探测（Kitty/WezTerm/Ghostty 使用 Kitty；iTerm2/Warp 使用 iTerm2；Windows Terminal 1.22+、foot、mlterm、yaft、contour 使用 Sixel；xterm 等只有在 `TERM` 含 `sixel` 时才自动识别，普通 `TERM=xterm` 不会被当作一定支持 Sixel，其中 Windows Terminal 目前只做基础光标处理）。探测和显示**不新增任何 `DIT_*` 环境变量，也不需要用户设置环境变量**；终端不支持图形协议时会明确报错，并提示改用 `-eg matplotlib/plotly/plotext/gnuplot` 或 `-o` 保存文件。
+
+`-eg term` 与 `plotext` 不同：term 输出的是 matplotlib 图像，plotext 输出的是字符图。使用 `-o` 时 term 会先保存文件再显示；使用 `-ns` 时不显示，若同时指定 `-o` 则只保存文件。iTerm2 协议已按规范实现并通过协议级测试，但维护者目前没有 iTerm2 实机环境，标记为**未实测**。
+
+`-cmap` 用于指定绘图的colormap，对于matplotlib、term和plotly有效。如果开始不清楚具体的可选参数，可以随便写，报错信息里面会列出所有可能的colormap参数。
 
 `--colorbar_location` 用于指定colorbar的位置，目前只对matplotlib有效。
 
@@ -286,7 +291,7 @@ $ dit xpm_show -h
 ====== command: xpm_show ======
 
     Visualize the xpm file.
-    DIT support 4 plot engines (matplotlib, plotly, gnuplot, and plotext) and several modes to plot xpm into figures. 4 modes for matplotlib (imshow which is default, pcolormesh, 3d, and contour), and 3 modes for plotly and gnuplot (pcolormesh which is default, 3d, and contour). Plotext only support plotting simple and small size xpm in gray.
+    DIT support 5 plot engines (matplotlib, term, plotly, gnuplot, and plotext) and several modes to plot xpm into figures. 4 modes for matplotlib and term (imshow which is default, pcolormesh, 3d, and contour), and 3 modes for plotly and gnuplot (pcolormesh which is default, 3d, and contour). Plotext only support plotting simple and small size xpm in gray.
     Modes imshow and pcolormesh mainly show the matrix of xpm. For `Continuous` type xpms, matplotlib, plotly and gnuplot will NOT use its original colors, and the colormaps of each engine will be used. For matploblib and plotly, you can set colormaps by `-cmap`. For `Discrete` type of xpms, only pcolormesh of matploblib will NOT use its original colors. But you can set colors by mplstyle file or other style files.For the methods using its original colors, you can set colors by directly modifing the xpm file.
     Mode 3d mainly plot a 3d figure for `Continuous` xpm. Mode contour plot a contour figure for `Continuous` xpm. Also, you can set colormaps by `-cmap`.
     You can perform INTERPOLATION to data by specifing `-ip`.
@@ -336,7 +341,7 @@ $ dit xpm_show -h
         -m, --mode (optional)
                 specify the mode of visualization: imshow, pcolormesh, 3d, contour
         -eg, --engine (optional)
-                specify the plot engine: matplotlib (default), plotly, gnuplot, plotext
+                specify the plot engine: matplotlib (default), term (inline terminal image), plotly, gnuplot, plotext
         -cmap, --colormap (optional)
                 specify the colormap for visualization
         -ip, --interpolation (optional)
@@ -604,7 +609,7 @@ dit xvg_rama -f rama.xvg
 
 ### xpm_show
 
-此命令支持四种绘图引擎(matplotlib, plotly, gnuplot, plotext)，也有四种绘图模式(imshow, pcolormesh, 3d, contour)。四种模式matplotlib都支持，plotly和gnuplot支持pcolormesh、3d和contour；plotext就没有模式可以选择了，也只能绘制尺寸较小的图片。
+此命令支持五种绘图引擎(matplotlib, term, plotly, gnuplot, plotext)，也有四种绘图模式(imshow, pcolormesh, 3d, contour)。四种模式matplotlib和term都支持，plotly和gnuplot支持pcolormesh、3d和contour；plotext就没有模式可以选择了，也只能绘制尺寸较小的图片。
 
 对于**Discrete**类型的xpm文件，matplotlib的imshow，以及plotly和gnuplot的pcolormesh模式都是使用xpm本身的颜色进行绘图。对于**Continuous**类型的xpm文件，则是都调用colormap进行着色。colormap可以在命令行里进行设置，也可以通过各自绘图引擎的格式控制进行设置。
 
@@ -744,7 +749,7 @@ dit dat_show -f rmsd.dat --csv rmsd.csv
 
 此命令读取cpptraj生成的`.dat`矩阵文件，并绘制为热图。支持两种矩阵格式：一种是稠密矩阵（表头为行标签加数值型的列标签，数据为N*N的矩阵），另一种是长格式矩阵（三列`i j value`，或表头形如`#Res Res value`）。
 
-热图默认使用`imshow`模式，matplotlib还支持`pcolormesh`、`3d`、`contour`模式；plotly支持`pcolormesh`（默认）、`3d`、`contour`；gnuplot支持`imshow`（默认）、`3d`、`contour`。plotext引擎不支持此命令。注意`imshow`是matplotlib的默认模式，通过**不指定`-m`**来使用，CLI不会显式接受`-m imshow`。
+热图默认使用`imshow`模式，matplotlib和term还支持`pcolormesh`、`3d`、`contour`模式；plotly支持`pcolormesh`（默认）、`3d`、`contour`；gnuplot支持`imshow`（默认）、`3d`、`contour`。plotext引擎不支持此命令。注意`imshow`是matplotlib的默认模式，通过**不指定`-m`**来使用，CLI不会显式接受`-m imshow`。
 
 用户可以通过`-cmap`设置colormap，通过`-zmin`、`-zmax`设置colorbar的范围，通过`-xmin`、`-xmax`、`-ymin`、`-ymax`（像素索引）对矩阵进行切割，并通过`-ip`、`-ipf`进行插值。`-ip`用于matplotlib的`imshow`模式时会直接使用imshow内置的插值方式，用于其它模式或引擎时使用`linear`、`cubic`、`quintic`三种插值方式。
 
@@ -1162,7 +1167,7 @@ from DuIvyTools.DuIvyTools.FileParser import   xvgParser,xpmParser,groParser,pdb
 
 **绘图引擎**
 
-四种绘图引擎，主要实现了折线图、散点图、热力图等绘图方式，后续可能会视情况继续增加绘图种类。
+五种绘图引擎（matplotlib、term、plotly、gnuplot、plotext），主要实现了折线图、散点图、热力图等绘图方式，后续可能会视情况继续增加绘图种类。
 
 ```python
 from DuIvyTools.DuIvyTools.Visualizer import Visualizer_matplotlib

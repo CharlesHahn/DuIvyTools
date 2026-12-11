@@ -87,7 +87,7 @@ class Command(log):
 
     def remove_latex(self, filetype: str = "XVG") -> None:
         """remove the super-/sub-scripts in data_heads, xlabel, and ylabel of xvg data files"""
-        if self.parm.engine in ["matplotlib", "plotly"]:
+        if self.parm.engine in ["matplotlib", "term", "plotly"]:
             if filetype == "XVG":
                 self.file.data_heads = [
                     self.deal_latex(h) for h in self.file.data_heads
@@ -115,7 +115,7 @@ class Command(log):
         Returns:
             List[str]: the results
         """
-        if self.parm.engine in ["matplotlib", "plotly"]:
+        if self.parm.engine in ["matplotlib", "term", "plotly"]:
             msgs = [self.deal_latex(m, True, True) for m in msgs]
         elif self.parm.engine == "gnuplot":
             msgs = [self.deal_latex(m, False, True) for m in msgs]

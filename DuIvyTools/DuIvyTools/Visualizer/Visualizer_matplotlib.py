@@ -591,7 +591,11 @@ class RamachandranMatplotlib(ParentMatplotlib):
                 self.figure.savefig(outfig)
                 self.info(f"save figure to {outfig} successfully")
             if noshow == False:
-                plt.show()
+                self.show()
+
+    def show(self) -> None:
+        """show the current ramachandran sub-figure"""
+        plt.show()
 
 
 class ImshowMatplotlib(ParentMatplotlib):

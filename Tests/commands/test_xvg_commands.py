@@ -1114,3 +1114,150 @@ class TestXvgRama:
         
         with pytest.raises(SystemExit):
             cmd()
+
+
+# ============================================================================
+# Terminal engine dispatch
+# ============================================================================
+
+class TestTerminalEngineDispatch:
+    """Each figure command must select its Terminal visualizer."""
+
+    @pytest.fixture
+    def rama_xvg_file(self, xvg_fixtures_path):
+        return os.path.join(xvg_fixtures_path, "rama.xvg")
+
+    @patch('Commands.xvgCommands.LineTerminal')
+    def test_xvg_show_term(self, mock_line, sample_xvg_file, tmp_path):
+        mock_instance = MagicMock()
+        mock_line.return_value = mock_instance
+        output = tmp_path / "term_show.png"
+        parm = MockParameters(
+            input=[sample_xvg_file],
+            output=str(output),
+            engine='term',
+            noshow=True,
+        )
+        xvg_show(parm)()
+        mock_line.assert_called_once()
+        mock_instance.final.assert_called_once_with(str(output), True)
+
+    @patch('Commands.xvgCommands.LineTerminal')
+    def test_xvg_show_term_applies_latex_like_matplotlib(
+        self, mock_line, sample_xvg_file
+    ):
+        """The term engine must use matplotlib's LaTeX conversion path."""
+        mock_instance = MagicMock()
+        mock_line.return_value = mock_instance
+        parm = MockParameters(
+            input=[sample_xvg_file],
+            engine='term',
+            noshow=True,
+        )
+        xvg_show(parm)()
+        legends = mock_line.call_args.kwargs["legends"]
+        assert legends == ["Rg", "$Rg_{X}$", "$Rg_{Y}$", "$Rg_{Z}$"]
+
+    @patch('Commands.xvgCommands.LineTerminal')
+    def test_xvg_compare_term(self, mock_line, sample_xvg_files):
+        mock_instance = MagicMock()
+        mock_line.return_value = mock_instance
+        parm = MockParameters(
+            input=sample_xvg_files,
+            columns=[[1], [1]],
+            engine='term',
+            noshow=True,
+        )
+        xvg_compare(parm)()
+        mock_line.assert_called_once()
+        mock_instance.final.assert_called_once_with(None, True)
+
+    @patch('Commands.xvgCommands.LineTerminal')
+    def test_xvg_show_distribution_term(self, mock_line, sample_xvg_file):
+        mock_instance = MagicMock()
+        mock_line.return_value = mock_instance
+        parm = MockParameters(
+            input=[sample_xvg_file],
+            columns=[[1]],
+            engine='term',
+            noshow=True,
+        )
+        xvg_show_distribution(parm)()
+        mock_line.assert_called_once()
+
+    @patch('Commands.xvgCommands.ScatterTerminal')
+    def test_xvg_show_scatter_term(self, mock_scatter, sample_xvg_file):
+        mock_instance = MagicMock()
+        mock_scatter.return_value = mock_instance
+        parm = MockParameters(
+            input=[sample_xvg_file],
+            columns=[[1, 2]],
+            engine='term',
+            noshow=True,
+        )
+        xvg_show_scatter(parm)()
+        mock_scatter.assert_called_once()
+
+    @patch('Commands.xvgCommands.StackTerminal')
+    def test_xvg_show_stack_term(self, mock_stack, sample_xvg_file):
+        from Commands.xvgCommands import xvg_show_stack
+
+        mock_instance = MagicMock()
+        mock_stack.return_value = mock_instance
+        parm = MockParameters(
+            input=[sample_xvg_file],
+            columns=[[1, 2, 3]],
+            engine='term',
+            noshow=True,
+        )
+        xvg_show_stack(parm)()
+        mock_stack.assert_called_once()
+
+    @patch('Commands.xvgCommands.BoxTerminal')
+    def test_xvg_box_compare_term(self, mock_box, sample_xvg_file):
+        from Commands.xvgCommands import xvg_box_compare
+
+        mock_instance = MagicMock()
+        mock_box.return_value = mock_instance
+        parm = MockParameters(
+            input=[sample_xvg_file],
+            columns=[[1]],
+            engine='term',
+            noshow=True,
+        )
+        xvg_box_compare(parm)()
+        mock_box.assert_called_once()
+
+    @patch('Commands.xvgCommands.BarTerminal')
+    def test_xvg_ave_bar_term(self, mock_bar, xvg_fixtures_path):
+        from Commands.xvgCommands import xvg_ave_bar
+
+        mock_instance = MagicMock()
+        mock_bar.return_value = mock_instance
+        bar_files = [
+            os.path.join(xvg_fixtures_path, "bar_0_0.xvg"),
+            os.path.join(xvg_fixtures_path, "bar_0_1.xvg"),
+        ]
+        parm = MockParameters(
+            input=[bar_files],
+            columns=[[1]],
+            engine='term',
+            noshow=True,
+        )
+        xvg_ave_bar(parm)()
+        mock_bar.assert_called_once()
+
+    @patch('Commands.xvgCommands.RamachandranTerminal')
+    def test_xvg_rama_term(self, mock_rama, rama_xvg_file):
+        from Commands.xvgCommands import xvg_rama
+
+        mock_instance = MagicMock()
+        mock_rama.return_value = mock_instance
+        parm = MockParameters(
+            input=[rama_xvg_file],
+            engine='term',
+            noshow=True,
+        )
+        xvg_rama(parm)()
+        mock_rama.assert_called_once()
+        mock_instance.final.assert_not_called()
