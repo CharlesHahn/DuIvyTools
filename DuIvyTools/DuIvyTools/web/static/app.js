@@ -33,6 +33,9 @@
   var INSPECT_DEBOUNCE_MS = 400;
   var STYLE_SAVE_DEBOUNCE_MS = 400;
   var STATE_SAVE_DEBOUNCE_MS = 250;
+  /* A parameter card opens only after the pointer rests on the name itself, so
+     sweeping across the column cannot flash every hint on the way. */
+  var PARAM_TIP_DELAY_MS = 350;
   var INT_RE = /^[+-]?\d+$/;
   var FORMATS = ['png', 'svg', 'pdf'];
   var FORM_STORAGE_PREFIX = 'dit.web.form.v1.';
@@ -4132,6 +4135,7 @@
 
   var activeParamTip = null;
   var hideParamTipTimer = null;
+  var showParamTipTimer = null;
 
   /* Every documentation card opens on hover, on click and on keyboard focus:
      the label is a tab stop (workbench.html), and Escape closes the card. */
@@ -4139,8 +4143,19 @@
     qsa('#params .field-label .param-tip').forEach(function (tip) {
       var label = closest(tip, '.field-label');
       if (!label) { return; }
-      label.addEventListener('mouseenter', function () { showParamTip(label); });
-      label.addEventListener('mouseleave', scheduleHideParamTip);
+      /* The hover answers the parameter name, not the whole row: a card that
+         opened from the row padding flashed whenever the pointer crossed the
+         column on its way to a control. */
+      var title = label.querySelector('.field-title');
+      if (title) {
+        title.addEventListener('mouseenter', function () {
+          scheduleShowParamTip(label);
+        });
+        title.addEventListener('mouseleave', function () {
+          cancelShowParamTip();
+          scheduleHideParamTip();
+        });
+      }
       label.addEventListener('click', function (event) {
         if (closest(event.target, '.param-tip')) {
           cancelHideParamTip();
@@ -4188,6 +4203,21 @@
     if (hideParamTipTimer === null) { return; }
     window.clearTimeout(hideParamTipTimer);
     hideParamTipTimer = null;
+  }
+
+  /* The pointer has to rest on the name before the card appears. */
+  function scheduleShowParamTip(label) {
+    cancelShowParamTip();
+    showParamTipTimer = window.setTimeout(function () {
+      showParamTipTimer = null;
+      showParamTip(label);
+    }, PARAM_TIP_DELAY_MS);
+  }
+
+  function cancelShowParamTip() {
+    if (showParamTipTimer === null) { return; }
+    window.clearTimeout(showParamTipTimer);
+    showParamTipTimer = null;
   }
 
   /* The card itself scrolls once its text outgrows 60vh; a scroll event from

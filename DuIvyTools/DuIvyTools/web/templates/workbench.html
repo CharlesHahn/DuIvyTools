@@ -8,8 +8,10 @@
 {% set ph = placeholder if (param.name == "title" and placeholder) else ("auto" if param.note == "Auto" else ("from file" if param.note == "From file" else placeholder)) %}
 <div class="field" data-param="{{ param.name }}">
   <div class="field-label" id="label_{{ param.name }}" tabindex="0">
-    <span class="field-flag">{{ param.flag }}</span>
-    <span class="field-name">{{ param.name }}</span>
+    <span class="field-title">
+      <span class="field-flag">{{ param.flag }}</span>
+      <span class="field-name">{{ param.name }}</span>
+    </span>
     {% if param.required %}<span class="req">*</span>{% endif %}
     {% if param.note %}<span class="field-note">{{ param.note }}</span>{% endif %}
     <span class="param-tip" role="tooltip" hidden>

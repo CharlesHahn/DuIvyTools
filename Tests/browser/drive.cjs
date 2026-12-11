@@ -46,6 +46,23 @@ const READ_FIELDS = `(function () {
   return { title: pick('title'), xlabel: pick('xlabel'), ylabel: pick('ylabel') };
 })()`;
 
+/* Whether the card of one parameter is on screen. */
+const TIP_HIDDEN = `(function () {
+  var tip = document.querySelector('#params .field[data-param="xlabel"] .param-tip');
+  return tip ? tip.hidden : null;
+})()`;
+
+/* The card answers a pointer that rests on the parameter name, not one that
+   crosses the row, so the row and the name are probed separately. */
+const HOVER_PROBE = `(function (target) {
+  var field = document.querySelector('#params .field[data-param="xlabel"]');
+  var element = field.querySelector(target);
+  if (!element) { return false; }
+  element.dispatchEvent(new MouseEvent('mouseleave'));
+  element.dispatchEvent(new MouseEvent('mouseenter'));
+  return true;
+})`;
+
 async function main() {
   const debugPort = await freePort();
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "dit-browser-profile-"));
@@ -162,9 +179,38 @@ async function main() {
   }
   const afterSwitch = await waitForFill(afterReload.title && afterReload.title.value);
 
+  /* Hover: the row stays quiet, the name opens the card only after a pause. */
+  const probe = (selector) =>
+    evaluate(`(${HOVER_PROBE})(${JSON.stringify(selector)})`);
+  const tipHidden = () => evaluate(TIP_HIDDEN);
+  const leave = () =>
+    evaluate(`(function () {
+      var title = document.querySelector('#params .field[data-param="xlabel"] .field-title');
+      if (title) { title.dispatchEvent(new MouseEvent('mouseleave')); }
+      return true;
+    })()`);
+
+  await leave();
+  await sleep(400);
+  await probe('.field-label');
+  await sleep(600);
+  const rowHover = await tipHidden();
+
+  await leave();
+  await sleep(400);
+  await probe('.field-title');
+  await sleep(120);
+  const shortlyAfterHover = await tipHidden();
+  await sleep(450);
+  const afterDwell = await tipHidden();
+
+  await leave();
+  await sleep(400);
+  const hover = { rowHover, shortlyAfterHover, afterDwell };
+
   socket.close();
   chrome.kill();
-  console.log(JSON.stringify({ afterTyping, afterReload, afterSwitch }));
+  console.log(JSON.stringify({ afterTyping, afterReload, afterSwitch, hover }));
 }
 
 main().catch((error) => {

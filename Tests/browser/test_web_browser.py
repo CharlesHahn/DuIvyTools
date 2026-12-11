@@ -167,6 +167,13 @@ def test_the_file_header_fills_the_labels_again_after_a_reload():
     assert "RMS fluctuation" in after_switch["title"]["value"], after_switch["title"]
     assert not after_switch["title"]["pinned"], "the second header had to be skipped"
 
+    # A card that opened from the row flashed whenever the pointer crossed the
+    # column, so the row no longer opens it and the name waits for a pause.
+    hover = state["hover"]
+    assert hover["rowHover"] is True, "hovering the row opened the card"
+    assert hover["shortlyAfterHover"] is True, "the card opened without a pause"
+    assert hover["afterDwell"] is False, "the card never opened on the name"
+
 
 @pytest.mark.skipif(_node() is None, reason="node is not installed")
 def test_port_zero_announces_a_usable_url():

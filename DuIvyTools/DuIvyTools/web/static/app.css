@@ -1257,6 +1257,15 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 
 .field-name { min-width: 0; overflow-wrap: anywhere; }
 
+/* The hover card answers this wrapper rather than the whole row, so the flag
+   and the name have to keep the spacing the row used to give them. */
+.field-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
 .req { color: var(--danger); font-style: normal; }
 
 /* Default source badge: "Auto" / "From file" from ParamSpec.note. */

@@ -121,8 +121,11 @@ class TestMdpGen:
 class TestShowStyle:
     """Test cases for show_style command."""
     
-    def test_show_style_list_matplotlib(self, capsys):
+    def test_show_style_list_matplotlib(self, capsys, tmp_path, monkeypatch):
         """Test listing matplotlib style files."""
+        # Without -o the command writes the default sheet into the current
+        # directory, so the test owns a scratch one instead of the repo root.
+        monkeypatch.chdir(tmp_path)
         parm = MockParameters(engine='matplotlib', output=None)
         cmd = show_style(parm)
         cmd()
@@ -131,8 +134,9 @@ class TestShowStyle:
         assert "matplotlib" in captured.out
         assert ".mplstyle" in captured.out
     
-    def test_show_style_list_plotly(self, capsys):
+    def test_show_style_list_plotly(self, capsys, tmp_path, monkeypatch):
         """Test listing plotly style files."""
+        monkeypatch.chdir(tmp_path)
         parm = MockParameters(engine='plotly', output=None)
         cmd = show_style(parm)
         cmd()
@@ -141,8 +145,9 @@ class TestShowStyle:
         assert "plotly" in captured.out
         assert ".json" in captured.out
     
-    def test_show_style_list_gnuplot(self, capsys):
+    def test_show_style_list_gnuplot(self, capsys, tmp_path, monkeypatch):
         """Test listing gnuplot style files."""
+        monkeypatch.chdir(tmp_path)
         parm = MockParameters(engine='gnuplot', output=None)
         cmd = show_style(parm)
         cmd()
