@@ -60,7 +60,7 @@ class agr_show(Command):
         -t, --title (optional)
                 specify the title of figure
         -eg, --engine (optional)
-                specify the plot engine: matplotlib (default), plotly, gnuplot, plotext
+                specify the plot engine: matplotlib (default), term (inline terminal image), plotly, gnuplot, plotext
         -b, --begin (optional)
                 specify the begin index of data to present
         -e, --end (optional)

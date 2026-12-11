@@ -225,13 +225,13 @@ class Parameters(log):
             "--engine",
             type=str,
             default="matplotlib",
-            choices=["matplotlib", "plotext", "plotly", "gnuplot"],
-            help="specify the engine for plotting: 'matplotlib', 'plotext', 'plotly', 'gnuplot'",
+            choices=["matplotlib", "term", "plotext", "plotly", "gnuplot"],
+            help="specify the engine for plotting: 'matplotlib', 'term' (inline terminal image), 'plotext', 'plotly', 'gnuplot'",
         )
         parser.add_argument(
             "-cmap",
             "--colormap",
-            help="specify the colormap applied for figures, available for 'matplotlib' and 'plotly' engine",
+            help="specify the colormap applied for figures, available for 'matplotlib', 'term' and 'plotly' engine",
         )
         parser.add_argument(
             "--colorbar_location",

@@ -22,6 +22,7 @@ from Visualizer.Visualizer_gnuplot import LineGnuplot
 from Visualizer.Visualizer_matplotlib import LineMatplotlib
 from Visualizer.Visualizer_plotext import LinePlotext
 from Visualizer.Visualizer_plotly import LinePlotly
+from Visualizer.Visualizer_terminal import LineTerminal
 
 
 def flatten_legends(legends: Any) -> List[str]:
@@ -137,6 +138,8 @@ def dispatch_line(parm, kwargs: dict) -> None:
     """
     if parm.engine == "matplotlib":
         line = LineMatplotlib(**kwargs)
+    elif parm.engine == "term":
+        line = LineTerminal(**kwargs)
     elif parm.engine == "plotly":
         line = LinePlotly(**kwargs)
     elif parm.engine == "plotext":

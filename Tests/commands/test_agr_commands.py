@@ -13,6 +13,7 @@ import matplotlib
 matplotlib.use("Agg")
 
 import pytest
+from unittest.mock import MagicMock
 
 # Ensure source path is in sys.path
 SRC_PATH = os.path.realpath(
@@ -267,3 +268,20 @@ class TestAgrShow:
 
         with pytest.raises(SystemExit):
             agr_show(parm)()
+
+    def test_agr_show_term(self, monkeypatch):
+        """Test that the term engine selects LineTerminal."""
+        mock_class = MagicMock()
+        mock_instance = MagicMock()
+        mock_class.return_value = mock_instance
+        monkeypatch.setattr(amberHelpers, "LineTerminal", mock_class)
+
+        parm = MockParameters(
+            input=[fixture_path("grace_single.agr")],
+            engine="term",
+            noshow=True,
+        )
+        agr_show(parm)()
+
+        mock_class.assert_called_once()
+        mock_instance.final.assert_called_once_with(None, True)

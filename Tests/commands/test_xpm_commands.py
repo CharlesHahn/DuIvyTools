@@ -520,3 +520,64 @@ class TestXpmMerge:
         cmd()
         
         assert output_file.exists()
+
+
+# ============================================================================
+# Terminal engine dispatch
+# ============================================================================
+
+class TestXpmTerminalEngineDispatch:
+    """xpm_show must select the Terminal visualizer for each mode."""
+
+    @pytest.mark.parametrize(
+        ("mode", "class_name"),
+        [
+            (None, "ImshowTerminal"),
+            ("pcolormesh", "PcolormeshTerminal"),
+            ("3d", "ThreeDimensionTerminal"),
+            ("contour", "ContourTerminal"),
+        ],
+    )
+    def test_xpm_show_term_modes(
+        self, monkeypatch, continuous_xpm_file, mode, class_name
+    ):
+        import Commands.xpmCommands as xpmCommands
+
+        mock_class = MagicMock()
+        mock_instance = MagicMock()
+        mock_class.return_value = mock_instance
+        monkeypatch.setattr(xpmCommands, class_name, mock_class)
+
+        parm = MockParameters(
+            input=[continuous_xpm_file],
+            mode=mode,
+            engine="term",
+            noshow=True,
+        )
+        xpm_show(parm)()
+
+        mock_class.assert_called_once()
+        mock_instance.final.assert_called_once_with(None, True)
+
+    def test_xpm_show_term_pcolormesh_interpolation(
+        self, monkeypatch, continuous_xpm_file
+    ):
+        import Commands.xpmCommands as xpmCommands
+
+        mock_class = MagicMock()
+        mock_instance = MagicMock()
+        mock_class.return_value = mock_instance
+        monkeypatch.setattr(xpmCommands, "PcolormeshTerminal", mock_class)
+
+        parm = MockParameters(
+            input=[continuous_xpm_file],
+            mode="pcolormesh",
+            interpolation="linear",
+            interpolation_fold=5,
+            engine="term",
+            noshow=True,
+        )
+        xpm_show(parm)()
+
+        mock_class.assert_called_once()
+        mock_instance.final.assert_called_once_with(None, True)

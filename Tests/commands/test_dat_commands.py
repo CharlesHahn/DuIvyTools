@@ -8,6 +8,7 @@ Tests for:
 
 import os
 import sys
+from unittest.mock import MagicMock
 
 import matplotlib
 
@@ -412,3 +413,72 @@ class TestDatMatrix:
 
         with pytest.raises(SystemExit):
             dat_matrix(parm)()
+
+
+# ============================================================================
+# Terminal engine dispatch
+# ============================================================================
+
+class TestDatTerminalEngineDispatch:
+    """dat_show and dat_matrix must select the Terminal visualizers."""
+
+    def test_dat_show_term(self, monkeypatch):
+        mock_class = MagicMock()
+        mock_instance = MagicMock()
+        mock_class.return_value = mock_instance
+        monkeypatch.setattr(amberHelpers, "LineTerminal", mock_class)
+
+        parm = MockParameters(
+            input=[fixture_path("standard_1d.dat")],
+            engine="term",
+            noshow=True,
+        )
+        dat_show(parm)()
+
+        mock_class.assert_called_once()
+        mock_instance.final.assert_called_once_with(None, True)
+
+    @pytest.mark.parametrize(
+        ("mode", "class_name"),
+        [
+            (None, "ImshowTerminal"),
+            ("pcolormesh", "PcolormeshTerminal"),
+            ("3d", "ThreeDimensionTerminal"),
+            ("contour", "ContourTerminal"),
+        ],
+    )
+    def test_dat_matrix_term_modes(self, monkeypatch, mode, class_name):
+        mock_class = MagicMock()
+        mock_instance = MagicMock()
+        mock_class.return_value = mock_instance
+        monkeypatch.setattr(datCommands, class_name, mock_class)
+
+        parm = MockParameters(
+            input=[fixture_path("matrix_2d.dat")],
+            mode=mode,
+            engine="term",
+            noshow=True,
+        )
+        dat_matrix(parm)()
+
+        mock_class.assert_called_once()
+        mock_instance.final.assert_called_once_with(None, True)
+
+    def test_dat_matrix_term_pcolormesh_interpolation(self, monkeypatch):
+        mock_class = MagicMock()
+        mock_instance = MagicMock()
+        mock_class.return_value = mock_instance
+        monkeypatch.setattr(datCommands, "PcolormeshTerminal", mock_class)
+
+        parm = MockParameters(
+            input=[fixture_path("matrix_2d.dat")],
+            mode="pcolormesh",
+            interpolation="linear",
+            interpolation_fold=5,
+            engine="term",
+            noshow=True,
+        )
+        dat_matrix(parm)()
+
+        mock_class.assert_called_once()
+        mock_instance.final.assert_called_once_with(None, True)

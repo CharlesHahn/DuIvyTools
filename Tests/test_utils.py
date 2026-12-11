@@ -160,6 +160,12 @@ class TestParameters:
             parm = Parameters()
             assert parm.engine == 'plotly'
 
+    def test_parameters_engine_term(self):
+        """Test the terminal image engine choice."""
+        with patch('sys.argv', ['dit', 'xvg_show', '-eg', 'term']):
+            parm = Parameters()
+            assert parm.engine == 'term'
+
     def test_parameters_shrink_default(self):
         """Test shrink default values."""
         with patch('sys.argv', ['dit', 'xvg_show']):
