@@ -1,779 +1,571 @@
 # DuIvyTools 使用示例
 
-本文件包含真实使用场景的完整示例。关于核心概念和命令参数，请参考主 SKILL.md 文件和 commands-reference.md。
+本文件的命令都按 DuIvyTools v0.7.x 的 CLI 核对过。能对应仓库 fixture 的示例直接用 `Tests/fixtures/` 路径；其余用 `a.xvg` 等占位名。换成自己的文件时保持同样的列/组结构。
+
+> 先读 `dit <command> -h`，再看本文件。示例里的列号是 DIT 的 0-based 列号；`-b` 是行号，不是时间。
 
 ## 目录
 
-- [分子动力学结果分析](#分子动力学结果分析)
-- [能量分析](#能量分析)
-- [氢键分析](#氢键分析)
-- [二级结构分析](#二级结构分析)
-- [RMSD/RMSF 分析](#rmsdrmsf-分析)
-- [动态互相关矩阵 (DCCM)](#动态互相关矩阵-dccm)
-- [自由能景观 (FEL)](#自由能景观-fel)
-- [Ramachandran 图](#ramachandran-图)
-- [蛋白质几何性质](#蛋白质几何性质)
-- [批量处理和脚本生成](#批量处理和脚本生成)
-- [Amber 与 Web 补充示例](#amber-与-web-补充示例)
-- [高级技巧](#高级技巧)
-- [常见问题](#常见问题)
+- [开始之前：先看文件头和列](#开始之前先看文件头和列)
+- [场景 1：多文件选列比较并保存 PNG](#场景-1多文件选列比较并保存-png)
+- [场景 2：看全部列 vs 只看指定列](#场景-2看全部列-vs-只看指定列)
+- [场景 3：单文件多列叠加](#场景-3单文件多列叠加)
+- [场景 4：单位换算与时间轴](#场景-4单位换算与时间轴)
+- [场景 5：只统计平衡阶段](#场景-5只统计平衡阶段)
+- [场景 6：能量比较与结合能](#场景-6能量比较与结合能)
+- [场景 7：平行实验分组柱状图](#场景-7平行实验分组柱状图)
+- [场景 8：氢键分析](#场景-8氢键分析)
+- [场景 9：GROMACS 2023 DSSP](#场景-9gromacs-2023-dssp)
+- [场景 10：DCCM、FEL 与 XPM](#场景-10dccmfel-与-xpm)
+- [场景 11：cpptraj 矩阵热图](#场景-11cpptraj-矩阵热图)
+- [场景 12：Grace 数据集](#场景-12grace-数据集)
+- [场景 13：Ramachandran 图](#场景-13ramachandran-图)
+- [场景 14：几何中心（交互命令）](#场景-14几何中心交互命令)
+- [场景 15：批处理](#场景-15批处理)
+- [场景 16：引擎与输出选择](#场景-16引擎与输出选择)
+- [常见错误对照](#常见错误对照)
+- [运行后验证](#运行后验证)
 
 ---
 
-## 分子动力学结果分析
-
-### 场景1：比较不同模拟的 RMSD
-
-**问题**：你有三个不同的模拟体系，每个体系进行了3次平行实验，需要比较它们的 RMSD 变化。
+## 开始之前：先看文件头和列
 
 ```bash
-# 显示所有 RMSD 文件
-dit xvg_compare -f md1_rep1_rmsd.xvg md1_rep2_rmsd.xvg md1_rep3_rmsd.xvg \
-  md2_rep1_rmsd.xvg md2_rep2_rmsd.xvg md2_rep3_rmsd.xvg \
-  md3_rep1_rmsd.xvg md3_rep2_rmsd.xvg md3_rep3_rmsd.xvg \
-  -c 1 1 1 1 1 1 1 1 1 \
-  -l "MD1-1" "MD1-2" "MD1-3" "MD2-1" "MD2-2" "MD2-3" "MD3-1" "MD3-2" "MD3-3" \
-  -x "Time (ps)" -y "RMSD (nm)" -t "RMSD Comparison" -smv
+# 看列数、表头、单位
+head -30 rmsd.xvg
+head -5 rmsd.dat
+```
 
-# 保存为图片
-dit xvg_compare -f md1_rep1_rmsd.xvg md2_rep1_rmsd.xvg md3_rep1_rmsd.xvg \
-  -c 1 1 1 \
-  -l "MD1" "MD2" "MD3" \
+判断 `.dat` 的类型：
+
+- 第一行是 `#Frame` + 一列/多列数值 → 序列/表格，用 `dat_show`。
+- 行标签后是数值表头，或三列 `(i, j, value)` / `#Res Res value` → 矩阵，用 `dat_matrix`。
+- 大块协方差数值 → `dccm_ascii`。
+- 每行是 DSSP 符号串 → `dssp`。
+
+判断列号：
+
+- DIT 的列号从 0 开始；`-c 1` 是第二个文件列（通常是第一个数据列）。
+- 用户说“第 1 列”时，先确认他指的是 X 列（0）还是第一个数据列（1）。把这句话复述给用户，比猜更便宜。
+
+---
+
+## 场景 1：多文件选列比较并保存 PNG
+
+**目标**：比较两条 RMSD 曲线的同一数据列，只画第 1 列，保存 PNG。
+
+**正确写法**：
+
+```bash
+dit xvg_compare \
+  -f Tests/fixtures/xvg/rmsd.xvg Tests/fixtures/xvg/rmsd.xvg \
+  -c 1 1 \
+  -l MD1 MD2 \
   -x "Time (ps)" -y "RMSD (nm)" \
-  -ns -o rmsd_comparison.png
+  -ns -o rmsd_compare.png
+```
+
+要点：
+
+- 多文件必须用 `xvg_compare`；`-c` 的组数等于文件数。
+- `-c 1 1` 表示每个文件各选第 1 列。
+- `-ns -o` 是自动化保存静态图的标准组合。
+- 如果两个文件的实际列不同，把各自的列号写进对应的组：`-c 1 2`。
+- 如果只是用同一 fixture 演示两文件，传两次即可；真实数据换成三个或更多文件时，继续加 `-c 1`。
+
+**为什么不能用 `xvg_show`**：
+
+- `xvg_show` 没有列选择；它会把每个文件的所有数值列都画出来。
+- 给它传列选择 flag 不会报错，但会被忽略。
+- 多文件时 `xvg_show` 还会每个文件单独出一张图，不是叠加。
+
+**验证**：
+
+```bash
+ls -l rmsd_compare.png
+# 如果提示 "already in current directory, save to ..."，用改名后的文件
 ```
 
 ---
 
-### 场景2：分析蛋白质回转半径（Gyrate）
+## 场景 2：看全部列 vs 只看指定列
 
-**问题**：分析蛋白质在不同方向上的回转半径变化（Rg, RgX, RgY, RgZ）。
+**目标 A**：先快速看一个 XVG 的全部数值列。
 
 ```bash
-# 显示所有回转半径分量
-dit xvg_compare -f gyrate.xvg -c 1,2,3,4 \
-  -l Rg RgX RgY RgZ \
-  -x "Time (ps)" -y "Rg (nm)" -t "Radius of Gyration"
-
-# 使用小提琴图比较分布
-dit xvg_box_compare -f gyrate.xvg -c 1,2,3,4 \
-  -l Rg RgX RgY RgZ \
-  -z "Time(ps)" \
-  -t "Gyrate Distribution"
-
-# 仅显示小提琴图
-dit xvg_box_compare -f gyrate.xvg -c 1,2,3,4 \
-  -l Rg RgX RgY RgZ \
-  -z "Time(ps)" \
-  -m withoutScatter
+dit xvg_show -f Tests/fixtures/xvg/gyrate.xvg -ns -o gyrate_all.png
 ```
+
+**目标 B**：只看第 1、2、3、4 列，并叠加。
+
+```bash
+dit xvg_compare -f Tests/fixtures/xvg/gyrate.xvg -c 1,2,3,4 \
+  -l Rg RgX RgY RgZ \
+  -x "Time (ps)" -y "Rg (nm)" \
+  -ns -o gyrate_selected.png
+```
+
+边界：
+
+- 要“全部列” → `xvg_show`。
+- 要“指定列” → `xvg_compare`，即使只有一个文件。
+- 要“多文件叠加” → `xvg_compare`。
+- 不要给 `xvg_show` 传 `-c`；它不会选列。
 
 ---
 
-### 场景3：计算平衡时期的平均值
+## 场景 3：单文件多列叠加
 
-**问题**：模拟运行了 100 ns，前 20 ns 是平衡时期，需要计算后 80 ns 的平均值和标准误差。
+**目标**：把一个 gyrate 文件的四个分量画在同一张图。
 
 ```bash
-# 假设 xvg 文件有 10000 行，前 2000 行是平衡时期
-# 从第 2000 行开始计算到末尾
-dit xvg_ave -f rmsd.xvg -b 2000
-
-# 计算指定范围的平均值（2000-4000 行）
-dit xvg_ave -f rmsd.xvg -b 2000 -e 4001
+dit xvg_compare -f Tests/fixtures/xvg/gyrate.xvg -c 1,2,3,4 \
+  -l Rg RgX RgY RgZ \
+  -x "Time (ps)" -y "Rg (nm)" \
+  -t "Radius of Gyration" \
+  -ns -o gyrate.png
 ```
+
+如果每一列来自不同文件：
+
+```bash
+dit xvg_compare -f a.xvg b.xvg c.xvg -c 1 1 1 -l A B C -ns -o compare.png
+```
+
+**常见错误**：多文件只写一组 `-c 1,2`。DIT 会提示 `columns must contain 2 list`；改成 `-c 1 2` 或按文件分组。
 
 ---
 
-## 能量分析
+## 场景 4：单位换算与时间轴
 
-### 场景4：分析蛋白质-配体相互作用能
-
-**问题**：分析蛋白质和配体之间的 Lennard-Jones 和库仑相互作用能。
+### XVG 时间 ps → ns
 
 ```bash
-# 显示能量变化（带滑动平均）
-dit xvg_compare -f energy.xvg -c 1,3 \
+dit xvg_show -f Tests/fixtures/xvg/rmsd.xvg \
+  -xs 0.001 -x "Time (ns)" \
+  -ns -o rmsd_ns.png
+```
+
+- `-xs 0.001` 只把 X 数据乘以 0.001。
+- 必须同时把 `-x` 改成 `Time (ns)`；DIT 不会自动改标签。
+- 不要用 `-b` 表示时间；`-b` 是行号。
+
+### cpptraj `.dat` 的帧号 → 时间
+
+`Tests/fixtures/amber/cpptraj/standard_1d.dat` 的第 0 列是 `#Frame`，不是时间。如果每帧 1 ps，要换成 ns：
+
+```bash
+dit dat_show -f Tests/fixtures/amber/cpptraj/standard_1d.dat \
+  -xs 0.001 -x "Time (ns)" \
+  -ns -o rmsd_time.png
+```
+
+解释给用户时要写清：
+
+- 第 0 列是 X 列，当前是帧号；`dat_show` 不会把它当 Y 画。
+- `-xs` 是乘在 X 上的因子；如果帧间隔不是 1 ps，因子要按实际间隔算。
+- 如果时间不从 0 开始，再加 `-xp <偏移>`，并同步标签。
+- `dat_show` 的 `-c` 不能选第 0 列；`-c 1` 才是第一个数据列。
+
+### 能量单位 kJ/mol → kcal/mol
+
+```bash
+# 只画第 1 列并换算（用 xvg_compare 选列）
+dit xvg_compare -f energy.xvg -c 1   -ys 0.239 -y "Energy (kcal/mol)" -ns -o energy_kcal.png
+
+# 画全部数值列并换算（xvg_show 没有列选择）
+dit xvg_show -f energy.xvg   -ys 0.239 -y "Energy (kcal/mol)" -ns -o energy_all_kcal.png
+```
+
+- `-ys 0.239` 只乘 Y 数据；X 不变。
+- 必须同时改 `-y` 标签；DIT 不会自动改。
+- 只想画一列时用 `xvg_compare -c`；不要给 `xvg_show` 加列选择 flag。
+
+---
+
+## 场景 5：只统计平衡阶段
+
+**目标**：模拟共 4001 行，前 1000 行是平衡阶段，统计后 3001 行。
+
+```bash
+dit xvg_ave -f Tests/fixtures/xvg/rmsd.xvg -b 1000
+```
+
+- `-b 1000` 从第 1000 行开始（0-based）。
+- `-e` 不含；`-b 1000 -e 2001` 是 1000..2000。
+- `xvg_ave` 会统计所有列，包括第 0 列；读表时找对应行。
+
+不要写 `-b 20` 表示 20 ns。先确认每行时间间隔，再换算成行号。
+
+---
+
+## 场景 6：能量比较与结合能
+
+### 比较两条能量曲线
+
+先看表头确认列号，再选列：
+
+```bash
+dit xvg_compare -f Tests/fixtures/xvg/prolig_energy.xvg -c 1,3 \
   -l "LJ(SR)" "Coulomb(SR)" \
   -x "Time (ps)" -y "Energy (kJ/mol)" \
-  -t "Protein-Ligand Interaction Energy" \
-  -smv -ws 100
-
-# 使用 plotly 交互式图表
-dit xvg_compare -f energy.xvg -c 1,3 \
-  -l "LJ(SR)" "Coulomb(SR)" \
-  -x "Time (ps)" -y "Energy (kJ/mol)" \
-  -eg plotly -smv
-
-# 导出数据到 CSV
-dit xvg_compare -f energy.xvg -c 1,3 \
-  -l "LJ(SR)" "Coulomb(SR)" \
-  -ns -csv energy_data.csv
+  -smv -ws 100 \
+  -ns -o energy.png
 ```
+
+### 计算结合能
+
+输入必须是三个 5 列文件，顺序 prolig、pro、lig：
+
+```bash
+dit xvg_energy_compute \
+  -f Tests/fixtures/xvg/prolig_energy.xvg \
+     Tests/fixtures/xvg/pro_energy.xvg \
+     Tests/fixtures/xvg/lig_energy.xvg \
+  -o binding.xvg
+```
+
+输出是 10 列 XVG；先看表头再选列画图：
+
+```bash
+head -30 binding.xvg
+dit xvg_show -f binding.xvg -ns -o binding.png
+```
+
+注意：`xvg_energy_compute` 不画图；`xvg_show` 会画输出文件的全部数值列。
 
 ---
 
-### 场景5：比较不同配体的结合能
+## 场景 7：平行实验分组柱状图
 
-**问题**：你有三个不同的配体，每个配体进行了3次平行实验，需要比较它们的平均结合能。
+**目标**：两组体系，每组两个重复，比较氢键数量的均值 ± 标准误。
+
+**正确分组**：
 
 ```bash
-# 计算平均值并绘制柱状图
 dit xvg_ave_bar \
-  -f lig1_rep1_energy.xvg,lig1_rep2_energy.xvg,lig1_rep3_energy.xvg \
-     lig2_rep1_energy.xvg,lig2_rep2_energy.xvg,lig2_rep3_energy.xvg \
-     lig3_rep1_energy.xvg,lig3_rep2_energy.xvg,lig3_rep3_energy.xvg \
-  -c 1 1 1 \
-  -l Ligand1 Ligand2 Ligand3 \
-  -al "Ligand" "Binding Energy" \
-  -y "Energy (kJ/mol)" \
-  -t "Binding Energy Comparison" \
-  -csv binding_energy.csv
+  -f "Tests/fixtures/xvg/bar_0_0.xvg,Tests/fixtures/xvg/bar_0_1.xvg" \
+     "Tests/fixtures/xvg/bar_1_0.xvg,Tests/fixtures/xvg/bar_1_1.xvg" \
+  -c 1 \
+  -l MD0 MD1 \
+  -al Hbond \
+  -x System -y Number \
+  -ns -o bars.png
 ```
+
+要点：
+
+- 每个 `-f` 参数是一组；组内文件用逗号连接；整组含目录时用引号。
+- `-c 1` 只给一组列号，作用于所有文件。
+- `-l` 每组一个图例：`MD0 MD1`。
+- `-al` 每个选中列一个 X 刻度标签；这里只有一列，所以一个 `Hbond`。
+- `-x` 是 X 轴标题，`-y` 是 Y 轴标题。
+
+**错误写法**（不要用）：
+
+```bash
+# 错误 1：三个 -c 组会被当成三个列组，只有第一组生效
+dit xvg_ave_bar -f a.xvg b.xvg c.xvg -c 1 1 1 -l A B C
+
+# 错误 2：空格分开的文件被当成三个组，而不是一组重复
+dit xvg_ave_bar -f a_0.xvg a_1.xvg a_2.xvg -c 1 -l A
+```
+
+正确做法是把重复放同一组：`-f "a_0.xvg,a_1.xvg,a_2.xvg"`。
 
 ---
 
-## 氢键分析
-
-### 场景6：分析蛋白质-配体氢键数量
-
-**问题**：分析蛋白质和配体之间的氢键数量变化，计算稳定时期的平均值。
+## 场景 8：氢键分析
 
 ```bash
-# 显示氢键数量变化
-dit xvg_show -f hbonds.xvg \
-  -x "Time (ps)" -y "Number of H-bonds" \
-  -t "Protein-Ligand Hydrogen Bonds"
+# 看全部数值列
+dit xvg_show -f hbonds.xvg -x "Time (ps)" -y "Number of H-bonds" -ns -o hbonds.png
 
-# 计算稳定时期的平均值
+# 统计稳定阶段
 dit xvg_ave -f hbonds.xvg -b 3000
 
-# 显示分布
-dit xvg_show_distribution -f hbonds.xvg -c 1 \
-  -x "Number of H-bonds" -t "H-bond Distribution"
+# 分布
+dit xvg_show_distribution -f hbonds.xvg -c 1 -x "Number of H-bonds" -ns -o hbonds_dist.png
+
+# 两组比较
+dit xvg_compare -f wt_hbonds.xvg mutant_hbonds.xvg -c 1 1 \
+  -l "Wild-Type" "Mutant" -ns -o hbond_compare.png
+```
+
+注意：`xvg_show_distribution` 的 `-c` 是列选择，不是 bin 数；bin 数用 `-al`。
+
+---
+
+## 场景 9：GROMACS 2023 DSSP
+
+GROMACS 2023+ 的 `gmx dssp` 输出符号矩阵，先用 `dssp` 转成 XPM/XVG：
+
+```bash
+dit dssp -f Tests/fixtures/dssp/2023dssp.dat -o dssp.xpm
+```
+
+会生成：
+
+- `dssp.xpm`
+- `dssp_sc.xvg`
+- `dssp_residue.xvg`
+
+然后：
+
+```bash
+# 二级结构矩阵
+dit xpm_show -f dssp.xpm -x "Time (ps)" -y "Residue" -ns -o dssp.png
+
+# 含量堆积图
+dit xvg_show_stack -f dssp_sc.xvg -c 2-7 -x "Time (ps)" -y "Residues" -ns -o dssp_sc.png
+```
+
+要点：
+
+- 默认不给 `-c` 时，y 轴残基编号自动 1..N。
+- 要自定义残基编号时，`-c` 的数量必须等于矩阵行数；范围左闭右开。932 个残基要 `1-933`。
+- `-o` 只控制 base 名；三个输出都要检查。
+- `dssp` 是转换，不是绘图；不要再传 `-eg`。
+
+比较两个 DSSP 矩阵时，不要用 `xpm_diff` 做“差值图”；DSSP 是离散状态，索引相减没有物理意义。可以并排看两个矩阵，或用 `xvg_show_stack` 看含量变化。
+
+---
+
+## 场景 10：DCCM、FEL 与 XPM
+
+```bash
+# DCCM：对称数据，固定颜色范围
+dit xpm_show -f Tests/fixtures/xpm/dccm.xpm \
+  -cmap coolwarm -zmin -1 -zmax 1 \
+  -x "Residue" -y "Residue" \
+  -ns -o dccm.png
+
+# 等高线
+dit xpm_show -f Tests/fixtures/xpm/dccm.xpm -m contour \
+  -cmap coolwarm -zmin -1 -zmax 1 -ns -o dccm_contour.png
+
+# 3D
+dit xpm_show -f Tests/fixtures/xpm/gibbs.xpm -m 3d \
+  -x PC1 -y PC2 -z "Energy (kJ/mol)" \
+  -cmap jet_r -ns -o fel_3d.png
+```
+
+要点：
+
+- 不写 `-m` 就是 imshow；`-m imshow` 会被 argparse 拒绝。
+- `-xmin/-xmax/-ymin/-ymax` 是矩阵像素索引，不是残基号。
+- 连续矩阵用 `-cmap`；离散矩阵（DSSP）优先保留原始颜色。
+- 两个连续矩阵做差：
+
+```bash
+dit xpm_diff -f holo_dccm.xpm apo_dccm.xpm -o dccm_diff.xpm
+dit xpm_show -f dccm_diff.xpm -cmap coolwarm -zmin -2 -zmax 2 -ns -o dccm_diff.png
 ```
 
 ---
 
-### 场景7：比较不同条件下的氢键
+## 场景 11：cpptraj 矩阵热图
 
-**问题**：比较野生型和突变体与配体的氢键数量。
+`Tests/fixtures/amber/cpptraj/matrix_2d.dat` 是稠密方阵，`matrix_long.dat` 是 `(i, j, value)` 长格式：
 
 ```bash
-# 比较氢键数量
-dit xvg_compare -f wt_hbonds.xvg mutant_hbonds.xvg \
-  -c 1 1 \
-  -l "Wild-Type" "Mutant" \
-  -x "Time (ps)" -y "Number of H-bonds" \
-  -t "Hydrogen Bond Comparison"
+# 稠密矩阵，默认 imshow
+dit dat_matrix -f Tests/fixtures/amber/cpptraj/matrix_2d.dat \
+  -cmap jet -ns -o matrix.png
 
-# 使用小提琴图比较分布
-dit xvg_box_compare -f wt_hbonds.xvg mutant_hbonds.xvg \
-  -c 1 1 \
-  -l "Wild-Type" "Mutant" \
-  -z "Time(ps)" \
-  -t "H-bond Distribution"
+# 长格式矩阵，contour
+dit dat_matrix -f Tests/fixtures/amber/cpptraj/matrix_long.dat \
+  -m contour -cmap jet -ns -o matrix_long.png
+
+# 导出长格式 CSV
+dit dat_matrix -f Tests/fixtures/amber/cpptraj/matrix_2d.dat --csv matrix.csv
 ```
+
+要点：
+
+- `dat_matrix` 只接受一个输入文件。
+- 不要用 `dat_show` 画矩阵；它会报 `is a matrix; use dat_matrix`。
+- 反过来，非矩阵用 `dat_matrix` 会报 `is not a matrix; use dat_show`。
+- `-m imshow` 不是合法值；省略 `-m`。
+- `dat_matrix` 不支持 plotext。
 
 ---
 
-## 二级结构分析
-
-### 场景8：可视化蛋白质二级结构随时间的变化
-
-**问题**：使用 DSSP 分析蛋白质二级结构随时间的变化。
+## 场景 12：Grace 数据集
 
 ```bash
-# 如果使用 GROMACS 2023+，需要先转换 DSSP 输出
-dit dssp -f dssp.dat -o dssp.xpm
+# 看全部数据集
+dit agr_show -f Tests/fixtures/amber/cpptraj/grace_multi.agr -ns -o acf_all.png
 
-# 显示二级结构矩阵
-dit xpm_show -f dssp.xpm \
-  -x "Residue Index" -y "Time (ps)" \
-  -t "Secondary Structure"
+# 选第 1、3 个数据集（1-based）
+dit agr_show -f Tests/fixtures/amber/cpptraj/grace_multi.agr -c 1,3 \
+  -l ACF1 ACF3 -ns -o acf.png
 
-# 切割显示特定区域（残基 50-150，时间 1000-2000 ps）
-dit xpm_show -f dssp.xpm \
-  -xmin 50 -xmax 151 -ymin 1000 -ymax 2001 \
-  -x "Residue Index" -y "Time (ps)" \
-  -t "Secondary Structure (Residues 50-150)"
-
-# 使用 plotly 交互式查看
-dit xpm_show -f dssp.xpm -eg plotly \
-  -x "Residue Index" -y "Time (ps)"
+# 多文件比较
+dit agr_show -f Tests/fixtures/amber/cpptraj/grace_multi.agr \
+  Tests/fixtures/amber/cpptraj/grace_single.agr \
+  -c 1 1 -l ACF1 ACF2 -ns -o acf_compare.png
 ```
+
+注意：`agr_show` 的数据集索引从 1 开始，`-c 0` 非法；这和 XVG 的列索引不同。
 
 ---
 
-### 场景9：分析二级结构含量变化
-
-**问题**：分析不同二级结构（α-helix, β-sheet, coil 等）的含量随时间的变化。
+## 场景 13：Ramachandran 图
 
 ```bash
-# 显示二级结构含量堆积图
-dit xvg_show_stack -f dssp_sc.xvg -c 2-7 \
-  -x "Time (ps)" -y "Amino Acids Count" \
-  -t "Secondary Structure Content"
+dit xvg_rama -f Tests/fixtures/xvg/rama.xvg -ns -o rama.png
 ```
+
+- 输入是 `gmx rama` 生成的 phi/psi XVG。
+- 只支持 matplotlib、term、plotly；gnuplot/plotext 会报错。
+- 不要用 `xvg_show` 代替；它不会做正常/异常区统计。
 
 ---
 
-### 场景10：比较不同状态的动态互相关矩阵（DCCM）
+## 场景 14：几何中心（交互命令）
 
-**问题**：比较蛋白质在结合配体前后原子运动相关性的变化。
-
-**注意**：DCCM 是 Continuous 类型，可以计算差值。DSSP 是 Discrete 类型，不能计算差值。
-
-**方法1：计算差值矩阵**
 ```bash
-# 计算 DCCM 差值（Holo - Apo）
-dit xpm_diff -f apo_dccm.xpm holo_dccm.xpm -o dccm_diff.xpm
-
-# 显示差值矩阵
-dit xpm_show -f dccm_diff.xpm \
-  -x "Residue Index" -y "Residue Index" \
-  -t "DCCM Difference (Holo - Apo)" \
-  -cmap coolwarm -zmin -2 -zmax 2
-
-# 保存差值矩阵图片
-dit xpm_show -f dccm_diff.xpm -ns -o dccm_diff.png
+# 只用 gro：所有原子的几何中心
+dit find_center -f Tests/fixtures/gro/test.gro
 ```
 
-**方法2：合并显示两个矩阵**
+带索引文件时，命令会打印组列表并从 stdin 读取选择：
+
 ```bash
-# 合并显示（左上 Apo，右下 Holo）
-dit xpm_merge -f apo_dccm.xpm holo_dccm.xpm -o dccm_merged.xpm
-dit xpm_show -f dccm_merged.xpm \
-  -x "Residue Index" -y "Residue Index" \
-  -t "DCCM (Top-Left: Apo, Bottom-Right: Holo)"
+printf 'Protein\n' | dit find_center -f complex.gro ligand.ndx
 ```
 
-**结果解读**（针对差值矩阵）：
-- 正值（红色）：配体结合增强了这两个残基之间的正相关运动
-- 负值（蓝色）：配体结合改变了运动方向，使原本正相关变为负相关
-- 接近0：配体结合对这对残基的相关性影响较小
+- 组编号是 0-based（`ndx_show` 打印的编号可直接用），也可以输入组名。
+- 不喂 stdin 会一直等待；自动化里必须用管道。
+- `-m AllAtoms` 只改变“最近原子”的搜索范围，不改变几何中心的原子组；仍然要先选组。
+- 当前 CLI 只读 `.gro`，不读 `.pdb`。
 
 ---
 
-## RMSD/RMSF 分析
+## 场景 15：批处理
 
-### 场景11：分析蛋白质骨架和重原子的 RMSD
-
-**问题**：同时分析蛋白质骨架（backbone）和重原子（heavy atoms）的 RMSD。
+**Bash**：
 
 ```bash
-# 同时显示两个 RMSD
-dit xvg_compare -f rmsd_backbone.xvg rmsd_heavy.xvg \
-  -c 1 1 \
-  -l "Backbone" "Heavy Atoms" \
-  -x "Time (ps)" -y "RMSD (nm)" \
-  -t "RMSD Comparison"
-
-# 使用滑动平均和置信区间
-dit xvg_compare -f rmsd_backbone.xvg rmsd_heavy.xvg \
-  -c 1 1 \
-  -l "Backbone" "Heavy Atoms" \
-  -x "Time (ps)" -y "RMSD (nm)" \
-  -smv CI -ws 100 -cf 0.95
-```
-
----
-
-### 场景12：分析残基的 RMSF
-
-**问题**：分析每个残基的均方根涨落（RMSF），识别柔性区域。
-
-```bash
-# 显示 RMSF
-dit xvg_show -f rmsf.xvg \
-  -x "Residue Index" -y "RMSF (nm)" \
-  -t "Root Mean Square Fluctuation"
-
-# 比较不同状态的 RMSF
-dit xvg_compare -f apo_rmsf.xvg holo_rmsf.xvg \
-  -c 1 1 \
-  -l "Apo" "Holo" \
-  -x "Residue Index" -y "RMSF (nm)" \
-  -t "RMSF Comparison"
-```
-
----
-
-## 动态互相关矩阵 (DCCM)
-
-### 场景13：生成和分析 DCCM
-
-**问题**：分析蛋白质残基之间的动态相关性。
-
-```bash
-# 从协方差矩阵生成 DCCM
-dit dccm_ascii -f covar.dat -o dccm.xpm
-
-# 显示 DCCM
-dit xpm_show -f dccm.xpm \
-  -x "Residue Index" -y "Residue Index" \
-  -z "Correlation" \
-  -t "Dynamic Cross-Correlation Matrix" \
-  -cmap coolwarm -zmin -1 -zmax 1
-
-# 使用等高线显示
-dit xpm_show -f dccm.xpm \
-  -m contour -cmap coolwarm \
-  -zmin -1 -zmax 1 \
-  -x "Residue Index" -y "Residue Index"
-
-# 保存为图片
-dit xpm_show -f dccm.xpm -ns -o dccm.png
-```
-
----
-
-## 自由能景观 (FEL)
-
-### 场景14：2D 自由能景观
-
-**问题**：可视化二维自由能景观。
-
-```bash
-# 显示自由能景观
-dit xpm_show -f fel.xpm \
-  -x "PC1" -y "PC2" -z "Energy (kJ/mol)" \
-  -t "Free Energy Landscape" \
-  -cmap jet_r
-
-# 使用 3D 模式
-dit xpm_show -f fel.xpm \
-  -m 3d \
-  -x "PC1" -y "PC2" -z "Energy (kJ/mol)" \
-  -t "Free Energy Landscape" \
-  -cmap jet_r --alpha 0.8
-
-# 使用等高线
-dit xpm_show -f fel.xpm \
-  -m contour -cmap jet_r \
-  -x "PC1" -y "PC2" -z "Energy (kJ/mol)" \
-  --colorbar_location bottom
-
-# 插值平滑
-dit xpm_show -f fel.xpm \
-  -m pcolormesh -ip cubic -ipf 3 \
-  -cmap jet_r
-```
-
----
-
-### 场景15：3D 自由能景观
-
-**问题**：使用三个反应坐标构建三维自由能景观。
-
-```bash
-# 使用 3D 模式显示
-dit xpm_show -f fel_3d.xpm \
-  -m 3d \
-  -x "PC1" -y "PC2" -z "Energy (kJ/mol)" \
-  -t "3D Free Energy Landscape" \
-  -cmap plasma --alpha 0.7
-
-# 设置刻度数量
-dit xpm_show -f fel.xpm \
-  -m 3d \
-  --x_numticks 5 --y_numticks 5 --z_numticks 5 \
-  -x "PC1" -y "PC2" -z "Energy (kJ/mol)"
-```
-
----
-
-## Ramachandran 图
-
-### 场景16：分析蛋白质主链二面角
-
-**问题**：分析蛋白质的 phi 和 psi 二面角分布，识别二级结构区域。
-
-```bash
-# 绘制 Ramachandran 图
-dit xvg_rama -f rama.xvg
-
-# 保存为图片
-dit xvg_rama -f rama.xvg -ns -o rama.png
-
-# 比较不同残基类型
-dit xvg_rama -f rama_gly.xvg
-dit xvg_rama -f rama_ala.xvg
-```
-
----
-
-## 蛋白质几何性质
-
-### 场景17：计算几何中心
-
-**问题**：计算配体或残基的几何中心。
-
-```bash
-# 计算配体的几何中心
-dit find_center -f complex.gro ligand.ndx
-
-# 在所有原子中寻找配体的几何中心
-dit find_center -f complex.gro ligand.ndx -m AllAtoms
-
-# 计算蛋白质的几何中心
-dit find_center -f protein.gro
-```
-
----
-
-### 场景18：分析残基间距离
-
-**问题**：分析两个残基之间的距离随时间的变化。
-
-```bash
-# 显示距离变化
-dit xvg_show -f distance.xvg \
-  -x "Time (ps)" -y "Distance (nm)" \
-  -t "Residue Distance"
-
-# 计算平均距离
-dit xvg_ave -f distance.xvg -b 2000
-
-# 显示距离分布
-dit xvg_show_distribution -f distance.xvg -c 1 \
-  -x "Distance (nm)" -t "Distance Distribution"
-```
-
----
-
-## 批量处理和脚本生成
-
-### 场景19：批量生成所有分析的图片
-
-**Windows PowerShell 脚本**：
-```powershell
-# 定义文件列表
-$files = @("md1_rmsd.xvg", "md2_rmsd.xvg", "md3_rmsd.xvg")
-
-# 批量生成 RMSD 图片
-foreach ($file in $files) {
-    $output = $file -replace ".xvg", ".png"
-    dit xvg_show -f $file -x "Time (ps)" -y "RMSD (nm)" -ns -o $output
-}
-
-# 批量生成能量图片
-$energy_files = @("md1_energy.xvg", "md2_energy.xvg", "md3_energy.xvg")
-foreach ($file in $energy_files) {
-    $output = $file -replace ".xvg", ".png"
-    dit xvg_compare -f $file -c 1,3 -l "LJ" "Coulomb" -ns -o $output
-}
-```
-
-**Bash 脚本**：
-```bash
-#!/bin/bash
-
-# 批量生成 RMSD 图片
 for file in md*_rmsd.xvg; do
-    output="${file%.xvg}.png"
-    dit xvg_show -f "$file" -x "Time (ps)" -y "RMSD (nm)" -ns -o "$output"
-done
-
-# 批量生成能量图片
-for file in md*_energy.xvg; do
-    output="${file%.xvg}.png"
-    dit xvg_compare -f "$file" -c 1,3 -l "LJ" "Coulomb" -ns -o "$output"
+  out="${file%.xvg}.png"
+  dit xvg_show -f "$file" -x "Time (ps)" -y "RMSD (nm)" -ns -o "$out"
 done
 ```
 
+**PowerShell**：
+
+```powershell
+Get-ChildItem md*_rmsd.xvg | ForEach-Object {
+  $out = $_.BaseName + ".png"
+  dit xvg_show -f $_.FullName -x "Time (ps)" -y "RMSD (nm)" -ns -o $out
+}
+```
+
+批量时注意：
+
+- 每次只给一个 `-o`；`xvg_show` 多文件会出多张图，共用 `-o` 会被改名。
+- 输出已存在时 DIT 不覆盖；脚本要接受时间戳改名，或先让用户清理。
+- 检查每个文件的 stderr：DIT 命令级错误退出码仍是 0。
+
 ---
 
-### 场景20：使用 gnuplot 生成高质量图片
+## 场景 16：引擎与输出选择
 
-**问题**：使用 gnuplot 引擎生成高质量、可定制的图片。
+### 终端内联（term）
 
 ```bash
-# 生成 gnuplot 脚本（不显示图片）
-dit xvg_show -f rmsd.xvg -eg gnuplot -ns -o rmsd.png
-
-# 这会生成一个 gnuplot 脚本文件
-# 可以手动编辑脚本进行进一步定制
-
-# 使用 gnuplot 生成 3D 图
-dit xpm_show -f fel.xpm -m 3d -eg gnuplot -ns -o fel_3d.png
+dit xvg_show -f Tests/fixtures/xvg/rmsd.xvg -eg term
 ```
 
----
+- 不要加 `-ns`，否则不显示。
+- 终端需支持 Kitty graphics、iTerm2 OSC 1337 或 Sixel；不支持会报错，没有 ANSI 回退。
+- 自动化会话不要用 term；用 `-ns -o` 存文件。
 
-### 场景21：自定义绘图样式
-
-**问题**：自定义 matplotlib 绘图样式以满足特定要求。
-
-**创建样式文件 `dit_mplstyle.mplstyle`**：
-```python
-## 自定义 matplotlib 样式
-axes.labelsize:     14
-axes.linewidth:     1.5
-xtick.labelsize:    12
-ytick.labelsize:    12
-lines.linewidth:    2.5
-legend.fontsize:    12
-font.family:        Arial
-font.size:          12
-image.cmap:         viridis
-figure.dpi:         100
-savefig.dpi:        600
-```
-
-**使用自定义样式**：
-```bash
-# 将样式文件放在工作目录，DIT 会自动加载
-dit xvg_show -f rmsd.xvg
-```
-
----
-
-## Amber 与 Web 补充示例
-
-### Amber：可视化 cpptraj `.dat` 曲线
-
-**问题**：cpptraj 输出的 RMSD、距离等 `.dat` 文件需要画成曲线。
+### 自包含交互 HTML（plotly）
 
 ```bash
-# 基本显示（首列为 X）
-dit dat_show -f rmsd.dat
-
-# 首列是帧序号，换算成时间轴
-dit dat_show -f rmsd.dat -xs 0.001 -x "Time (ns)"
-
-# 选择多列并设置图例
-dit dat_show -f dist.dat -c 1,2 -l D1 D2
-
-# 滑动平均与置信区间
-dit dat_show -f rmsd.dat -c 1 -smv CI -ws 50
+dit xvg_show -f Tests/fixtures/xvg/rmsd.xvg -eg plotly -ns -o rmsd.html
 ```
 
----
-
-### Amber：绘制 cpptraj `.dat` 矩阵
-
-**问题**：cpptraj 输出的残基间距离矩阵需要显示为热图。
-
-```bash
-# 默认 imshow 热图
-dit dat_matrix -f matrix.dat -cmap jet
-
-# 3D 模式
-dit dat_matrix -f matrix.dat -m 3d
-
-# 保存为图片
-dit dat_matrix -f matrix.dat -ns -o matrix.png
-```
-
----
-
-### Amber：读取 Grace `.agr` 文件
-
-**问题**：cpptraj `multicurve` 生成的自相关函数 `.agr` 文件需要比较多个数据集。
-
-```bash
-# 显示全部数据集
-dit agr_show -f ac.agr
-
-# 选择第 1、3 个数据集
-dit agr_show -f ac.agr -c 1,3 -l ACF1 ACF3
-
-# 滑动平均与置信区间
-dit agr_show -f ac.agr -c 1 -smv CI -ws 10
-```
-
----
+- plotly 只写 `.html`；`-o rmsd.png` 会报错。
+- `-ns` 阻止自动打开浏览器；HTML 内嵌 plotly.js，可离线分享。
+- 要交互图但不想记参数，用 `dit web`；Web 只提供 matplotlib 和 plotly。
 
 ### Web 工作台
 
-**问题**：不想记命令行参数，希望在浏览器中浏览文件、填表运行命令并查看图片。
-
 ```bash
-# 启动本地 Web 工作台（自动打开浏览器）
-dit web
-
-# 不自动打开浏览器
 dit web --no-browser
-
-# 限制文件浏览器范围
-dit web --root ~/md_runs --no-browser
 ```
 
-Web 依赖已包含在基础安装中，绘图引擎只提供 matplotlib 和 plotly。
+- 适合浏览/上传文件、表单运行、看一次运行的所有图片。
+- 没有 term/gnuplot/plotext；需要这些引擎回 CLI。
+- 非回环地址必须给 `--token`。
 
----
-
-### 终端内联显示（term）
-
-**问题**：在支持的终端中直接看图，不打开图片查看器。
+### gnuplot
 
 ```bash
-dit xvg_show -f rmsd.xvg -eg term
-dit xpm_show -f fel.xpm -eg term -m contour
+dit xvg_show -f Tests/fixtures/xvg/rmsd.xvg -eg gnuplot -o rmsd.png
 ```
 
-支持 Kitty graphics、iTerm2 OSC 1337 和 Sixel；终端不支持时会报错，没有 ANSI 回退。
+- 需要系统安装 `gnuplot`。
+- 加 `-ns` 只会生成 gnuplot 脚本，不会生成图片；要图片就不要加 `-ns`。
 
----
-
-### plotly 自包含 HTML
-
-**问题**：需要把可交互图片作为单个文件分享，且对方可以离线打开。
+### plotext
 
 ```bash
-dit xvg_compare -f energy.xvg -c 1,3 -eg plotly -o energy.html
-dit xpm_show -f fel.xpm -eg plotly -m 3d -o fel.html
+dit xvg_show -f Tests/fixtures/xvg/rmsd.xvg -eg plotext
 ```
 
-使用 `.html` 后缀，plotly.js 会内嵌到文件中。
+- 终端字符画，适合快速预览。
+- 不能保存文件；`-o` 会提示无法保存。
+- 不支持置信区间、箱线图、`dat_matrix`；`xpm_show` 只适合小矩阵。
 
 ---
 
-## 高级技巧
+## 常见错误对照
 
-### 技巧1：组合多种分析
+| 错误意图 | 错误写法 | 正确写法 |
+|----------|----------|----------|
+| 只看某几列 | 给 `xvg_show` 传列选择 flag（不会报错，但被忽略） | `dit xvg_compare -f a.xvg -c 1,3` |
+| 多文件叠加 | `dit xvg_show -f a.xvg b.xvg`（每文件一张图） | `dit xvg_compare -f a.xvg b.xvg -c 1 1` |
+| 画矩阵 | `dit dat_show -f matrix.dat` | `dit dat_matrix -f matrix.dat` |
+| 画序列 | `dit dat_matrix -f series.dat` | `dit dat_show -f series.dat` |
+| 指定 imshow | `-m imshow` | 不写 `-m` |
+| plotly 存 PNG | `-eg plotly -o fig.png` | `-eg plotly -o fig.html` |
+| gnuplot 出图 | `-eg gnuplot -ns -o fig.png` | 去掉 `-ns` |
+| plotext 存文件 | `-eg plotext -o fig.png` | 换 matplotlib/plotly/term |
+| 用时间裁剪 | `-b 20000` 表示 20 ns | 先按时间步换算行号；只改单位用 `-xs`，它不裁剪 |
+| 换单位 | 只写 `-xs 0.001` | 同时写 `-x "Time (ns)"` |
+| 选 AGR 第一个数据集 | `-c 0` | `-c 1` |
+| 选 DAT 第 0 列 | `-c 0` | 第 0 列是 X，不可选；选 `-c 1` |
+| 用 NDX 组 1 | `-al 1 2` 以为是第一组 | 组编号 0-based；第一组是 `0` |
+| 用旧命令 | `dito` 或其它不在清单里的名字 | 运行 `dit` 看当前命令清单 |
+| 用 PDB 找中心 | `dit find_center -f a.pdb` | 先转 `.gro` |
+| 校验 mdp | `dit mdp_gen -f a.mdp` | `mdp_gen` 只生成模板，不读输入 |
+
+---
+
+## 运行后验证
 
 ```bash
-# 组合 RMSD、Rg 和能量
-dit xvg_compare -f rmsd.xvg gyrate.xvg energy.xvg \
-  -c 1 1 1 \
-  -l RMSD Rg Energy \
-  -x "Time (ps)" \
-  -t "Multiple Properties"
+# 1. 看退出码（0 也可能失败；2 通常是参数错误）
+dit xvg_compare -f a.xvg b.xvg -c 1 1 -ns -o compare.png
+echo "exit=$?"
 
-# 使用散点图显示相关性
-dit xvg_show_scatter -f rmsd.xvg -c 0,1 \
-  -x "Time (ps)" -y "RMSD (nm)" -t "RMSD vs Time"
+# 2. 看 stderr 是否有命令级错误
+#    Error -> ... / CRITICAL -> ...
+
+# 3. 看输出是否真的生成、是否被改名
+ls -l compare.png compare_*.png 2>/dev/null
 ```
 
----
+DIT 的命令级 `error()` 会打印 `Error ->` 后 `sys.exit()`，退出码仍是 0。因此：
 
-### 技巧2：导出数据用于其他软件
+- 退出码 0 + stderr 有 `Error ->` = 失败。
+- 退出码 0 + stderr 有 `only the first ... used` / `ignored` / `failed to pair ...` = 输入或参数被部分忽略，修正后重跑。
+- 退出码 2 + `invalid choice` = flag/参数值不合法，重读 `dit <command> -h`。
+- 退出码 0 + 没报错 + 输出文件不存在 = 检查 `-ns`/`-o`/引擎组合（例如 plotext 不能存文件、plotly 只写 HTML、gnuplot `-ns` 只写脚本）。
 
-```bash
-# 导出 XVG 数据
-dit xvg_compare -f rmsd.xvg -c 1 -ns -csv rmsd_data.csv
-
-# 导出 XPM 数据
-dit xpm2csv -f fel.xpm -o fel_data.csv
-
-# 导出 XPM 为矩阵格式
-dit xpm2dat -f fel.xpm -o fel_data.dat
-```
-
----
-
-### 技巧3：处理大型数据集
-
-```bash
-# 只读取部分行（1000-2000 行）
-dit xvg_show -f large_rmsd.xvg -b 1000 -e 2001
-
-# 只显示 XPM 的部分区域
-dit xpm_show -f large_dssp.xpm -xmin 0 -xmax 100 -ymin 0 -ymax 1000
-
-# 使用步长减少数据点
-dit xvg_show -f large_rmsd.xvg -dt 10
-```
-
----
-
-### 技巧4：使用不同的 colormap 突出显示特征
-
-```bash
-# 显示对称数据（如 DCCM）
-dit xpm_show -f dccm.xpm -cmap coolwarm -zmin -1 -zmax 1
-
-# 显示自由能（高能量红色，低能量蓝色）
-dit xpm_show -f fel.xpm -cmap jet_r
-
-# 显示离散数据（如 DSSP）
-dit xpm_show -f dssp.xpm -cmap tab10
-
-# 使用渐变 colormap
-dit xpm_show -f fel.xpm -cmap viridis
-```
-
----
-
-### 技巧5：生成出版级图片
-
-```bash
-# 使用 matplotlib 引擎，调整分辨率
-# 编辑 dit_mplstyle.mplstyle，设置 savefig.dpi: 600
-# 然后
-dit xvg_show -f rmsd.xvg -ns -o rmsd_publication.png
-
-# 使用 gnuplot 生成矢量图
-dit xvg_show -f rmsd.xvg -eg gnuplot -ns -o rmsd.eps
-
-# 使用 plotly 生成交互式网页
-dit xvg_show -f rmsd.xvg -eg plotly -ns -o rmsd.html
-```
-
----
-
-## 常见问题
-
-### Q1: 如何处理中文路径或文件名？
-
-DuIvyTools 支持中文路径和文件名，但建议使用英文路径以避免编码问题。
-
-```bash
-dit xvg_show -f "路径/中文文件名.xvg"
-```
-
----
-
-### Q2: 如何调整图例位置？
-
-使用 `--legend_location` 参数：
-
-```bash
-# 图例在图外
-dit xvg_show -f rmsd.xvg --legend_location outside
-
-# 图例在图内（默认）
-dit xvg_show -f rmsd.xvg --legend_location inside
-```
-
----
-
-### Q3: 如何处理时间单位？
-
-**默认保持原始单位（通常是 ps）**，仅在用户明确要求时转换：
-
-```bash
-# 保持原始单位（推荐）
-dit xvg_show -f rmsd.xvg -x "Time (ps)"
-
-# 用户明确要求转换为 ns 时
-dit xvg_show -f rmsd.xvg -xs 0.001 -x "Time (ns)"
-```
-
-**警告**：单位转换时必须同时更新轴标签。
-
----
-
-### Q4: 如何处理能量单位？
-
-**默认保持原始单位（通常是 kJ/mol）**，仅在用户明确要求时转换：
-
-```bash
-# 保持原始单位（推荐）
-dit xvg_show -f energy.xvg -c 1 -y "Energy (kJ/mol)"
-
-# 用户明确要求转换为 kcal/mol 时（乘以 0.239）
-dit xvg_show -f energy.xvg -c 1 -ys 0.239 -y "Energy (kcal/mol)"
-```
-
----
-
-### Q5: xpm_diff 可以用于 DSSP 吗？
-
-**不可以**。DSSP 是 Discrete 类型（离散），每个像素代表一个状态，不能计算差值。xpm_diff 仅适用于 Continuous 类型（如 DCCM、FEL）。
-
-对于 DSSP 比较，建议使用：
-- `xpm_merge` 合并显示两个矩阵
-- 分析二级结构含量变化（xvg_show_stack）
+如果结果和请求不符，先检查 flag 是否在该命令的 help 里；不在就是被静默忽略了，不要靠“再试一次”猜。

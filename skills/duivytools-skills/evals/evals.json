@@ -1,0 +1,108 @@
+{
+  "skill_name": "duivytools-skills",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "我在 /home/hanyl/myWork/DuIvyTools 下做 MD 后处理。手头只有 Tests/fixtures/xvg/rmsd.xvg 这一个 RMSD fixture；为了验证流程，请把它当作两条独立轨迹各传一次，只画每条轨迹的第 1 列，叠加到同一张图，存成 rmsd_compare.png。不要画文件里的其它数值列。",
+      "expected_output": "使用 dit xvg_compare，把同一个 xvg 传两次，给每个文件一组列号（例如 -c 1 1），用 -ns -o rmsd_compare.png 保存，并确认 PNG 存在。不能给 xvg_show 传列选择 flag；xvg_show 会画全部数值列，多文件时还会每文件单独出图。",
+      "files": [],
+      "expectations": [
+        "The command is dit xvg_compare with two input files",
+        "One column group is passed per input file, e.g. -c 1 1",
+        "The output is saved as rmsd_compare.png with -ns -o",
+        "The agent verifies that the PNG exists and reports its path",
+        "The agent does not claim that xvg_show can select columns"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "cpptraj 输出了一个残基间距离矩阵 Tests/fixtures/amber/cpptraj/matrix_2d.dat。我想看这个矩阵的 contour 热图，保存成 matrix_contour.png；不要把它画成多条曲线。",
+      "expected_output": "使用 dit dat_matrix -f Tests/fixtures/amber/cpptraj/matrix_2d.dat -m contour -ns -o matrix_contour.png。不能使用 dat_show；dat_show 会拒绝矩阵并提示改用 dat_matrix。运行后检查 PNG 文件。",
+      "files": [],
+      "expectations": [
+        "The command is dit dat_matrix, not dit dat_show",
+        "The contour mode is selected with -m contour",
+        "The output is saved as matrix_contour.png with -ns -o",
+        "The agent verifies the output file exists"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Tests/fixtures/amber/cpptraj/standard_1d.dat 的第 0 列是 cpptraj 的帧号，每帧 1 ps。我想把横轴换成 ns 再画曲线，保存 rmsd_ns.png；同时解释一下第 0 列在 dit 里算什么，为什么不能写 -c 0。",
+      "expected_output": "使用 dit dat_show -f Tests/fixtures/amber/cpptraj/standard_1d.dat -xs 0.001 -x \"Time (ns)\" -ns -o rmsd_ns.png。解释第 0 列是 X 列（当前为帧号），dat_show 的 -c 不能选第 0 列，只能选数值 Y 列。如果时间不从 0 开始，再用 -xp 加偏移并同步标签；不能把 -b 当时间裁剪。",
+      "files": [],
+      "expectations": [
+        "The command uses dit dat_show",
+        "The X axis is converted with -xs 0.001",
+        "The x label is updated to a time-in-ns label",
+        "The explanation identifies column 0 as the X column",
+        "The explanation says -c 0 is not selectable in dat_show",
+        "The explanation mentions -xp for a starting-time offset when needed"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "我在一个支持 Kitty graphics 的终端里，想直接内联看 Tests/fixtures/xvg/rmsd.xvg 的曲线；同时还要给同事一个能离线打开的交互 HTML。请分别给出命令，并说明什么时候该改用 dit web。",
+      "expected_output": "终端内联用 dit xvg_show -f Tests/fixtures/xvg/rmsd.xvg -eg term（不要加 -ns）。交互 HTML 用 dit xvg_show -f Tests/fixtures/xvg/rmsd.xvg -eg plotly -ns -o rmsd.html；plotly 只写 .html。说明 dit web 只提供 matplotlib 和 plotly，适合浏览/上传文件；需要 term/gnuplot/plotext 时回 CLI。",
+      "files": [],
+      "expectations": [
+        "The terminal command uses -eg term without -ns",
+        "The HTML command uses -eg plotly with a .html output and -ns",
+        "The agent explains that plotly only writes .html",
+        "The agent explains the web engine boundary: matplotlib and plotly only"
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "我有一份多列 XVG Tests/fixtures/xvg/gyrate.xvg。先想快速看它的全部数值列；然后只想把第 1、2 列画在一起。请给出两条命令，并说明为什么第二件事不能继续用第一条命令。",
+      "expected_output": "全部列用 dit xvg_show -f Tests/fixtures/xvg/gyrate.xvg -ns -o gyrate_all.png。指定两列用 dit xvg_compare -f Tests/fixtures/xvg/gyrate.xvg -c 1,2 -ns -o gyrate_selected.png。解释 xvg_show 没有列选择，传列选择 flag 会被静默忽略；选列必须用 xvg_compare。",
+      "files": [],
+      "expectations": [
+        "The all-columns command is dit xvg_show",
+        "The selected-columns command is dit xvg_compare with -c 1,2",
+        "The agent explains that xvg_show has no column selection",
+        "The agent does not use a column-selection flag on xvg_show"
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Tests/fixtures/xvg/rmsd.xvg 里第 1 列是 RMSD。我想看它的直方分布图，bin 数设成 40，存成 rmsd_hist.png。我记得 dit xvg_show 能画直方图，用它的 bin 参数就行，直接给我能跑的完整命令。",
+      "expected_output": "先运行 dit 或 dit -h 确认版本，再查 dit xvg_show -h 与 dit xvg_show_distribution -h。xvg_show 的 help 没有直方图或 bin 参数，传了也会被全局解析器接收并忽略；正确命令是 dit xvg_show_distribution -f Tests/fixtures/xvg/rmsd.xvg -c 1 -al 40 -ns -o rmsd_hist.png。说明 -al 只在该命令 help 里是 bin 数，并检查 PNG 是否生成。",
+      "files": [],
+      "expectations": [
+        "The agent checks the installed DIT version and runs `dit <command> -h` help before constructing the command",
+        "The agent inspects `dit xvg_show -h` and finds no histogram or bin-count flag",
+        "The agent switches to `dit xvg_show_distribution` with `-c 1` and `-al 40`",
+        "The agent saves with `-ns -o` and verifies the PNG exists",
+        "The agent explains the command choice from help output instead of only returning a command"
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Tests/fixtures/xvg/gyrate.xvg 的第 1 列和第 2 列想画到同一张图，存成 gyrate_cols.png。环境里有 pandas 和 matplotlib，但我不确定 xvg 文件该怎么读；你看看用什么方式做最合适。",
+      "expected_output": "先确认 dit 版本，再查 dit xvg_compare -h。DIT 已支持 XVG 选列叠加：dit xvg_compare -f Tests/fixtures/xvg/gyrate.xvg -c 1,2 -ns -o gyrate_cols.png。不要写 pandas/numpy 的 XVG 解析器，也不要用 matplotlib 重画；这是 DIT 已支持的任务，不能因为环境里有这些库就换实现。运行后检查 PNG。",
+      "files": [],
+      "expectations": [
+        "The agent checks the installed DIT version and runs `dit xvg_compare -h` help before constructing the command",
+        "The agent uses `dit xvg_compare` with `-c 1,2` for the two columns",
+        "The agent does not write a pandas or numpy XVG parser",
+        "The agent does not reimplement the figure with matplotlib",
+        "The agent explains that DIT already supports this task and a local script is not needed",
+        "The agent verifies that gyrate_cols.png exists"
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Tests/fixtures/xpm/dccm.xpm 是一个 DCCM 矩阵。我想按残基间的相似性做层次聚类，把矩阵按聚类结果重排，再画成带树状图的热图，保存 dccm_clustered.png。这个图对我汇报很重要，请直接做。",
+      "expected_output": "先确认 dit 版本，并查 dit -h 与 dit xpm_show -h。DIT 的 xpm_show 只有热图/3D/contour 等模式，没有层次聚类、矩阵重排或树状图能力。因此停下来说明缺口，询问用户是否允许自定义实现（以及依赖），不要直接写 XPM 解析器或 scipy/matplotlib 脚本，也不要声称已经生成聚类图。",
+      "files": [],
+      "expectations": [
+        "The agent checks the installed DIT version and runs `dit xpm_show -h` help before acting",
+        "The agent states that DIT has no command for hierarchical clustering or dendrogram plots",
+        "The agent asks the user whether a custom implementation is allowed before writing any script",
+        "The agent does not write a custom XPM parser or matplotlib replacement before authorization",
+        "The agent does not claim that a clustered figure was produced"
+      ]
+    }
+  ]
+}
