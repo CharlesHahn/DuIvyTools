@@ -267,7 +267,7 @@ def encode_sixel(
     indices = quantized.tobytes()
     image_width, image_height = quantized.size
 
-    sequence = [b"\x1bPq", f'"1;1;{image_width};{image_height}'.encode("ascii")]
+    sequence = [b"\x1bP0;1;q", f'"1;1;{image_width};{image_height}'.encode("ascii")]
     for color_index in sorted(set(indices)):
         red, green, blue = palette[color_index * 3 : color_index * 3 + 3]
         sequence.append(
@@ -281,6 +281,8 @@ def encode_sixel(
         sequence.extend(
             _sixel_band(indices, image_width, image_height, top)
         )
+        if top + 6 < image_height:
+            sequence.append(b"-")
 
     return b"".join(sequence) + b"\x1b\\"
 
@@ -477,7 +479,6 @@ def _sixel_band(
         band.append(f"#{color_index}".encode("ascii"))
         band.append(_sixel_run_length_encode(bytes(layers[color_index])))
         band.append(b"$")
-    band.append(b"-")
     return band
 
 

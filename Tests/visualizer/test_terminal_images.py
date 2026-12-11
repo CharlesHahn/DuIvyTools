@@ -316,8 +316,9 @@ def test_encode_sixel_structure_and_palette():
     )
     encoded = encode_sixel(rgba, 2, 2)
 
-    assert encoded.startswith(b"\x1bPq")
+    assert encoded.startswith(b"\x1bP0;1;q")
     assert encoded.endswith(b"\x1b\\")
+    assert not encoded[:-2].endswith(b"-")
     assert b'"1;1;2;2' in encoded
     assert re.search(rb"#\d+;2;\d+;\d+;\d+", encoded) is not None
 
@@ -332,7 +333,7 @@ def test_encode_sixel_small_rgba_with_alpha_does_not_crash():
     )
     encoded = encode_sixel(rgba, width, height)
 
-    assert encoded.startswith(b"\x1bPq")
+    assert encoded.startswith(b"\x1bP0;1;q")
     assert encoded.endswith(b"\x1b\\")
     assert b'"1;1;4;4' in encoded
     assert re.search(rb"#\d+;2;", encoded) is not None
@@ -341,6 +342,25 @@ def test_encode_sixel_small_rgba_with_alpha_does_not_crash():
 def test_encode_sixel_composites_transparency_on_white():
     encoded = encode_sixel(bytes(2 * 2 * 4), 2, 2)
     assert b";2;100;100;100" in encoded
+
+
+def test_sixel_has_transparent_background_and_no_trailing_band():
+    single = encode_sixel(bytes([255, 0, 0, 255]) * 4, 2, 2)
+    assert single.startswith(b"\x1bP0;1;q")
+    assert single.endswith(b"\x1b\\")
+    assert not single[:-2].endswith(b"-")
+    assert b"-" not in single[:-2]
+
+    width, height = 2, 7
+    multi = encode_sixel(
+        bytes([10, 20, 30, 255]) * width * height, width, height
+    )
+    assert multi.startswith(b"\x1bP0;1;q")
+    assert multi.endswith(b"\x1b\\")
+    assert not multi[:-2].endswith(b"-")
+    assert multi[:-2].count(b"-") == 1
+    separator = multi[:-2].index(b"-")
+    assert multi[separator - 1 : separator] == b"$"
 
 
 def test_encode_sixel_scales_to_max_columns():
@@ -377,7 +397,7 @@ def test_encode_sixel_rejects_wrong_buffer_size():
     [
         ("kitty", b"\x1b_G", b"\x1b\\\n"),
         ("iterm2", b"\x1b]1337;File=inline=1", b"\x07\n"),
-        ("sixel", b"\x1bPq", b"\x1b\\\n"),
+        ("sixel", b"\x1bP0;1;q", b"\x1b\\\n"),
     ],
 )
 def test_render_terminal_writes_protocol(
@@ -401,7 +421,7 @@ def test_render_terminal_writes_protocol(
     [
         ("kitty", b"\x1b_G"),
         ("iterm2", b"\x1b]1337;File=inline=1"),
-        ("sixel", b"\x1bPq"),
+        ("sixel", b"\x1bP0;1;q"),
     ],
 )
 def test_render_terminal_saves_outfig_and_displays(
