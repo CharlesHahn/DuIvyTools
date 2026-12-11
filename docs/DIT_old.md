@@ -6,19 +6,15 @@
 
 
 
-**本文介绍的是v0.4.8及以前的旧版本DIT**。v0.4.8及以前的DIT版本已经停止维护，已知bug不再修复，请尽量使用最新版本的DIT。
+**本文档仅作为 v0.4.8 的历史参考。** v0.4.8 及以前的 DIT 已停止维护，已知 bug 不再修复。
 
-版本v0.5.0及以后版本的DIT中也打包了v0.4.8，如果你使用的是v0.5.0及以后版本的DIT，可以将下文中所有的`dit`替换成`dito`执行v0.4.8版本的命令。
+自 **v0.7.0** 起，DuIvyTools **不再打包 v0.4.8，也不再提供 `dito` 入口**。下文中的命令和 `dito` 用法在 v0.7.0 及以后版本中不可用；旧版源码仍保存在仓库中作为历史记录，但不会随新版本发布。
 
 
 
-## Installation
+## Historical installation
 
-DIT可以通过源码安装(https://github.com/CharlesHahn/DuIvyTools)，也可以通过`pip`安装：
-
-```bash
-pip install DuIvyTools
-```
+v0.7.0 及以后版本不再包含 v0.4.8。若确实需要这个历史版本，请使用旧版发布包；当前 `pip install DuIvyTools` 安装的是新版 `dit`，不是本文描述的 v0.4.8。
 
 
 ## HELP

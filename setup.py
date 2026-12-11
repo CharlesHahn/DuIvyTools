@@ -54,15 +54,17 @@ setup(
     url="https://github.com/CharlesHahn/DuIvyTools",
     download_url="https://github.com/CharlesHahn/DuIvyTools",
     platforms="cross-platform",
-    packages=find_packages(),
+    packages=find_packages(
+        exclude=("DuIvyTools.DuIvyTools_old", "DuIvyTools.DuIvyTools_old.*")
+    ),
     install_requires=INSTALL_REQUIRES,
     extras_require={
         "test": TEST_REQUIRES + INSTALL_REQUIRES,
     },
-    package_data={"DuIvyTools":["DuIvyTools/*", "DuIvyTools/data/*/*", "DuIvyTools/Commands/*", "DuIvyTools/Visualizer/*", "DuIvyTools/FileParser/*", "DuIvyTools/web/templates/*.html", "DuIvyTools/web/static/*", "DuIvyTools_old/*", "DuIvyTools_old/data/*"]},
+    package_data={"DuIvyTools":["DuIvyTools/*", "DuIvyTools/data/*/*", "DuIvyTools/Commands/*", "DuIvyTools/Visualizer/*", "DuIvyTools/FileParser/*", "DuIvyTools/web/templates/*.html", "DuIvyTools/web/static/*"]},
     # package_data={"DuIvyTools":["DuIvyTools/*", "DuIvyTools_old/*"]},
     exclude_package_data={"DuIvyTools":["test/*"]},
-    entry_points={"console_scripts": ["dit = DuIvyTools.DuIvyTools.DIT:main", "dito = DuIvyTools.DuIvyTools_old.DIT:main"]},
+    entry_points={"console_scripts": ["dit = DuIvyTools.DuIvyTools.DIT:main"]},
     classifiers=[
         # Trove classifiers
         # (https://pypi.python.org/pypi?%3Aaction=list_classifiers)

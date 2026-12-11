@@ -15,6 +15,7 @@ Compared to v0.6.0, v0.7.0 includes the following updates and improvements:
 3. Added the `-eg term` inline terminal image engine: Kitty graphics, iTerm2 OSC 1337, and Sixel (including Windows Terminal 1.22+), detected from the terminal's own identity.
 4. The plotly engine can write a self-contained HTML file: `-o figure.html` embeds plotly.js, so the result opens offline and can be shared as a single file.
 5. Web dependencies are now part of the base install, with no `[viz]` extra; the bilingual web guides and screenshots are included.
+6. The legacy v0.4.8 package is no longer bundled and the `dito` entry point is no longer provided; the legacy documentation is kept as historical reference only.
 
 
 ## What's New in v0.6.0

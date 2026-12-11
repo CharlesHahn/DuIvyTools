@@ -20,6 +20,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Command and engine documentation updated for the web workbench, the Amber commands, the `term` engine, and interactive HTML output.
 - Test suite extended with web, terminal-image, Amber, and parser cases, plus new xvg and xpm fixtures.
 
+### Removed
+
+- The bundled legacy v0.4.8 `DuIvyTools_old` package and the `dito` console entry point are no longer shipped. The modern `dit` CLI is the only installed entry point.
+
 ### Fixed
 
 - Sixel images no longer show a black strip at the bottom.

@@ -161,6 +161,7 @@ If you used DuIvyTools in your research, cite it by doi please.
 - [x] `-eg term`: inline terminal images over Kitty graphics, iTerm2 OSC 1337, and Sixel (including Windows Terminal 1.22+)
 - [x] plotly self-contained HTML: `-o figure.html` embeds plotly.js, so the result opens offline as a single file
 - [x] web dependencies ship in the base install (no `[viz]` extra), plus bilingual web guides with screenshots
+- [x] the legacy v0.4.8 package and `dito` entry point are no longer bundled
 
 
 ## Others

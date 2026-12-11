@@ -15,6 +15,7 @@
 3. 新增`-eg term`终端内联图像引擎：支持Kitty graphics、iTerm2 OSC 1337与Sixel（含Windows Terminal 1.22+），并按终端身份自动探测。
 4. plotly引擎支持自包含HTML：`-o figure.html`会内嵌plotly.js，生成的单文件可离线打开和分享。
 5. Web依赖并入基础安装，不再需要`[viz]` extra；同时新增中英双语Web图文教程与截图。
+6. 不再打包旧版v0.4.8，不再提供`dito`入口；旧版文档仅作为历史参考保留。
 
 
 ## v0.6.0 更新

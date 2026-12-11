@@ -4,19 +4,15 @@
 
 
 
-**This document describes DIT v0.4.8 and earlier versions.** Versions v0.4.8 and earlier are no longer maintained; known bugs will not be fixed. Please use the latest version of DIT whenever possible.
+**This document is retained only as historical reference for DIT v0.4.8.** Versions v0.4.8 and earlier are no longer maintained; known bugs will not be fixed.
 
-DIT v0.5.0 and later versions include v0.4.8 as a bundled package. If you are using DIT v0.5.0 or later, replace `dit` with `dito` in all commands below to execute v0.4.8 version commands.
+Starting with **v0.7.0**, DuIvyTools **no longer bundles v0.4.8 and no longer provides the `dito` entry point**. The commands and `dito` usage below are unavailable in v0.7.0 and later. The legacy source remains in the repository for historical reference, but is not part of new releases.
 
 
 
-## Installation
+## Historical installation
 
-DIT can be installed from source (https://github.com/CharlesHahn/DuIvyTools) or via `pip`:
-
-```bash
-pip install DuIvyTools
-```
+v0.7.0 and later do not include v0.4.8. If you really need the legacy version, use an older release; the current `pip install DuIvyTools` installs the modern `dit` CLI, not the v0.4.8 commands described here.
 
 
 ## HELP
