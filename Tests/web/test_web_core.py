@@ -1987,7 +1987,12 @@ class TestPackaging:
     def test_setup_py_installs_the_discovered_packages(self):
         """A hand written list would pass the check above while shipping no web."""
         with open(os.path.join(REPO_ROOT, "setup.py"), encoding="utf-8") as handle:
-            assert "packages=find_packages()" in handle.read()
+            source = handle.read()
+
+        assert "packages=find_packages(" in source
+        # The only package setup.py drops is the legacy tree; dropping web would
+        # ship a wheel the browser cannot drive.
+        assert "DuIvyTools.DuIvyTools.web" not in source
 
 
 
