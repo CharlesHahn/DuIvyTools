@@ -2470,12 +2470,19 @@
       paths: pathRows(),
       fields: {},
       multi: {},
+      /* Which fields the user actually typed into. A value the page filled from
+         the file header is not a user decision, and pinning it would freeze the
+         labels on the first file for the rest of the session. */
+      edited: [],
       hideLegend: false,
       engine: currentEngine()
     };
     qsa('#params .field').forEach(function (field) {
       var name = field.getAttribute('data-param');
       if (!name) { return; }
+      if (field.getAttribute('data-user-edited') === '1') {
+        data.edited.push(name);
+      }
       var multi = qsa('[data-multi]', field);
       if (multi.length) {
         data.multi[name] = multi.map(function (input) {
@@ -2551,8 +2558,15 @@
     applyFormValues(
       fields,
       data.multi && typeof data.multi === 'object' ? data.multi : {},
-      true
+      false
     );
+    /* Only a field the user typed may hold its value against the file that is
+       loaded next. A snapshot from before this list existed carries no record,
+       so it pins nothing and a card already frozen heals on the next visit. */
+    (Array.isArray(data.edited) ? data.edited : []).forEach(function (name) {
+      var field = fieldByParam(name);
+      if (field) { markFieldEdited(field); }
+    });
     syncMappedChoices(true);
     applyMappedChoiceValues(fields);
     applyHideLegend(!!data.hideLegend);

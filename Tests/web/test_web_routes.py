@@ -626,6 +626,23 @@ def test_the_script_builds_one_scatter_group_per_file():
     assert "node('colY')" not in payload
 
 
+def test_a_restored_form_pins_only_what_the_user_typed():
+    """A saved form records the edited names; a header filled value is not one.
+
+    Pinning every restored field froze the title and the axis labels on whichever
+    file happened to be loaded first, because applyDefaults skips a pinned field.
+    """
+    script = (app_module.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+
+    collect = _function_body(script, "collectFormState")
+    assert "edited: []" in collect
+    assert "data.edited.push(name)" in collect
+
+    restore = _function_body(script, "restoreFormState")
+    assert "Array.isArray(data.edited) ? data.edited : []" in restore
+    assert "markFieldEdited" in restore
+
+
 def test_the_script_clamps_a_single_file_command_to_one_row():
     script = (app_module.STATIC_DIR / "app.js").read_text(encoding="utf-8")
 
@@ -2956,6 +2973,14 @@ def test_port_probe_reports_a_busy_port():
 
         assert app_module._port_free("127.0.0.1", port) is False
         assert app_module._free_port("127.0.0.1", port) > port
+
+
+def test_an_ephemeral_port_is_reported_as_a_real_number():
+    """``--port 0`` announces a URL that actually listens, not ``:0``."""
+    port = app_module._free_port("127.0.0.1", 0)
+
+    assert port > 0
+    assert app_module._port_free("127.0.0.1", port) is True
 
 
 def test_loopback_detection_matches_the_bind_names():

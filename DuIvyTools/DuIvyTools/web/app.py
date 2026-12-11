@@ -2572,7 +2572,14 @@ def _start_url(host: str, port: int, token: str) -> str:
 
 
 def _free_port(host: str, port: int) -> int:
-    """First free port in ``[port, port + PORT_SCAN_LIMIT]``; exits when busy."""
+    """First free port in ``[port, port + PORT_SCAN_LIMIT]``; exits when busy.
+
+    ``--port 0`` asks the operating system for a port. The number it hands out is
+    resolved here, because printing the requested ``0`` would announce a URL that
+    nothing listens on.
+    """
+    if port == 0:
+        return _ephemeral_port(host)
     for candidate in range(port, port + PORT_SCAN_LIMIT + 1):
         if _port_free(host, candidate):
             return candidate
@@ -2580,6 +2587,14 @@ def _free_port(host: str, port: int) -> int:
         f"no free port in {port}-{port + PORT_SCAN_LIMIT}, "
         "pick another one with --port"
     )
+
+
+def _ephemeral_port(host: str) -> int:
+    """The free port the operating system hands out for this host."""
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.socket(family, socket.SOCK_STREAM) as probe:
+        probe.bind((host, 0))
+        return int(probe.getsockname()[1])
 
 
 def _port_free(host: str, port: int) -> bool:
