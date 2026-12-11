@@ -13,28 +13,31 @@
 
 ## 安装
 
-把 `skills/duivytools-skills` 整个目录复制到 Agent 的技能目录。
-
-Claude Code：
+`DuIvyTools` 的 wheel 内置本技能。安装 DIT 后，用 `dit skills install` 把技能装到**当前项目**：
 
 ```bash
-mkdir -p ~/.claude/skills
-cp -r skills/duivytools-skills ~/.claude/skills/duivytools-skills
+pip install DuIvyTools
+dit skills install
 ```
 
-iFlow CLI：
-
-```bash
-mkdir -p ~/.iflow/skills
-cp -r skills/duivytools-skills ~/.iflow/skills/duivytools-skills
-```
-
-安装后目录结构应为：
+安装目标为当前项目的 `.agents/skills/duivytools-skills/`：
 
 ```text
-~/.claude/skills/duivytools-skills/SKILL.md
-~/.iflow/skills/duivytools-skills/SKILL.md
+.agents/skills/duivytools-skills/
+├── SKILL.md
+└── references/
 ```
+
+`evals/` 不会安装。命令默认拒绝覆盖已存在的目录，需要覆盖时加 `--force`；`--project PATH` 可指定其他项目。它不会写入用户主目录，skill 只属于该项目，也不会影响其他项目。
+
+源码 checkout 或不想用命令时，可手动复制作为 fallback：
+
+```bash
+mkdir -p .agents/skills
+cp -r skills/duivytools-skills .agents/skills/duivytools-skills
+```
+
+手动复制时要保留整个目录；`SKILL.md` 依赖同目录下的 `references/`，不要只复制单个文件。
 
 ## 范围说明
 

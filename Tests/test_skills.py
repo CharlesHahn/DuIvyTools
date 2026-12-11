@@ -42,6 +42,7 @@ EVALS_FILE = SKILL_DIR / "evals" / "evals.json"
 
 #: `dit web` is a special CLI entry, deliberately not listed in ``DIT.cmds``.
 WEB_COMMAND = "web"
+SKILLS_COMMAND = "skills"
 EXPECTED_VERSION_MARKER = "Target: DuIvyTools v0.7.x"
 OLD_ENGINE_LIST = "matplotlib,plotly,gnuplot,plotext"
 ALLOWED_FRONTMATTER_KEYS = {
@@ -311,7 +312,7 @@ def test_skill_mentions_term_engine_and_drops_stale_claims():
 
 def test_dit_command_names_are_real_commands():
     """Every ``dit <command>`` mention must name a current command or web."""
-    known = _cli_commands() | {WEB_COMMAND}
+    known = _cli_commands() | {WEB_COMMAND, SKILLS_COMMAND}
     texts = [
         _read(SKILL_FILE),
         _read(COMMANDS_REFERENCE),

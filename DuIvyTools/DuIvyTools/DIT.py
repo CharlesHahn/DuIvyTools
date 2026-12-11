@@ -45,6 +45,13 @@ def _run_web(args):
     serve(args)
 
 
+def _run_skills(args):
+    """Install the bundled agent skill (`dit skills`) without building Parameters."""
+    from skills import main as skills_main
+
+    return skills_main(args)
+
+
 class DIT(log):
     """DIT class, show information and invoke commands"""
 
@@ -132,6 +139,9 @@ DuIvyTools provides about 30 commands for visualization and processing of MD res
 All commands are shown below: """
             + self.cmds_infos
             + """
+Agent:
+    skills : install the bundled agent skill into ./.agents/skills
+
 You can type `dit <command> -h` for detailed help messages about each command, like: `dit xvg_show -h`. 
 
 All possible parameters could be inspected by `dit -h` or `dit --help`.
@@ -149,6 +159,9 @@ Have a good day !
         if len(sys.argv) > 1 and sys.argv[1] == "web":
             _run_web(sys.argv[2:])
             sys.exit()
+        ## agent skill installation: also a special entry, not a Parameters command
+        if len(sys.argv) > 1 and sys.argv[1] == "skills":
+            sys.exit(_run_skills(sys.argv[2:]))
         ## help infos
         if len(sys.argv) == 1:
             print(self.welcome_info)

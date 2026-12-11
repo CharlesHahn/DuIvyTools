@@ -12,6 +12,25 @@ description: "DuIvyTools (dit) 命令行 MD 分析与绘图指南。只要用户
 本技能解决六件事：识别输入、把目标映射到命令、构造最小命令、选对输出/引擎、发现失败或参数被忽略、在需要时读对参考文件。
 
 
+## 安装这个技能
+
+DIT 的 wheel 内置本技能。安装 DIT 后，用下面的命令把它装到**当前项目**，不要写入全局目录：
+
+```bash
+pip install DuIvyTools
+dit skills install
+```
+
+默认安装到 `./.agents/skills/duivytools-skills/`，包含 `SKILL.md` 与 `references/`，不含 `evals/`。目录已存在时命令会拒绝覆盖，需要覆盖时加 `--force`；`--project PATH` 可指定其他项目。该命令不会写入用户主目录。
+
+源码 checkout 中也可以手动复制：
+
+```bash
+mkdir -p .agents/skills
+cp -r skills/duivytools-skills .agents/skills/duivytools-skills
+```
+
+
 ## 信息优先级
 
 按下面的顺序获取事实；越靠前越权威：

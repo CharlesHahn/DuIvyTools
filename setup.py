@@ -3,7 +3,47 @@ author : charlie
 date : 20220220
 """
 
+import shutil
+from pathlib import Path
+
 from setuptools import find_packages, setup
+from setuptools.command.build_py import build_py
+
+SKILL_SOURCE = Path(__file__).resolve().parent / "skills" / "duivytools-skills"
+SKILL_PACKAGE_DIR = Path("DuIvyTools") / "DuIvyTools" / "data" / "skills"
+SKILL_IGNORE = shutil.ignore_patterns("evals", "__pycache__", "*.pyc")
+
+
+class BuildPyWithSkills(build_py):
+    """Copy the repository skill into the package data of the built wheel."""
+
+    def run(self):
+        super().run()
+        target = Path(self.build_lib) / SKILL_PACKAGE_DIR / SKILL_SOURCE.name
+        self._clean_stale_target(target)
+        if not SKILL_SOURCE.is_dir():
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(SKILL_SOURCE, target, ignore=SKILL_IGNORE)
+
+    def _clean_stale_target(self, target):
+        """Drop a previous build copy so deleted skill files cannot leak in."""
+        if target.is_symlink():
+            target.unlink()
+            return
+        if not target.exists():
+            return
+        build_root = Path(self.build_lib).resolve()
+        resolved = target.resolve()
+        if build_root not in resolved.parents:
+            raise RuntimeError(
+                f"refusing to clean build output outside {build_root}: {resolved}"
+            )
+        if resolved.is_dir():
+            shutil.rmtree(resolved)
+        else:
+            resolved.unlink()
+
 
 INSTALL_REQUIRES = [
     "matplotlib",
@@ -65,6 +105,7 @@ setup(
     # package_data={"DuIvyTools":["DuIvyTools/*", "DuIvyTools_old/*"]},
     exclude_package_data={"DuIvyTools":["test/*"]},
     entry_points={"console_scripts": ["dit = DuIvyTools.DuIvyTools.DIT:main"]},
+    cmdclass={"build_py": BuildPyWithSkills},
     classifiers=[
         # Trove classifiers
         # (https://pypi.python.org/pypi?%3Aaction=list_classifiers)

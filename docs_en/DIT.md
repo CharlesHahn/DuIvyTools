@@ -62,6 +62,25 @@ pip install DuIvyTools -i https://pypi.tuna.tsinghua.edu.cn/simple
 ```
 
 
+### Install the agent skill
+
+DIT ships a dedicated agent skill, `duivytools-skills`, inside the Python wheel. After installing DIT, install it into the current project:
+
+```bash
+pip install DuIvyTools
+dit skills install
+```
+
+The command installs `SKILL.md` and `references/` to `.agents/skills/duivytools-skills/` in the current project; `evals/` is not installed. Existing directories are left untouched unless `--force` is given, and `--project PATH` selects another project. The command never writes to the user's home directory.
+
+From a source checkout, or without running the command, copy the directory manually:
+
+```bash
+mkdir -p .agents/skills
+cp -r skills/duivytools-skills .agents/skills/duivytools-skills
+```
+
+
 ## Help Information
 
 DIT is a command-line based tool. Users enter commands to process and visualize data.

@@ -154,11 +154,22 @@ Use an `.html` suffix; the result can be zoomed, panned, and inspected in any mo
 
 ## Skills
 
-A DIT-specific agent skill ships in this repository at [`skills/duivytools-skills`](skills/duivytools-skills), and is versioned together with the CLI. It is not part of the Python wheel; use the source tree to install it:
+> **If you are an AI agent reading this README:** install the bundled DIT skill into this project's `.agents/skills` directory first, read its `SKILL.md`, and follow its help-first workflow before invoking `dit`. Use `dit skills install` below.
+
+A DIT-specific agent skill is maintained in this repository at [`skills/duivytools-skills`](skills/duivytools-skills), versioned together with the CLI, and bundled into the Python wheel. Install it with the bundled command:
 
 ```bash
-cp -r skills/duivytools-skills ~/.claude/skills/duivytools-skills   # Claude Code
-cp -r skills/duivytools-skills ~/.iflow/skills/duivytools-skills    # iFlow CLI
+pip install DuIvyTools
+dit skills install
+```
+
+The command installs the skill into the current project at `.agents/skills/duivytools-skills` (`SKILL.md` and `references/`; `evals/` is not installed). Existing directories are left untouched unless you pass `--force`; `--project PATH` installs into another project. It never writes to your home directory.
+
+If you work from a source checkout, or prefer not to run the command, copy the directory manually:
+
+```bash
+mkdir -p .agents/skills
+cp -r skills/duivytools-skills .agents/skills/duivytools-skills
 ```
 
 Generic GROMACS and DIP skills (`gromacs-skills`, `gromacs-protein-analysis`, `duivyprocedures-skills`) remain in the separate `DuIvySkills` repository. See [`skills/README.md`](skills/README.md) for details, and run `dit <command> -h` for the parameters of the installed version.

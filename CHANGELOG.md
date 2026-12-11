@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Plotly engine can write a self-contained HTML file: `-o figure.html` embeds plotly.js, so the figure opens offline and can be shared as a single file.
 - Bilingual (Chinese and English) web interface guides with screenshots.
 - DIT-specific agent skill is now maintained in-repo under `skills/duivytools-skills`, versioned with the CLI.
+- `dit skills install` installs the bundled DIT skill into the current project's `.agents/skills` directory; the skill is included in the wheel and can be installed offline.
 
 ### Changed
 
