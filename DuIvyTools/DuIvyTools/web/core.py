@@ -648,8 +648,8 @@ _FLAG_SPECS: tuple[ParamSpec, ...] = (
           choices=("matplotlib", "plotext", "plotly", "gnuplot"),
           default="matplotlib"),
     _flag("colormap", "-cmap", "--colormap", "choice",
-          "specify the colormap applied for figures, available for 'matplotlib'"
-          " and 'plotly' engine", choices=COLORMAPS, tier="data"),
+          "specify the colormap applied for figures, available for 'matplotlib',"
+          " 'term' and 'plotly' engine", choices=COLORMAPS, tier="data"),
     _flag("colorbar_location", "--colorbar_location", "--colorbar_location",
           "choice",
           "the location of colorbar, also determining the orientation of"
