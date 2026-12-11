@@ -1,9 +1,20 @@
-# DuIvyTools v0.6.0
+# DuIvyTools v0.7.0
 
 ![](../docs/static/cover.png)
 
 
 Welcome to DuIvyTools documentation! DuIvyTools (DIT) is a command-line based tool for quick visualization and analysis of MD result files, including GROMACS `.xvg`/`.xpm`, cpptraj `.dat`, and Grace `.agr`.
+
+
+## What's New in v0.7.0
+
+Compared to v0.6.0, v0.7.0 includes the following updates and improvements:
+
+1. Added the local web workbench `dit web`: operate every command in the browser, with local path browsing and file upload, per-command parameter forms, editable matplotlib styles, a gallery of every figure a run produced, and plotly interactive figures.
+2. Added Amber support: `dat_show`, `dat_matrix`, and `agr_show` read cpptraj `.dat` and Grace `.agr` files.
+3. Added the `-eg term` inline terminal image engine: Kitty graphics, iTerm2 OSC 1337, and Sixel (including Windows Terminal 1.22+), detected from the terminal's own identity.
+4. The plotly engine can write a self-contained HTML file: `-o figure.html` embeds plotly.js, so the result opens offline and can be shared as a single file.
+5. Web dependencies are now part of the base install, with no `[viz]` extra; the bilingual web guides and screenshots are included.
 
 
 ## What's New in v0.6.0
@@ -55,7 +66,7 @@ Type `dit` to see all available commands:
 /**    /**/**  /**/**/**   /** //***      /** **////** **////**/** **////
 /**    /**/**  /**/**//** /**   /**       /**/**   /**/**   /**/**//*****
 /**    ** /**  /**/** //****    **        /**/**   /**/**   /**/** /////**
-/*v0.6.0  //******/**  //**    **         /**//****** //****** *** ******
+/*v0.7.0  //******/**  //**    **         /**//****** //****** *** ******
 ///////    ////// //    //    //          //  //////   ////// /// //////
 
 DuIvyTools is a simple analysis and visualization tool for MD result files written by 杜艾维 (https://github.com/CharlesHahn/DuIvyTools).

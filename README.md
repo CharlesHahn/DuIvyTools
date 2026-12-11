@@ -4,7 +4,7 @@ DuIvyTools
 ![PyPI - Downloads](https://img.shields.io/pypi/dm/DuIvyTools)
 ![PyPI - License](https://img.shields.io/pypi/l/DuIvyTools)
 [![Documentation Status](https://readthedocs.org/projects/duivytools/badge/?version=latest)](https://duivytools.readthedocs.io/zh_CN/latest/?badge=latest)
-[![commits-since](https://img.shields.io/github/commits-since/CharlesHahn/DuIvyTools/v0.5.0.svg)](https://github.com/CharlesHahn/DuIvyTools/compare/v0.5.0...master)
+[![commits-since](https://img.shields.io/github/commits-since/CharlesHahn/DuIvyTools/v0.6.0.svg)](https://github.com/CharlesHahn/DuIvyTools/compare/v0.6.0...dev)
 [![Python Version](https://img.shields.io/pypi/pyversions/DuIvyTools.svg)](https://pypi.org/project/DuIvyTools)
 
 
@@ -148,42 +148,19 @@ If you used DuIvyTools in your research, cite it by doi please.
 
 ## Todo
 
-- [ ] python unittest
+- [x] python unittest
 - [ ] better docs
 - [ ] easy API for draw lines with stddev (data, stddev two columns) in xvg file
 - [ ] add a command to do AND/OR set operation to hbond or sltbr existance map
 - [ ] add inter-classes to ease the use of plotting xpm or xvg data 
 
-## what's new in v0.6.0
+## what's new in v0.7.0
 
-- [x] add -xp to plus or minus X or Y data, and in xpm_show cut to adjust xtick values
-- [x] set the row of legends
-- [x] to specify the figsize by commands
-- [x] add xpm.comments
-- [x] unequal number of x and y ticks in xpm like fel.xpm
-- [x] to set the tickintervals
-- [x] set the number of ticks
-- [x] speed up the xpm transforming process
-- [x] pmf xvg parsing problem
-- [x] add original xvg data to smv plot, -smv reset
-
-#### new features
-
-0. add -xp to plus or minus data
-1. add --legend_ncol to set the number of columns of legends
-2. add figure.figsize in DIT.mplstyle to set the size of figure
-3. add --x_numticks to set the number of ticks
-4. update the xvg_show and xvg_compare to support data columns without titles
-5. add -smv origin to show original xvg data
-
-#### bug fixed
-
-0. cleaned the none acsii characters in dssp cmd
-1. fixed the bug of calculating the confidence interval
-2. fixed the bug in dssp cmd about b==0
-3. fixed the bug about z_precision in 3d plot
-4. fixed a bug in xvg_compare csv output with different length data
-5. fixed std ste bugs in xvg_ave and xvg_ave_bar
+- [x] local web workbench: `dit web` runs every command in the browser, with path browsing and file upload, per-command forms, editable plot styles, a gallery of every generated figure, and plotly interactive figures
+- [x] Amber support: `dat_show`, `dat_matrix`, and `agr_show` read cpptraj `.dat` and Grace `.agr` files
+- [x] `-eg term`: inline terminal images over Kitty graphics, iTerm2 OSC 1337, and Sixel (including Windows Terminal 1.22+)
+- [x] plotly self-contained HTML: `-o figure.html` embeds plotly.js, so the result opens offline as a single file
+- [x] web dependencies ship in the base install (no `[viz]` extra), plus bilingual web guides with screenshots
 
 
 ## Others

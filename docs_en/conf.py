@@ -6,8 +6,8 @@
 project = 'DuIvyTools'
 copyright = '2022-2024, CharlesHahn, DuIvy'
 author = 'CharlesHahn, DuIvy'
-version = '0.6.0'
-release = '0.6.0'
+version = '0.7.0'
+release = '0.7.0'
 
 # -- General configuration ---------------------------------------------------
 

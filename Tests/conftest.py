@@ -17,7 +17,7 @@ Tests/
 │   ├── mdp/
 │   ├── dssp/
 │   └── dccm/
-└── _deprecated/         # Old tests and outputs (to be deleted)
+└── _deprecated/         # Legacy tests and outputs (archived, not collected)
 """
 
 import os
@@ -32,6 +32,10 @@ if SRC_PATH not in sys.path:
 
 # Fixtures base path
 FIXTURES_PATH = os.path.realpath(os.path.join(os.path.dirname(__file__), "fixtures"))
+
+# Legacy tests import the pre-0.5.0 top-level modules; keep the archive, but do
+# not let a bare ``pytest Tests/`` fail during collection.
+collect_ignore = ["_deprecated"]
 
 
 # ============================================================================

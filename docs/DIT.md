@@ -1,10 +1,23 @@
-# DuIvyTools v0.6.0
+# DuIvyTools v0.7.0
 
 ![](static/cover.png)
 
 
 同学们好，欢迎阅读DuIvyTools的文档。DuIvyTools是一个基于命令行的MD分析工具，可以对MD结果文件（GROMACS的`.xvg`/`.xpm`、cpptraj的`.dat`、Grace的`.agr`）进行快速的可视化和分析。
 
+
+## v0.7.0 更新
+
+相较于v0.6.0，v0.7.0中有如下更新和改进：
+
+1. 新增本地Web工作台`dit web`：在浏览器里操作全部命令，支持本地路径浏览与文件上传、按命令生成参数表单、编辑matplotlib样式、查看一次运行产生的所有图，并可选用plotly交互式出图。
+2. 新增Amber支持：`dat_show`、`dat_matrix`、`agr_show`可直接读取cpptraj的`.dat`与Grace的`.agr`文件。
+3. 新增`-eg term`终端内联图像引擎：支持Kitty graphics、iTerm2 OSC 1337与Sixel（含Windows Terminal 1.22+），并按终端身份自动探测。
+4. plotly引擎支持自包含HTML：`-o figure.html`会内嵌plotly.js，生成的单文件可离线打开和分享。
+5. Web依赖并入基础安装，不再需要`[viz]` extra；同时新增中英双语Web图文教程与截图。
+
+
+## v0.6.0 更新
 
 相较于去年发布的v0.5.0，在v0.6.0中有如下更新和改进：
 
@@ -51,7 +64,7 @@ pip install DuIvyTools -i https://pypi.tuna.tsinghua.edu.cn/simple
 /**    /**/**  /**/**/**   /** //***      /** **////** **////**/** **////
 /**    /**/**  /**/**//** /**   /**       /**/**   /**/**   /**/**//*****
 /**    ** /**  /**/** //****    **        /**/**   /**/**   /**/** /////**
-/*v0.6.0  //******/**  //**    **         /**//****** //****** *** ******
+/*v0.7.0  //******/**  //**    **         /**//****** //****** *** ******
 ///////    ////// //    //    //          //  //////   ////// /// //////
 
 DuIvyTools is a simple analysis and visualization tool for MD result files written by 杜艾维 (https://github.com/CharlesHahn/DuIvyTools).
