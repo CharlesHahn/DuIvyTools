@@ -43,6 +43,14 @@ Tutorials are available on Read the Docs:
 
 If you got any problem using DIT or suggestions, feel free to issue or contact me by 飞书 (Lark): https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=a22q9297-2060-43d5-8b28-73637c82cad6
 
+Scan the QR code below to join the DuIvy Feishu (Lark) group:
+
+<img src="docs/static/lark20261211-143428.png" alt="DuIvy Feishu group QR code" width="280">
+
+Scan the QR code below to follow the DuIvy WeChat official account:
+
+<img src="docs/static/gzh.jpg" alt="DuIvy WeChat official account QR code" width="280">
+
 
 
 ## Install

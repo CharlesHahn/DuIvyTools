@@ -33,7 +33,15 @@ Compared to v0.5.0, v0.6.0 includes the following updates and improvements:
 
 If you encounter any problems or have questions while using DIT, please create a new topic in the DuIvy Feishu (Lark) group for discussion. For urgent issues, you can also contact the author through the DuIvy WeChat official account.
 
-![Feishu(Lark)](../docs/static/feishu.png)
+You can also scan the QR code below to join the DuIvy Feishu (Lark) group:
+
+<img src="static/lark20261211-143428.png" alt="DuIvy Feishu group QR code" width="320">
+
+The QR code is permanent.
+
+You can also scan the QR code below to follow the DuIvy WeChat official account:
+
+<img src="static/gzh.jpg" alt="DuIvy WeChat official account QR code" width="320">
 
 
 
