@@ -182,14 +182,6 @@ If you used DuIvyTools in your research, cite it by doi please.
 
 
 
-## Todo
-
-- [x] python unittest
-- [ ] better docs
-- [ ] easy API for draw lines with stddev (data, stddev two columns) in xvg file
-- [ ] add a command to do AND/OR set operation to hbond or sltbr existance map
-- [ ] add inter-classes to ease the use of plotting xpm or xvg data 
-
 ## what's new in v0.7.0
 
 - [x] local web workbench: `dit web` runs every command in the browser, with path browsing and file upload, per-command forms, editable plot styles, a gallery of every generated figure, and plotly interactive figures
