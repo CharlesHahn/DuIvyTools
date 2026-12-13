@@ -572,18 +572,30 @@ def test_the_dropzone_starts_empty_with_one_big_hint(mounted):
     assert 'id="fileList"' not in html
 
 
-def test_the_card_is_the_only_way_to_open_the_picker(mounted):
-    """The card itself is the button: no separate browse button is left.
+def test_every_path_row_carries_its_own_picker_button(mounted):
+    """The row's folder opens that row's picker; the card still opens the picker.
 
-    ``Add file`` only belongs to a multi-file command now; a single-file command
+    A text field has to keep its caret for a typed path, so the click target the
+    user expects is a button inside the row instead of the field itself.
+
+    ``Add file`` only belongs to a multi-file command; a single-file command
     hides it because the second row could never be rendered.
     """
     html = mounted.page("?command=xvg_compare").text
 
-    assert "path-browse" not in html
+    assert 'class="path-browse"' in html
+    assert 'aria-label="Choose a file"' in html
     assert 'id="browseAll"' not in html
     assert 'id="addFile"' in html
     assert "Add file" in html
+
+
+def test_a_fixed_count_command_gets_one_picker_button_per_role(mounted):
+    """A role row is not a removable row, but it still needs a pick target."""
+    html = mounted.page("?command=xpm_diff").text
+
+    assert html.count('class="path-browse"') == 2
+    assert "minuend" in html and "subtrahend" in html
 
 
 def test_a_single_file_command_hides_the_add_file_tile(mounted):
@@ -3921,6 +3933,21 @@ def test_the_page_context_exposes_the_output_template(mounted, monkeypatch):
     assert context["output_template"] == "dit_{stem}.csv"
     _html, plain = _capture_page(mounted, monkeypatch, "?command=xvg_show")
     assert plain["output_template"] == ""
+
+
+def test_the_dccm_page_names_the_file_it_reads(mounted, monkeypatch):
+    """The covariance dump of gmx covar is not a file a user can guess."""
+    html, context = _capture_page(mounted, monkeypatch, "?command=dccm_ascii")
+
+    assert context["input_note"].startswith("Input: the covariance matrix")
+    assert "gmx covar -ascii" in context["input_note"]
+    assert "gmx covar -ascii" in html
+    assert "covapic.dat" in html
+
+    other, other_context = _capture_page(mounted, monkeypatch, "?command=xvg_show")
+    assert other_context["input_note"] == ""
+    other_note = other.split('id="dropzone"', 1)[1].split('id="pathRows"', 1)[0]
+    assert "gmx covar" not in other_note
 
 
 def test_ndx_split_render_still_accepts_the_old_two_item_list(mounted):

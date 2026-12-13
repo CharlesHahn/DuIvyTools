@@ -2583,6 +2583,7 @@ class TestPerCommandPresentationContract:
         assert spec.label_mode == "file"
         assert spec.input_roles == ()
         assert spec.formats == core.FIGURE_FORMATS
+        assert spec.input_note == ""
         assert spec.output_template == ""
         assert spec.param_modes == {}
 

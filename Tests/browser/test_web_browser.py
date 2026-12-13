@@ -191,6 +191,15 @@ def test_the_file_header_fills_the_labels_again_after_a_reload():
     assert hover["shortlyAfterHover"] is True, "the card opened without a pause"
     assert hover["afterDwell"] is False, "the card never opened on the name"
 
+    # The folder is the click target the field cannot be: a caret has to stay
+    # usable, so the picker needs its own button in every row.
+    picker = state["picker"]
+    assert picker, "the path row has no picker button"
+    assert picker["width"] > 0 and picker["height"] > 0, "the picker button collapsed"
+    assert picker["label"] == "Choose a file"
+    assert any("/api/pick" in call for call in picker["calls"]), picker["calls"]
+    assert picker["fieldFocused"] is False, "the button stole the caret from the field"
+
 
 @pytest.mark.skipif(_node() is None, reason="node is not installed")
 @pytest.mark.skipif(_chrome() is None, reason="no Chrome or Edge build found")

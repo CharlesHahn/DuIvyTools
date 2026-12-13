@@ -65,6 +65,19 @@ def test_a_document_result_has_a_card_instead_of_an_image():
     assert 'id="documentTitle"' in html
 
 
+def test_each_path_row_offers_a_picker_button():
+    """The text field keeps its caret, so the picker gets a target of its own."""
+    html = _read(WORKBENCH)
+    script = _read(SCRIPT)
+
+    assert 'class="path-browse"' in html
+    assert 'aria-label="Choose a file"' in html
+    assert "path-browse" in _read(STYLES)
+    click = _function_body(script, "handleClick")
+    assert ".path-browse" in click
+    assert "browse(" in click
+
+
 def test_the_interactive_frame_gets_a_height_grip():
     """Only a plotly frame is resizable; an image keeps the fixed card.
 

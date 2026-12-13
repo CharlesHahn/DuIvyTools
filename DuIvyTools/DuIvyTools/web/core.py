@@ -456,6 +456,11 @@ class CommandSpec:
     label_mode: str = "file"
     input_roles: tuple[str, ...] = ()
     formats: tuple[str, ...] = FIGURE_FORMATS
+    #: One sentence about the file a command expects, shown above the input rows
+    #: in place of the generic "this command takes one file" line. Only a command
+    #: whose input is a produced artifact needs it (``dccm_ascii`` reads the
+    #: covariance dump of ``gmx covar -ascii``).
+    input_note: str = ""
     engines: tuple[str, ...] = (DEFAULT_ENGINE,)
     output_template: str = ""
     param_modes: dict[str, tuple[str, ...]] = field(default_factory=dict)
@@ -1621,6 +1626,8 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
             ),
         ),
         example="dit dccm_ascii -f covapic.dat --z_precision 3",
+        input_note="Input: the covariance matrix that gmx covar -ascii writes"
+                   " (a .dat file, e.g. covapic.dat).",
     ),
     CommandSpec(
         name="ndx_add",

@@ -723,6 +723,7 @@ def _index(request: Request) -> Response:
                 if kind != "none"
             ),
             "input_required": spec.input_required,
+            "input_note": spec.input_note,
             "page_notice": _page_notice(spec),
             "commands": _command_rows(spec.name),
             "columns_hint": COLUMNS_HINT,

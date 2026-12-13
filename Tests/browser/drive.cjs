@@ -208,9 +208,39 @@ async function main() {
   await sleep(400);
   const hover = { rowHover, shortlyAfterHover, afterDwell };
 
+  /* Picker button: the folder must be a real, visible target that opens the
+     native dialog for its own row. The network call is stubbed so no system
+     dialog opens, and the focus check proves the field kept its caret. */
+  await evaluate(`(function () {
+    window.__pickCalls = [];
+    window.fetch = function (url) {
+      window.__pickCalls.push(String(url));
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: function () { return Promise.resolve({ ok: false, error: 'stubbed' }); },
+      });
+    };
+    return true;
+  })()`);
+  const picker = await evaluate(`(function () {
+    var row = document.querySelector('#pathRows .path-row');
+    var button = row ? row.querySelector('.path-browse') : null;
+    if (!button) { return null; }
+    var box = button.getBoundingClientRect();
+    button.click();
+    return {
+      width: Math.round(box.width),
+      height: Math.round(box.height),
+      label: button.getAttribute('aria-label'),
+      calls: window.__pickCalls.slice(),
+      fieldFocused: document.activeElement === row.querySelector('.path-input'),
+    };
+  })()`);
+
   socket.close();
   chrome.kill();
-  console.log(JSON.stringify({ afterTyping, afterReload, afterSwitch, hover }));
+  console.log(JSON.stringify({ afterTyping, afterReload, afterSwitch, hover, picker }));
 }
 
 main().catch((error) => {

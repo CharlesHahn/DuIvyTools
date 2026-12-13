@@ -322,6 +322,10 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
   color: var(--text-2);
 }
 
+/* A command that describes its own input (dccm_ascii) names the tool that
+   produces the file, so the line carries the stronger text colour. */
+.dropzone-note-input { color: var(--text); }
+
 .path-rows {
   display: flex;
   flex-direction: column;
@@ -379,6 +383,37 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
 }
 .path-row:hover .path-del,
 .path-row:focus-within .path-del { opacity: 1; }
+
+/* The picker needs a target of its own: the text field keeps its caret so a path
+   can still be typed or pasted. */
+.path-browse {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color .12s ease, border-color .12s ease, background .12s ease;
+}
+
+.path-browse:hover {
+  color: var(--accent);
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+.path-browse:focus-visible {
+  outline: none;
+  color: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(79, 70, 229, .14);
+}
 
 /* A fixed-count command labels each row with its role (prolig, minuend, ...).
    The role is written before the path and the row count never changes. */

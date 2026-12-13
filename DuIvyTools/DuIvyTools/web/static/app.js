@@ -4970,6 +4970,16 @@
     if (styleRemove) { removeStyleColor(styleRemove); return; }
     var addPath = closest(event.target, '.path-add');
     if (addPath) { showPathRows(); return; }
+    var browsePath = closest(event.target, '.path-browse');
+    if (browsePath) {
+      /* The field keeps its caret for a typed path, so the picker gets its own
+         target: the folder at the end of the row. */
+      var browseRow = closest(browsePath, '.path-row');
+      var browseRows = qsa('#pathRows .path-row');
+      var browseIndex = browseRows.indexOf(browseRow);
+      browse(browseIndex >= 0 ? browseIndex : 0);
+      return;
+    }
     var removePath = closest(event.target, '.path-del');
     if (removePath) {
       removePathRow(closest(removePath, '.path-row'));
