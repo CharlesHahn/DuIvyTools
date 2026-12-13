@@ -1437,8 +1437,8 @@ def test_render_suffixes_the_figure_with_the_requested_format(
 
 
 def test_render_rejects_an_unknown_format(mounted):
-    """Only the three advertised formats are accepted; the error names it."""
-    response = mounted.render(_xvg_render(format="jpeg"))
+    """Only the advertised formats are accepted; the error names one of them."""
+    response = mounted.render(_xvg_render(format="bmp"))
 
     assert response.status_code == 400
     errors = response.json()["errors"]
@@ -1480,6 +1480,41 @@ def test_an_svg_figure_stays_an_image(mounted):
     chart = mounted.client.get(f"/chart/{job.id}")
     assert chart.status_code == 200
     assert chart.headers["content-type"] == "image/svg+xml"
+
+
+def test_a_webp_figure_stays_an_image(mounted):
+    """WebP is renderable in an ``<img>``, so the chart route serves it."""
+    response = mounted.render(_xvg_render(format="webp"))
+    assert response.status_code == 200, response.text
+    job = mounted.settle(response.json()["job_id"])
+    (job.run_dir / "xvg_show.webp").write_bytes(b"RIFF\x00\x00\x00\x00WEBP")
+
+    payload = mounted.client.get(f"/api/job/{job.id}").json()
+    kinds = {item["name"]: item["kind"] for item in payload["artifacts"]}
+    assert kinds["xvg_show.webp"] == "image"
+
+    chart = mounted.client.get(f"/chart/{job.id}")
+    assert chart.status_code == 200
+    # Python's mimetypes table does not know .webp everywhere, so the route
+    # carries its own mapping: octets would make the browser download the image.
+    assert chart.headers["content-type"] == "image/webp"
+
+
+def test_a_tiff_figure_is_a_document(mounted):
+    """No browser renders TIFF, so it is downloaded instead of charted."""
+    response = mounted.render(_xvg_render(format="tif"))
+    assert response.status_code == 200, response.text
+    job = mounted.settle(response.json()["job_id"])
+    (job.run_dir / "xvg_show.tif").write_bytes(b"II*\x00")
+
+    payload = mounted.client.get(f"/api/job/{job.id}").json()
+    kinds = {item["name"]: item["kind"] for item in payload["artifacts"]}
+    assert kinds["xvg_show.tif"] == "document"
+
+    assert mounted.client.get(f"/chart/{job.id}").status_code == 404
+    download = mounted.client.get(f"/download/{job.id}/xvg_show.tif")
+    assert download.status_code == 200
+    assert download.headers["content-type"] == "image/tiff"
 
 
 def test_render_runs_plotly_with_an_html_output(mounted):
@@ -1616,7 +1651,7 @@ def test_workbench_model_exposes_the_engine_contract(mounted):
     model = app_module._workbench_model(core.COMMANDS["xvg_show"])
     assert model["engines"] == ["matplotlib", "plotly"]
     assert model["engine_formats"] == {
-        "matplotlib": ["png", "svg", "pdf"],
+        "matplotlib": list(app_module._probed_formats()),
         "plotly": ["html"],
     }
     assert model["default_engine"] == "matplotlib"
@@ -3874,7 +3909,7 @@ def test_the_page_context_exposes_param_modes_and_mode_dependencies(
             "interpolation_fold": ["pcolormesh", "3d", "contour"]
         },
     }
-    assert context["formats"] == ["png", "svg", "pdf"]
+    assert context["formats"] == list(app_module._probed_formats())
 
     _html, rama = _capture_page(mounted, monkeypatch, "?command=xvg_rama")
     assert rama["formats"] == ["png"]

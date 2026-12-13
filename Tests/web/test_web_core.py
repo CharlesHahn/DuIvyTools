@@ -1329,7 +1329,7 @@ class TestBuildArgv:
                 core.COMMANDS["xvg_show"],
                 FORM_SAMPLES["xvg_show"],
                 tmp_path,
-                "jpeg",
+                "bmp",
             )
 
     def test_a_blank_format_means_png(self):
@@ -1338,7 +1338,7 @@ class TestBuildArgv:
 
     def test_the_format_error_names_every_allowed_value(self):
         with pytest.raises(ValueError) as error:
-            core.figure_format("jpeg")
+            core.figure_format("bmp")
         for name in core.FIGURE_FORMATS:
             assert name in str(error.value)
 
@@ -2582,7 +2582,7 @@ class TestPerCommandPresentationContract:
         assert spec.auto_ylabel is True
         assert spec.label_mode == "file"
         assert spec.input_roles == ()
-        assert spec.formats == ("png", "svg", "pdf")
+        assert spec.formats == core.FIGURE_FORMATS
         assert spec.output_template == ""
         assert spec.param_modes == {}
 
@@ -2638,7 +2638,7 @@ class TestPerCommandDetails:
 
     def test_an_unknown_format_is_still_refused_before_the_command(self):
         with pytest.raises(ValueError):
-            core.command_format(core.COMMANDS["xvg_show"], "gif")
+            core.command_format(core.COMMANDS["xvg_show"], "bmp")
 
     def test_output_templates_expand_the_first_input_stem(self):
         cases = {

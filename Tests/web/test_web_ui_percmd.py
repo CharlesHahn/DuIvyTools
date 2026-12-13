@@ -144,7 +144,7 @@ def test_the_page_publishes_the_per_command_policy_as_json(pages):
     assert policy["command"] == "xvg_compare"
     assert policy["legend_scope"] == "per_column"
     assert policy["legend_suffix"] is True
-    assert policy["formats"] == ["png", "svg", "pdf"]
+    assert policy["formats"] == list(app_module._probed_formats())
 
 
 def test_the_policy_block_sits_beside_the_command_guides():

@@ -72,7 +72,7 @@ runs: /home/me/md/DIT_web_run (removed on exit)
 
 - **左栏 `Commands`**：当前版本向 Web 暴露约 30 个命令（当前构建为 27 个命令类）。绘图命令排在前面，纯文本/文件命令排在后面；点击某个命令会切换页面，输入区和参数区随之更新，URL 会变成 `/?command=命令名`，刷新或收藏后仍能回到同一个命令。
 - **中栏的文件区 `Files`**：一行一个输入路径。可以手动输入绝对路径、点击卡片打开文件选择器，或直接从文件管理器拖入文件。不同命令的槽位数不同：单文件、多文件、固定两个/三个文件，以及 `xvg_ave_bar` 这种按组输入的命令。
-- **中栏的结果区 `Result`**：绘图命令在这里显示 `Output`（Static / Interactive）和 `Format`（PNG / SVG / PDF），以及 `Download`、`Open`、`Clear`。纯文本命令在这里显示输出文本或运行日志。
+- **中栏的结果区 `Result`**：绘图命令在这里显示 `Output`（Static / Interactive）和 `Format`（下拉框，选项由本机 matplotlib 决定），以及 `Download`、`Open`、`Clear`。纯文本命令在这里显示输出文本或运行日志。
 - **结果区下方的 `Files`**：列出本次运行写出的文件，可能包括图、CSV、样式表和 `Run log`，点击即可下载。
 - **命令回显**：再往下是本次实际执行的 `dit ...` 命令，展开后可以复制；最下面是 `Recent`，列出这次服务会话最近几次运行，点击可以恢复结果和日志。
 - **右栏参数面板**：顶部是当前命令名和 `Draw` 按钮；下面有 `Command options` 与 `Plot style` 两个标签页。`Command options` 中，常用字段按“数据”和“标注”排列，微调字段收在 `Advanced` 折叠区；字段左侧是 CLI flag，右侧是参数名。有 `-c` 的命令在文件选好后还会出现 `Columns` 面板。
@@ -126,10 +126,10 @@ runs: /home/me/md/DIT_web_run (removed on exit)
 
 结果区上方的 `Output` 决定图的类型：
 
-- `Static (matplotlib)`：静态图，默认 PNG，可切换 SVG 或 PDF。
+- `Static (matplotlib)`：静态图，默认 PNG，可切换成 matplotlib 能写的任意格式。
 - `Interactive (plotly)`：交互式 HTML，不可再选图片格式。
 
-`Format` 只在静态图且命令支持多种格式时出现。`xvg_show` 支持 PNG/SVG/PDF，`xvg_rama` 只支持 PNG；plotly 只写 HTML。
+`Format` 只在静态图且命令支持多种格式时出现。选项不是写死的三种，而是运行时探测本机 matplotlib 能写哪些格式：`xvg_show` 会列出这台机器支持的全部格式，`xvg_rama` 仍然只支持 PNG；plotly 只写 HTML。详见第 5 节。
 
 如果出图后又改了参数或样式，结果卡上会出现 `Settings changed — Draw again`，需要再按一次 `Draw` 才会更新。
 
@@ -162,17 +162,25 @@ runs: /home/me/md/DIT_web_run (removed on exit)
 
 ### 静态图：matplotlib
 
-`Output` 选 `Static (matplotlib)` 时，图的格式由 `Format` 决定：
+`Output` 选 `Static (matplotlib)` 时，图的格式由 `Format` 决定。下拉框里的选项不是写死的：页面加载时会探测**本机安装的 matplotlib 能写哪些格式**，换一台机器或换一个 matplotlib 版本，列表会跟着变（本机 matplotlib 3.11 上是 13 种）。只有在装了 TeX 时才会出现 `pgf`；`raw`、`rgba` 是没有文件头的裸位图，任何软件都打不开，不会列出。
 
-- **PNG**：默认格式，适合直接放进幻灯片或文档。
-- **SVG**：矢量图，适合需要无损缩放的图。
-- **PDF**：适合论文排版；浏览器不能把 PDF 当作图片嵌入，所以页面只提供下载卡片。
+格式按浏览器能否直接显示分成两类：
 
-静态图默认写成 `<命令名>.<格式>`，例如 `xvg_show.png`。`xvg_rama` 只支持 PNG，其他绘图命令通常支持三种格式。
+- **直接画在结果区**：`png`、`svg`、`webp`、`jpg`、`jpeg`、`gif`、`avif`。
+- **只能下载**（结果区给一张下载卡片）：`pdf`、`eps`、`ps`、`svgz`、`tif`、`tiff`。浏览器不能把这些格式嵌进页面，但文件本身照常生成。
+
+常用的几种：
+
+- `png` 是默认格式，适合直接放进幻灯片或文档。
+- `svg`、`pdf`、`eps` 是矢量图，适合需要无损缩放的场合，其中只有 `svg` 能直接显示。
+- `tif`、`tiff` 是位图，体积明显更大（同一张 1920×1200 的图约 11 MB），但不少期刊要求这种格式。
+- `webp`、`jpg`、`gif`、`avif` 面向网页或幻灯片，能直接显示；线条图存成 `jpg` 会有毛边。
+
+静态图默认写成 `<命令名>.<格式>`，例如 `xvg_show.png`。`xvg_rama` 只支持 PNG，其他绘图命令支持本机 matplotlib 能写的全部格式。
 
 ### 交互式图：plotly
 
-`Output` 选 `Interactive (plotly)` 时，DIT 会写一个自包含的 HTML 文件：plotly.js 嵌入在文件里，因此这个 HTML 可以离线打开，也可以单独转发或归档。页面会在 iframe 中显示交互图，并提供 `Open` 和 `Download`；这个引擎不生成 PNG/SVG/PDF。
+`Output` 选 `Interactive (plotly)` 时，DIT 会写一个自包含的 HTML 文件：plotly.js 嵌入在文件里，因此这个 HTML 可以离线打开，也可以单独转发或归档。页面会在 iframe 中显示交互图，并提供 `Open` 和 `Download`；这个引擎不生成任何图片文件，`Format` 也随之隐藏。
 
 ### 纯文本与文件输出
 

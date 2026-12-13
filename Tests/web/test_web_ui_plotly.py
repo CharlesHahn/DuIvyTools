@@ -145,7 +145,9 @@ def test_the_page_publishes_the_engine_policy(pages):
 
     assert policy["engines"] == ["matplotlib", "plotly"]
     assert policy["default_engine"] == "matplotlib"
-    assert policy["engine_formats"]["matplotlib"] == ["png", "svg", "pdf"]
+    assert policy["engine_formats"]["matplotlib"] == list(
+        app_module._probed_formats()
+    )
     assert policy["engine_formats"]["plotly"] == ["html"]
     assert "mode_options" in policy
 

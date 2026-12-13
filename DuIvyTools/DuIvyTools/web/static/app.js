@@ -37,7 +37,17 @@
      sweeping across the column cannot flash every hint on the way. */
   var PARAM_TIP_DELAY_MS = 350;
   var INT_RE = /^[+-]?\d+$/;
-  var FORMATS = ['png', 'svg', 'pdf'];
+  /* Fallback only: the real list is probed from matplotlib and sent with the
+     page (web/formats.py). Kept in the same order so a page without the payload
+     still offers what a current build writes. */
+  var FORMATS = [
+    'png', 'svg', 'webp', 'jpg', 'jpeg', 'gif', 'avif',
+    'pdf', 'eps', 'ps', 'svgz', 'tif', 'tiff', 'pgf'
+  ];
+
+  /* The formats the chart area cannot show itself, so the run offers the file
+     instead of an image. The list mirrors the document suffixes of core.py. */
+  var DOCUMENT_FORMATS = ['pdf', 'eps', 'ps', 'svgz', 'tif', 'tiff', 'pgf'];
   var FORM_STORAGE_PREFIX = 'dit.web.form.v1.';
   var FORMAT_STORAGE_KEY = 'dit.web.format.v1.';
   var STALE_TEXT = 'Settings changed — Draw again';
@@ -1008,19 +1018,36 @@
     image.removeAttribute('src');
   }
 
-  function showChartPdf(jobId, artifact) {
-    var card = node('chartPdf');
-    var link = node('pdfDownload');
+  /* A figure the browser cannot put into an <img> (pdf, eps, ps, svgz, tif):
+     the chart area offers the file instead of showing it. */
+  function showChartDocument(jobId, artifact) {
+    var card = node('chartDocument');
+    var link = node('documentDownload');
     if (!card || !link) { return; }
+    var name = String(artifact.name || artifact.rel_path || 'figure');
+    var suffix = name.split('.').pop();
+    var title = node('documentTitle');
+    if (title) {
+      title.textContent = suffix.toUpperCase() + ' ready — download it';
+    }
     link.href = downloadUrl(jobId, artifact.rel_path);
-    link.setAttribute('download', artifact.name || '');
-    link.textContent = 'Download ' + (artifact.name || 'PDF');
+    link.setAttribute('download', name);
+    link.textContent = 'Download ' + name;
     card.hidden = false;
   }
 
-  function hideChartPdf() {
-    var card = node('chartPdf');
+  function hideChartDocument() {
+    var card = node('chartDocument');
     if (card) { card.hidden = true; }
+    /* A hidden card must not keep the run before it: the title and the link
+       would describe a figure that is no longer on screen. */
+    var link = node('documentDownload');
+    if (link) {
+      link.removeAttribute('href');
+      link.setAttribute('download', '');
+    }
+    var title = node('documentTitle');
+    if (title) { title.textContent = 'Figure ready — download it'; }
   }
 
   /* Plotly writes one self contained HTML document per figure. The sandbox
@@ -1077,10 +1104,13 @@
     return !!artifact && artifact.kind === 'image';
   }
 
-  function isPdfArtifact(artifact) {
+  function isDocumentArtifact(artifact) {
     if (!artifact) { return false; }
-    if (artifact.kind === 'document') { return true; }
-    return /\.pdf$/i.test(String(artifact.name || artifact.rel_path || ''));
+    return artifact.kind === 'document';
+  }
+
+  function documentFormat(name) {
+    return DOCUMENT_FORMATS.indexOf(String(name || '').toLowerCase()) >= 0;
   }
 
   function isHtmlArtifact(artifact) {
@@ -1089,7 +1119,7 @@
 
   function artifactRank(artifact) {
     if (isImageArtifact(artifact)) { return 0; }
-    if (isPdfArtifact(artifact)) { return 1; }
+    if (isDocumentArtifact(artifact)) { return 1; }
     if (artifact.kind === 'text') { return 2; }
     return 3;
   }
@@ -1122,9 +1152,16 @@
       htmlArtifacts(artifacts).length > 0;
   }
 
-  function pdfArtifact(artifacts) {
-    var pdfs = sortArtifacts(artifacts).filter(isPdfArtifact);
-    return pdfs.length ? pdfs[0] : null;
+  /* The document the run just wrote, preferring the suffix the user asked for:
+     a stale sheet in the run directory must not win over the new figure. */
+  function documentArtifact(artifacts) {
+    var documents = sortArtifacts(artifacts).filter(isDocumentArtifact);
+    var suffix = '.' + String(state.renderFormat || '').toLowerCase();
+    var exact = documents.filter(function (artifact) {
+      var name = String(artifact.name || artifact.rel_path || '').toLowerCase();
+      return name.slice(-suffix.length) === suffix;
+    });
+    return (exact.length ? exact : documents)[0] || null;
   }
 
   function artifactSizeText(size) {
@@ -1242,7 +1279,7 @@
 
   function showChartHtmlArtifacts(jobId, htmls, jobCommand) {
     hideChartImage();
-    hideChartPdf();
+    hideChartDocument();
     var gallery = node('chartGallery');
     if (htmls.length === 1 || !gallery) {
       clearChartGallery();
@@ -1348,7 +1385,7 @@
 
   function clearResultDisplay() {
     hideChartImage();
-    hideChartPdf();
+    hideChartDocument();
     hideChartFrame();
     hideChartOpen();
     clearChartGallery();
@@ -1378,30 +1415,32 @@
     var list = artifacts || [];
     showArtifactFiles(jobId, list);
     clearSettingsChanged();
-    if (state.renderFormat === 'pdf') {
+    if (documentFormat(state.renderFormat)) {
       clearChartGallery();
       hideChartImage();
       hideChartFrame();
       hideChartOpen();
       setChartDownload(null);
-      var pdf = pdfArtifact(list);
-      if (pdf) {
+      var document = documentArtifact(list);
+      if (document) {
         hideChartError();
         hideChartNotice();
         hideChartEmpty();
-        showChartPdf(jobId, pdf);
+        showChartDocument(jobId, document);
         appendRunLogRow(jobId);
         setResultStatus('Render finished');
       } else {
-        hideChartPdf();
+        hideChartDocument();
         showChartError(
-          'The render finished without a PDF file', state.lines, jobId
+          'The render finished without a ' +
+          String(state.renderFormat || '').toUpperCase() + ' file',
+          state.lines, jobId
         );
         setResultStatus('Render failed');
       }
       return;
     }
-    hideChartPdf();
+    hideChartDocument();
     showChartArtifacts(jobId, list);
     if (hasChartArtifacts(list)) {
       hideChartError();
@@ -1530,7 +1569,7 @@
       setResultStatus('Restored run');
       return;
     }
-    hideChartPdf();
+    hideChartDocument();
     hideChartEmpty();
     showChartArtifacts(jobId, artifacts);
     if (succeeded) { appendRunLogRow(jobId); }
@@ -1572,9 +1611,9 @@
 
   function hasVisibleFigure() {
     var image = node('chartImg');
-    var pdf = node('chartPdf');
+    var document = node('chartDocument');
     var frame = node('chartFrame');
-    return !!((image && !image.hidden) || (pdf && !pdf.hidden) ||
+    return !!((image && !image.hidden) || (document && !document.hidden) ||
       (frame && !frame.hidden));
   }
 
@@ -1805,7 +1844,7 @@
     setBusy(false);
     clearChartGallery();
     hideChartImage();
-    hideChartPdf();
+    hideChartDocument();
     hideChartFrame();
     hideChartOpen();
     setChartDownload(null);

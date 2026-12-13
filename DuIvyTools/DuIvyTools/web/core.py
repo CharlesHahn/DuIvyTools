@@ -112,13 +112,25 @@ FILE_GROUP_COMMANDS: frozenset[str] = frozenset({"xvg_ave_bar"})
 #: input is a gmx ascii dump, so no single suffix can be required.
 _ASCII_INPUT_SUFFIXES: tuple[str, ...] = (".dat", ".txt", ".xvg", ".ascii")
 
-#: Formats the web layer can ask a figure command for. A PDF is a document, not
-#: an image: a browser cannot put it into an ``<img>``, so it is downloaded.
-FIGURE_FORMATS: tuple[str, ...] = ("png", "svg", "pdf")
+#: Every figure format a matplotlib build may offer, in display order. Which of
+#: them a given installation can really write is probed from matplotlib itself
+#: (``web/formats.py``); this tuple is the candidate set the request layer
+#: validates against, so a format the probe missed is still a field error rather
+#: than a run that dies inside savefig.
+FIGURE_FORMATS: tuple[str, ...] = (
+    "png", "svg", "webp", "jpg", "jpeg", "gif", "avif",
+    "pdf", "eps", "ps", "svgz", "tif", "tiff", "pgf",
+)
 DEFAULT_FIGURE_FORMAT = "png"
 
-ARTIFACT_IMAGE_SUFFIXES: frozenset[str] = frozenset({".png", ".svg"})
-ARTIFACT_DOCUMENT_SUFFIXES: frozenset[str] = frozenset({".pdf"})
+#: Suffixes a browser renders itself, so the figure appears in the chart area.
+#: Every other suffix is a document: the chart area offers it as a download.
+ARTIFACT_IMAGE_SUFFIXES: frozenset[str] = frozenset(
+    {".png", ".svg", ".webp", ".jpg", ".jpeg", ".gif", ".avif"}
+)
+ARTIFACT_DOCUMENT_SUFFIXES: frozenset[str] = frozenset(
+    {".pdf", ".eps", ".ps", ".svgz", ".tif", ".tiff", ".pgf"}
+)
 #: A plotly figure is one self-contained HTML page, so it is neither an image nor
 #: a plain text artifact: the page mounts it as its own interactive view.
 ARTIFACT_HTML_SUFFIXES: frozenset[str] = frozenset({".html"})
@@ -2530,6 +2542,7 @@ def command_format(
     spec: CommandSpec,
     format_name: object = None,
     engine: str = DEFAULT_ENGINE,
+    available: Sequence[str] | None = None,
 ) -> str:
     """Validate a figure format against the engine and format list of a command.
 
@@ -2538,6 +2551,11 @@ def command_format(
     ``("png",)`` while every other figure command offers the full
     ``FIGURE_FORMATS``. A blank value still means ``png``.
 
+    ``available`` narrows the command list to what the installed matplotlib can
+    really write (see ``web/formats.py``): a format the probe did not report is a
+    field error, not a run that dies inside savefig. ``None`` skips that check,
+    so a caller without a probe keeps the historical behaviour.
+
     ``plotly`` writes one interactive HTML file: a blank value means ``html`` and
     every other value is refused instead of reaching the CLI as an image suffix.
 
@@ -2545,6 +2563,7 @@ def command_format(
         spec (CommandSpec): the command the request is for.
         format_name (object): the ``format`` member of a render request, or ``None``.
         engine (str): ``matplotlib`` or ``plotly``; both only for a figure command.
+        available (Sequence[str] | None): the formats the probe reported.
 
     Returns:
         str: the format name to build the ``-o`` from.
@@ -2566,10 +2585,16 @@ def command_format(
             )
         return "html"
     text = figure_format(format_name)
-    if text not in spec.formats:
+    allowed = tuple(spec.formats)
+    if available is not None:
+        writable = set(available)
+        narrowed = tuple(name for name in allowed if name in writable)
+        if narrowed:
+            allowed = narrowed
+    if text not in allowed:
         raise ValueError(
             f"{spec.name}: figure format must be one of: "
-            + " / ".join(spec.formats)
+            + " / ".join(allowed)
         )
     return text
 

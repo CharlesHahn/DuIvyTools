@@ -105,7 +105,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.templating import Jinja2Templates
 
-from . import core, docs, fsbrowse, inspect, mplstyle, picker
+from . import core, docs, formats, fsbrowse, inspect, mplstyle, picker
 from .jobs import Job, JobManager, RUN_MARKER_NAME, Spawn
 from .picker import pick_file, picker_available
 
@@ -973,16 +973,45 @@ def _render_format(
 
     The member is optional: an absent or blank ``format`` means the default of
     the selected engine (``png`` for matplotlib, ``html`` for plotly), so every
-    existing client keeps working. For matplotlib the value must be one of the
-    three names ``core`` advertises *and* one the command can actually write:
-    ``xvg_rama`` only saves PNG, so asking it for SVG is a client error on the
-    ``format`` field instead of a run that silently writes a different file.
-    Plotly only writes HTML, so any other format is refused the same way.
+    existing client keeps working. For matplotlib the value must be one this
+    build of matplotlib can write (``formats.supported_formats``) *and* one the
+    command can actually write: ``xvg_rama`` only saves PNG, so asking it for SVG
+    is a client error on the ``format`` field instead of a run that silently
+    writes a different file. Plotly only writes HTML, so any other format is
+    refused the same way.
     """
     try:
-        return core.command_format(spec, payload.get("format"), engine), None
+        return (
+            core.command_format(
+                spec,
+                payload.get("format"),
+                engine,
+                available=_probed_formats(),
+            ),
+            None,
+        )
     except ValueError as error:
         return core.DEFAULT_FIGURE_FORMAT, core.FieldError("format", str(error))
+
+
+def _probed_formats() -> tuple[str, ...]:
+    """The figure formats this matplotlib build can write.
+
+    The probe is the authority, so the select never offers a suffix that would
+    die inside savefig. A broken install falls back on the candidate list rather
+    than offering nothing at all.
+    """
+    return formats.supported_formats() or core.FIGURE_FORMATS
+
+
+def _engine_formats(spec: core.CommandSpec, engine: str) -> tuple[str, ...]:
+    """What one engine can write for one command, narrowed by the probe."""
+    offered = core.formats_for(spec, engine)
+    if engine != core.DEFAULT_ENGINE:
+        return offered
+    writable = set(_probed_formats())
+    narrowed = tuple(name for name in offered if name in writable)
+    return narrowed or offered
 
 
 def _engine_mode_error(
@@ -1987,8 +2016,21 @@ def _download(request: Request, job_id: str, name: str) -> Response:
     )
 
 
+#: Suffixes Python's mimetypes table does not know everywhere, mapped here so a
+#: served artifact keeps its real type instead of turning into octets.
+_EXTRA_MEDIA_TYPES: dict[str, str] = {
+    ".webp": "image/webp",
+    ".avif": "image/avif",
+    ".pgf": "application/x-tex",
+}
+
+
 def _media_type(filename: str) -> str:
     """Guess the content type of an artifact, defaulting to octets."""
+    suffix = os.path.splitext(str(filename))[1].lower()
+    known = _EXTRA_MEDIA_TYPES.get(suffix)
+    if known:
+        return known
     guessed, _ = mimetypes.guess_type(filename)
     return guessed or "application/octet-stream"
 
@@ -2111,10 +2153,10 @@ def _workbench_model(spec: core.CommandSpec) -> dict[str, Any]:
         "multi_input": _accepts_multiple(spec),
         "grouped_input": core.takes_file_groups(spec),
         "input_roles": list(spec.input_roles),
-        "formats": list(spec.formats),
+        "formats": list(_engine_formats(spec, core.DEFAULT_ENGINE)),
         "engines": list(core.engines_for(spec)),
         "engine_formats": {
-            engine: list(core.formats_for(spec, engine))
+            engine: list(_engine_formats(spec, engine))
             for engine in core.engines_for(spec)
         },
         "default_engine": core.DEFAULT_ENGINE,

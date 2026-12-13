@@ -229,9 +229,9 @@
     <label class="format-field" for="formatSelect">
       <span class="format-label">Format</span>
       <select id="formatSelect" name="format">
-        <option value="png" selected>PNG</option>
-        <option value="svg">SVG</option>
-        <option value="pdf">PDF</option>
+        {% for name in formats %}
+        <option value="{{ name }}"{% if name == 'png' %} selected{% endif %}>{{ name|upper }}</option>
+        {% endfor %}
       </select>
     </label>
     {% elif formats %}
@@ -254,9 +254,9 @@
   <div class="chart-card" id="chartCard">
     <p class="chart-empty" id="chartEmpty">Choose files, then press Draw.</p>
     <img class="chart-img" id="chartImg" alt="{{ spec.name }} figure" hidden>
-    <div class="chart-pdf" id="chartPdf" hidden>
-      <span class="chart-pdf-title">PDF ready — download it</span>
-      <a class="btn btn-sm" id="pdfDownload" href="#" download>Download PDF</a>
+    <div class="chart-document" id="chartDocument" hidden>
+      <span class="chart-document-title" id="documentTitle">Figure ready — download it</span>
+      <a class="btn btn-sm" id="documentDownload" href="#" download>Download</a>
     </div>
     <iframe class="chart-frame" id="chartFrame" title="Interactive figure"
             sandbox="allow-scripts allow-downloads" hidden></iframe>

@@ -47,22 +47,22 @@ def test_the_draw_row_has_a_cancel_button_next_to_draw():
     assert 'id="renderBtn"' in topbar
 
 
-def test_the_output_format_selector_offers_png_svg_and_pdf():
+def test_the_output_format_selector_is_built_from_the_probed_list():
+    """The options cannot be a copy of the list: matplotlib is probed at run time."""
     html = _read(WORKBENCH)
     selector = html.split('id="formatSelect"', 1)[1].split("</select>", 1)[0]
 
-    assert 'id="formatSelect"' in html
-    for value in ("png", "svg", "pdf"):
-        assert '<option value="%s"' % value in selector
-    assert "selected" in selector.split('<option value="png"', 1)[1][:40]
+    assert "{% for name in formats %}" in selector
+    assert 'value="{{ name }}"' in selector
+    assert "{% if name == 'png' %} selected{% endif %}" in selector
 
 
-def test_a_pdf_result_has_a_card_instead_of_an_image():
+def test_a_document_result_has_a_card_instead_of_an_image():
     html = _read(WORKBENCH)
 
-    assert 'id="chartPdf"' in html
-    assert 'id="pdfDownload"' in html
-    assert "PDF ready — download it" in html
+    assert 'id="chartDocument"' in html
+    assert 'id="documentDownload"' in html
+    assert 'id="documentTitle"' in html
 
 
 def test_the_failure_block_can_show_a_full_log_link():
@@ -145,8 +145,8 @@ def test_the_render_payload_carries_the_selected_format():
 
     assert "format: formatValue()" in script
     assert "state.renderFormat = body.format" in script
-    assert "state.renderFormat === 'pdf'" in script
-    assert "pdfArtifact" in script
+    assert "documentFormat(state.renderFormat)" in script
+    assert "documentArtifact" in script
 
 
 def test_the_session_form_is_restored_without_ever_drawing():
@@ -209,7 +209,7 @@ def test_the_stylesheet_has_rules_for_the_new_result_blocks():
         ".result-toolbar",
         ".files-pane",
         ".file-row",
-        ".chart-pdf",
+        ".chart-document",
         ".chart-stale",
         ".chart-notice",
         ".overlay-log",
