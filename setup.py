@@ -84,7 +84,11 @@ with open("README.md", "r") as fo:
 
 
 setup(
-    name="DuIvyTools",
+    # PyPI has required the normalised project name in the file names since
+    # 2024, and a wheel must carry the matching ``<name>-<version>.dist-info``
+    # directory: the capitalised spelling is rejected at upload. The import
+    # path and the console script stay ``DuIvyTools``.
+    name="duivytools",
     version=__version__,
     author="CharlesHahn,杜艾维",
     author_email="",
