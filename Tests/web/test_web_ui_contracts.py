@@ -65,6 +65,38 @@ def test_a_document_result_has_a_card_instead_of_an_image():
     assert 'id="documentTitle"' in html
 
 
+def test_the_interactive_frame_gets_a_height_grip():
+    """Only a plotly frame is resizable; an image keeps the fixed card.
+
+    The grip sits outside .chart-card because that card clips its overflow, and
+    the workspace column is a flex container that collapses a shrinkable item to
+    zero height, so ``flex: none`` is part of the contract rather than styling.
+    """
+    html = _read(WORKBENCH)
+    styles = _read(STYLES)
+
+    assert 'id="chartResizer"' in html
+    assert 'aria-orientation="horizontal"' in html
+    rule = styles.split(".chart-resizer {", 1)[1].split("}", 1)[0]
+    assert "flex: none" in rule
+    assert "height: 14px" in rule
+    assert "ns-resize" in rule
+
+
+def test_the_height_grip_follows_the_frame():
+    """The grip appears with an interactive figure and clears the card height."""
+    script = _read(SCRIPT)
+
+    sync = _function_body(script, "syncChartResizer")
+    assert "frame.hidden" in sync
+    assert "card.style.height = ''" in sync
+    assert "CHART_HEIGHT_KEY" in script
+    drag = _function_body(script, "initChartResizer")
+    assert "pointerdown" in drag
+    assert "dblclick" in drag
+    assert "ArrowUp" in drag
+
+
 def test_the_failure_block_can_show_a_full_log_link():
     html = _read(WORKBENCH)
     script = _read(SCRIPT)

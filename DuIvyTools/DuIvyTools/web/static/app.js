@@ -1057,6 +1057,7 @@
     if (!frame) { return; }
     frame.hidden = true;
     frame.removeAttribute('src');
+    syncChartResizer();
   }
 
   function showChartFrame(jobId, artifact) {
@@ -1069,6 +1070,147 @@
     hideChartEmpty();
     frame.src = chartUrl(jobId, artifact.rel_path);
     void frame.offsetWidth;
+    syncChartResizer();
+  }
+
+  /* ---------- Height of an interactive figure ---------- */
+
+  /* Plotly re-lays its graph out inside the frame, so the card may be as tall as
+     the plot needs. The grip only exists while a frame is on screen: an image
+     keeps the fixed card of the stylesheet. */
+
+  var CHART_HEIGHT_KEY = 'dit.web.chartHeight';
+  var CHART_HEIGHT_MIN = 320;
+
+  function chartHeightMax() {
+    return Math.max(CHART_HEIGHT_MIN, Math.round(window.innerHeight * 0.9));
+  }
+
+  function storedChartHeight() {
+    var value = parseInt(readStorage(CHART_HEIGHT_KEY), 10);
+    return isFinite(value) && value > 0 ? value : 0;
+  }
+
+  function applyChartHeight(height) {
+    var card = node('chartCard');
+    if (!card) { return 0; }
+    var bounded = Math.min(
+      Math.max(Math.round(height), CHART_HEIGHT_MIN), chartHeightMax()
+    );
+    card.style.height = bounded + 'px';
+    return bounded;
+  }
+
+  function saveChartHeight() {
+    var card = node('chartCard');
+    if (!card || !card.style.height) {
+      removeStorage(CHART_HEIGHT_KEY);
+      return;
+    }
+    var height = parseInt(card.style.height, 10);
+    if (isFinite(height) && height > 0) {
+      writeStorage(CHART_HEIGHT_KEY, String(height));
+    }
+  }
+
+  function resetChartHeight() {
+    var card = node('chartCard');
+    if (card) { card.style.height = ''; }
+    removeStorage(CHART_HEIGHT_KEY);
+    reportChartHeight();
+  }
+
+  function reportChartHeight() {
+    var resizer = node('chartResizer');
+    var card = node('chartCard');
+    if (!resizer || !card) { return; }
+    var height = Math.round(card.getBoundingClientRect().height);
+    resizer.setAttribute('aria-valuenow', String(height));
+    resizer.setAttribute('aria-valuemin', String(CHART_HEIGHT_MIN));
+    resizer.setAttribute('aria-valuemax', String(chartHeightMax()));
+    resizer.setAttribute('aria-valuetext', height + ' pixels');
+    resizer.title = 'Drag to change the figure height, double click to reset';
+  }
+
+  function syncChartResizer() {
+    var frame = node('chartFrame');
+    var resizer = node('chartResizer');
+    var card = node('chartCard');
+    if (!resizer || !card) { return; }
+    var interactive = !!(frame && !frame.hidden);
+    resizer.hidden = !interactive;
+    if (!interactive) {
+      /* The image view owns the stylesheet height again. */
+      card.style.height = '';
+      return;
+    }
+    var saved = storedChartHeight();
+    if (saved) { applyChartHeight(saved); }
+    reportChartHeight();
+  }
+
+  function initChartResizer() {
+    var resizer = node('chartResizer');
+    if (!resizer) { return; }
+    var drag = null;
+
+    resizer.addEventListener('pointerdown', function (event) {
+      var card = node('chartCard');
+      if (!card || resizer.hidden) { return; }
+      drag = {
+        startY: event.clientY,
+        startHeight: card.getBoundingClientRect().height
+      };
+      resizer.setPointerCapture(event.pointerId);
+      document.body.classList.add('is-resizing-chart');
+      event.preventDefault();
+    });
+
+    resizer.addEventListener('pointermove', function (event) {
+      if (!drag) { return; }
+      applyChartHeight(drag.startHeight + (event.clientY - drag.startY));
+    });
+
+    var finish = function () {
+      if (!drag) { return; }
+      drag = null;
+      document.body.classList.remove('is-resizing-chart');
+      saveChartHeight();
+      reportChartHeight();
+    };
+    resizer.addEventListener('pointerup', finish);
+    resizer.addEventListener('pointercancel', finish);
+    resizer.addEventListener('dblclick', resetChartHeight);
+
+    resizer.addEventListener('keydown', function (event) {
+      var card = node('chartCard');
+      if (!card) { return; }
+      var step = event.shiftKey ? 64 : 24;
+      var height = card.getBoundingClientRect().height;
+      if (event.key === 'ArrowUp') {
+        applyChartHeight(height - step);
+      } else if (event.key === 'ArrowDown') {
+        applyChartHeight(height + step);
+      } else if (event.key === 'Home') {
+        resetChartHeight();
+        event.preventDefault();
+        return;
+      } else {
+        return;
+      }
+      event.preventDefault();
+      saveChartHeight();
+      reportChartHeight();
+    });
+
+    /* The cap is relative to the viewport, so a shrunken window re-bounds it. */
+    window.addEventListener('resize', function () {
+      if (resizer.hidden) { return; }
+      var card = node('chartCard');
+      if (!card || !card.style.height) { return; }
+      applyChartHeight(parseInt(card.style.height, 10));
+      reportChartHeight();
+    });
   }
 
   function hideChartOpen() {
@@ -5585,6 +5727,7 @@
 
     initCommandTips();
     initParamTips();
+    initChartResizer();
     initFilepick();
     initDropzone();
     initGroupEditor();

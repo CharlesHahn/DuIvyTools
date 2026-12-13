@@ -728,6 +728,44 @@ h2 { font-size: 12px; font-weight: 600; margin: 0; color: var(--text-2); }
   background: var(--surface);
 }
 
+/* The grip under an interactive figure: plotly re-lays itself out inside the
+   frame, so the card can be as tall as the plot needs. It stays outside the card
+   because .chart-card clips its overflow. */
+.chart-resizer {
+  position: relative;
+  /* The workspace column is a flex container that always overflows once a figure
+     is on screen, and a shrinkable item collapses to zero height there. */
+  flex: none;
+  height: 14px;
+  margin-top: 2px;
+  cursor: ns-resize;
+  touch-action: none;
+  border-radius: 7px;
+  outline: none;
+}
+
+.chart-resizer::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 5px;
+  width: 48px;
+  height: 4px;
+  margin-left: -24px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  transition: background 120ms ease;
+}
+
+.chart-resizer:hover::before,
+.chart-resizer:focus-visible::before { background: var(--accent); }
+
+/* A drag that leaves the grip must not select the page text on the way. */
+body.is-resizing-chart {
+  cursor: ns-resize;
+  user-select: none;
+}
+
 .chart-overlay {
   position: absolute;
   inset: 0;

@@ -27,6 +27,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DIT_ENTRY = REPO_ROOT / "DuIvyTools" / "DuIvyTools" / "DIT.py"
 DRIVER = Path(__file__).resolve().parent / "drive.cjs"
+RESIZE_DRIVER = Path(__file__).resolve().parent / "resize.cjs"
 PICKED_XVG = REPO_ROOT / "Tests" / "fixtures" / "xvg" / "gyrate.xvg"
 SECOND_XVG = REPO_ROOT / "Tests" / "fixtures" / "xvg" / "rmsf.xvg"
 
@@ -120,6 +121,22 @@ def _run_driver(base_url: str, chrome: str) -> dict:
     return json.loads(lines[-1])
 
 
+def _run_resize_driver(base_url: str, chrome: str) -> dict:
+    """Drag the height grip and return the four states the script reports."""
+    finished = subprocess.run(
+        [_node(), str(RESIZE_DRIVER), base_url, str(PICKED_XVG), chrome],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=300,
+    )
+    assert finished.returncode == 0, finished.stdout + finished.stderr
+    lines = [line for line in finished.stdout.splitlines() if line.strip()]
+    assert lines, "the resize driver printed nothing"
+    return json.loads(lines[-1])
+
+
 @pytest.mark.skipif(_node() is None, reason="node is not installed")
 @pytest.mark.skipif(_chrome() is None, reason="no Chrome or Edge build found")
 def test_the_file_header_fills_the_labels_again_after_a_reload():
@@ -173,6 +190,45 @@ def test_the_file_header_fills_the_labels_again_after_a_reload():
     assert hover["rowHover"] is True, "hovering the row opened the card"
     assert hover["shortlyAfterHover"] is True, "the card opened without a pause"
     assert hover["afterDwell"] is False, "the card never opened on the name"
+
+
+@pytest.mark.skipif(_node() is None, reason="node is not installed")
+@pytest.mark.skipif(_chrome() is None, reason="no Chrome or Edge build found")
+def test_the_interactive_figure_height_can_be_dragged():
+    """The grip must have height and the frame must follow it.
+
+    A source check cannot see the layout: the workspace column is a flex
+    container, and a shrinkable grip collapses to zero height there, which leaves
+    the drag with nothing to grab.
+    """
+    chrome = _chrome()
+    with tempfile.TemporaryDirectory(prefix="dit-resize-") as scratch:
+        runs_dir = Path(scratch) / "runs"
+        runs_dir.mkdir()
+        server, base_url = _start_server(runs_dir)
+        try:
+            state = _run_resize_driver(base_url, chrome)
+        finally:
+            server.terminate()
+            try:
+                server.wait(timeout=30)
+            except subprocess.TimeoutExpired:  # pragma: no cover - hung server
+                server.kill()
+
+    plotted = state["plotted"]
+    stretched = state["stretched"]
+    restored = state["restored"]
+
+    assert state["before"]["gripHidden"] is True, "the grip showed without a figure"
+    assert plotted["gripHidden"] is False, "the plotly frame has no grip"
+    assert plotted["gripHeight"] >= 8, "the grip collapsed to zero height"
+
+    assert stretched["card"] >= plotted["card"] + 100, "the card did not grow"
+    assert stretched["frame"] >= plotted["frame"] + 100, "the frame did not follow"
+    assert stretched["saved"] == str(stretched["card"]), "the height was not kept"
+
+    assert restored["card"] == plotted["card"], "double click did not restore"
+    assert restored["saved"] is None, "the restore left a saved height behind"
 
 
 @pytest.mark.skipif(_node() is None, reason="node is not installed")

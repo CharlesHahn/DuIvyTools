@@ -269,6 +269,10 @@
     </div>
     <span class="chart-stale" id="settingsBadge" hidden>Settings changed — Draw again</span>
   </div>
+  {# Only the interactive frame offers a height: an image keeps the fixed card. #}
+  <div class="chart-resizer" id="chartResizer" role="separator" tabindex="0"
+       aria-orientation="horizontal"
+       aria-label="Figure height, drag or use the arrow keys" hidden></div>
   <div class="chart-gallery" id="chartGallery" hidden aria-label="All figures of this run"></div>
   {% else %}
   <div class="text-card" id="textCard">
