@@ -13,6 +13,21 @@ from typing import List
 from colorama import Back, Fore, Style
 
 
+class DITError(SystemExit):
+    """A command level failure.
+
+    The message has already been logged by ``error()``; the exit status is the
+    part callers need. ``SystemExit`` keeps the historical behaviour of stopping
+    the process at once and keeps the existing ``pytest.raises(SystemExit)``
+    assertions valid, while the code finally tells a script that the command
+    failed.
+    """
+
+    def __init__(self, message: str = "") -> None:
+        super().__init__(1)
+        self.message = message
+
+
 class log(object):
     """log class, a logging system parent class, provied five functions for output debug, info, warning, error, and critical messages."""
 
@@ -45,14 +60,14 @@ class log(object):
         self.logger.error(
             Fore.WHITE + Back.RED + f"{time_info}\nError -> {msg}" + Style.RESET_ALL
         )
-        sys.exit()
+        raise DITError(msg)
 
     def critical(self, msg):
         time_info = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
         self.logger.critical(
             Fore.WHITE + Back.RED + f"{time_info}\nCRITICAL -> {msg}" + Style.RESET_ALL
         )
-        sys.exit()
+        raise DITError(msg)
 
 
 class Parameters(log):
@@ -60,7 +75,8 @@ class Parameters(log):
 
     def __init__(self) -> None:
         parser = argparse.ArgumentParser(
-            description="DuIvyTools: A Simple MD Analysis Tool"
+            description="DuIvyTools: A Simple MD Analysis Tool",
+            allow_abbrev=False,
         )
         parser.add_argument("cmd", type=str, help="command of DIT to run")
         parser.add_argument(
@@ -292,6 +308,35 @@ class Parameters(log):
         args = parser.parse_args()
         self.__dict__ = args.__dict__
         self.__check_convert()
+        self.provided_flags, self.flag_labels = self.__scan_option_tokens(parser)
+
+    @staticmethod
+    def __scan_option_tokens(parser) -> tuple:
+        """Record which options the user actually typed, for the command check.
+
+        ``argparse`` fills defaults into every namespace, so comparing values
+        cannot tell "the user asked for this" from "this is the default". The
+        tokens are matched against the parser's own option strings instead; a
+        value such as ``-1`` is not an option and is therefore ignored.
+        """
+        dest_of_option = {}
+        label_of_dest = {}
+        for action in parser._actions:
+            for option in action.option_strings:
+                dest_of_option[option] = action.dest
+            if action.option_strings:
+                label_of_dest[action.dest] = max(action.option_strings, key=len)
+        provided = set()
+        for token in sys.argv[1:]:
+            if token == "--":
+                break
+            if not token.startswith("-") or token == "-":
+                continue
+            option = token.split("=", 1)[0]
+            dest = dest_of_option.get(option)
+            if dest is not None:
+                provided.add(dest)
+        return provided, label_of_dest
 
     def __parse_column(self, msg_line: str) -> List[int]:
         """parse column selections, generate List[int]"""

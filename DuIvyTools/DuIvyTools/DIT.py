@@ -18,7 +18,9 @@ from Commands.xpmCommands import *
 from Commands.datCommands import *
 from Commands.agrCommands import *
 from Commands.xvgCommands import *
+from cli_schema import rejected_flags
 from utils import Parameters, log
+from version import __version__
 
 #: ``multipart`` is the import name of the ``python-multipart`` distribution:
 #: Starlette parses the ``POST /api/upload`` body with it, and a missing package
@@ -129,7 +131,7 @@ Web:
 /**    /**/**  /**/**/**   /** //***      /** **////** **////**/** **//// 
 /**    /**/**  /**/**//** /**   /**       /**/**   /**/**   /**/**//***** 
 /**    ** /**  /**/** //****    **        /**/**   /**/**   /**/** /////**
-/*v0.7.0  //******/**  //**    **         /**//****** //****** *** ******
+/*v__VERSION__  //******/**  //**    **         /**//****** //****** *** ******
 ///////    ////// //    //    //          //  //////   ////// /// ////// 
 
 DuIvyTools is a simple analysis and visualization tool for MD result files written by 杜艾维 (https://github.com/CharlesHahn/DuIvyTools). 
@@ -150,10 +152,14 @@ Cite DuIvyTools by DOI at https://doi.org/10.5281/zenodo.6339993
 
 Have a good day !
 """
-        )
+        ).replace("__VERSION__", __version__)
 
     def run(self) -> None:
         """show help infos and invoke commands"""
+        ## version: answered before Parameters, which has no --version option
+        if len(sys.argv) > 1 and sys.argv[1] in ("--version", "-V"):
+            print(f"dit {__version__}")
+            sys.exit()
         ## web interface: deliberately not part of self.cmds, which lists the
         ## about 30 command classes that Parameters can dispatch
         if len(sys.argv) > 1 and sys.argv[1] == "web":
@@ -183,9 +189,32 @@ Have a good day !
                 f"{parm.cmd} is not available. DIT supports commands as below: \n"
                 + self.cmds_infos
             )
+        self.reject_unsupported_flags(parm)
         cmd = self.classes.get(parm.cmd, None)
         cmd = cmd(parm)
         cmd()
+
+    def reject_unsupported_flags(self, parm: Parameters) -> None:
+        """Refuse options the chosen command never reads.
+
+        ``Parameters`` accepts every option for every command, so before this
+        check a typo such as ``xvg_show -c 1`` produced a figure of all columns
+        and a success status. A wrong invocation is a usage error: report the
+        offending names and leave with status 2, the status ``argparse`` itself
+        uses.
+        """
+        rejected = rejected_flags(parm.cmd, parm.provided_flags)
+        if not rejected:
+            return
+        labels = sorted(parm.flag_labels.get(name, name) for name in rejected)
+        message = (
+            f"{parm.cmd} does not accept {', '.join(labels)}.\n"
+            f"Run `dit {parm.cmd} -h` to see the parameters it does accept."
+        )
+        if "columns" in rejected:
+            message += "\nTo choose columns, use `dit xvg_compare -f FILE -c ...`."
+        print(f"Error -> {message}", file=sys.stderr)
+        sys.exit(2)
 
 
 def main():
