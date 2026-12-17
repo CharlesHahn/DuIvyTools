@@ -3,6 +3,7 @@ author : charlie
 date : 20220220
 """
 
+import re
 import shutil
 from pathlib import Path
 
@@ -19,12 +20,31 @@ class BuildPyWithSkills(build_py):
 
     def run(self):
         super().run()
+        self._prune_stale(Path(self.build_lib))
         target = Path(self.build_lib) / SKILL_PACKAGE_DIR / SKILL_SOURCE.name
         self._clean_stale_target(target)
         if not SKILL_SOURCE.is_dir():
             return
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(SKILL_SOURCE, target, ignore=SKILL_IGNORE)
+
+    def _prune_stale(self, build_root):
+        """Drop files a previous build left in ``build/lib``.
+
+        ``install_lib`` copies the whole build tree, so a template deleted from
+        the sources, a ``__pycache__`` directory or a stale skill copy survived
+        into the wheel until this ran.
+        """
+        if not build_root.is_dir():
+            return
+        repo_root = Path(__file__).resolve().parent
+        for cache in list(build_root.rglob("__pycache__")):
+            shutil.rmtree(cache, ignore_errors=True)
+        for compiled in list(build_root.rglob("*.pyc")):
+            compiled.unlink(missing_ok=True)
+        for path in sorted(build_root.rglob("*"), reverse=True):
+            if path.is_file() and not (repo_root / path.relative_to(build_root)).exists():
+                path.unlink(missing_ok=True)
 
     def _clean_stale_target(self, target):
         """Drop a previous build copy so deleted skill files cannot leak in."""
@@ -51,7 +71,6 @@ INSTALL_REQUIRES = [
     "numpy",
     "pandas",
     "scipy",
-    "argparse",
     "colorama",
     "plotext",
     # The web interface (`dit web`) ships with the base install, so a user only
@@ -59,7 +78,6 @@ INSTALL_REQUIRES = [
     "fastapi>=0.100",
     "uvicorn>=0.20",
     "jinja2>=3.0",
-    "httpx>=0.24",
     # Starlette parses multipart bodies through this package; POST /api/upload
     # reads it, so a drag and drop would answer 500 without it.
     "python-multipart>=0.0.6",
@@ -76,10 +94,15 @@ TEST_REQUIRES = [
 ]
 
 
-__version__ = "0.7.0"
+VERSION_FILE = Path(__file__).resolve().parent / "DuIvyTools" / "DuIvyTools" / "version.py"
+__version__ = re.search(
+    r'^__version__\s*=\s*"([^"]+)"',
+    VERSION_FILE.read_text(encoding="utf-8"),
+    re.MULTILINE,
+).group(1)
 long_description = ""
 
-with open("README.md", "r") as fo:
+with open(Path(__file__).resolve().parent / "README.md", "r", encoding="utf-8") as fo:
     long_description = fo.read()
 
 
@@ -101,11 +124,27 @@ setup(
     packages=find_packages(
         exclude=("DuIvyTools.DuIvyTools_old", "DuIvyTools.DuIvyTools_old.*")
     ),
+    python_requires=">=3.9",
     install_requires=INSTALL_REQUIRES,
     extras_require={
         "test": TEST_REQUIRES + INSTALL_REQUIRES,
     },
-    package_data={"DuIvyTools":["DuIvyTools/*", "DuIvyTools/data/*/*", "DuIvyTools/Commands/*", "DuIvyTools/Visualizer/*", "DuIvyTools/FileParser/*", "DuIvyTools/web/templates/*.html", "DuIvyTools/web/static/*"]},
+    # Explicit patterns: a directory glob such as "DuIvyTools/*" also matches
+    # __pycache__ and files this release already deleted, which is how a stale
+    # console.html and three .pyc files reached the 0.7.0 wheel. The Python
+    # packages themselves are copied by build_py, so only data files are listed.
+    package_data={
+        "DuIvyTools": [
+            "DuIvyTools/data/docs/*.json",
+            "DuIvyTools/data/gnuplotstyle/*",
+            "DuIvyTools/data/mdps/*",
+            "DuIvyTools/data/mplstyle/*",
+            "DuIvyTools/data/plotlystyle/*.json",
+            "DuIvyTools/data/ramachandran/*.data",
+            "DuIvyTools/web/templates/*.html",
+            "DuIvyTools/web/static/*",
+        ]
+    },
     # package_data={"DuIvyTools":["DuIvyTools/*", "DuIvyTools_old/*"]},
     exclude_package_data={"DuIvyTools":["test/*"]},
     entry_points={"console_scripts": ["dit = DuIvyTools.DuIvyTools.DIT:main"]},

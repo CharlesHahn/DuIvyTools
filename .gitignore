@@ -9,7 +9,7 @@ DuIvyTools/DuIvyTools/*/__pycache__/*
 DuIvyTools/DuIvyTools_old/__pycache__/*
 Tests/__pycache__/*
 Tests/*/__pycache__/*
-.pytest_cash/*
+.pytest_cache/*
 docs/_build/*
 IFLOW.md
 AGENTS.md
@@ -18,4 +18,6 @@ CLAUDE.md
 .ai/
 DIT.*.gpstyle
 DIT.*.json
+__pycache__/
+*.pyc
 DIT.*.mplstyle
