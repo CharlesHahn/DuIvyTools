@@ -1277,6 +1277,20 @@ Cite DuIvyTools by：
 
 [![](https://zenodo.org/badge/DOI/10.5281/zenodo.6339993.svg)](https://doi.org/10.5281/zenodo.6339993)
 
+### 引用记录
+
+以下记录来自 Google Scholar 的引用提醒邮件，时间范围为 2023 年 5 月至 2026 年 12 月，共 **127 篇**。提醒邮件只覆盖 Google Scholar 能索引到的提及，因此这是一个下限，不是完整的引用统计。
+
+| 出版年 | 2023 | 2024 | 2025 | 2026 |
+| --- | --- | --- | --- | --- |
+| 引用篇数 | 4 | 7 | 36 | 80 |
+
+> 有 8 篇的“年份”字段为空，按提醒邮件日期（均在 2026 年）计入 2026。
+
+![DuIvyTools 每年引用篇数](static/dit_citations_by_year.png)
+
+完整的标题、作者、期刊、DOI 与链接见 [引用数据 CSV](static/citations/duivytools_citation_alert_articles.csv)。
+
 
 
 ## Reward

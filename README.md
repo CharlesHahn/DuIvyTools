@@ -180,6 +180,8 @@ If you used DuIvyTools in your research, cite it by doi please.
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.6339993.svg)](https://doi.org/10.5281/zenodo.6339993)
 
+Citation records collected from Google Scholar alerts (127 articles, 2023–2026): [中文](docs/DIT.md#cite-duivytools) · [English](docs_en/DIT.md#cite-duivytools) · [CSV](docs/static/citations/duivytools_citation_alert_articles.csv)
+
 
 
 ## what's new in v0.7.0
@@ -198,4 +200,3 @@ A lot of time and money have been spent for developing DuIvyTools and improve it
 
 
 ![reward](docs/static/reward.png)
-

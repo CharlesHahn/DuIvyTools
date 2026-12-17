@@ -972,6 +972,20 @@ Cite DuIvyTools by:
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.6339993.svg)](https://doi.org/10.5281/zenodo.6339993)
 
+### Citation records
+
+These records come from Google Scholar citation alert emails between May 2023 and December 2026: **127 articles**. Alerts only cover mentions that Google Scholar indexes, so this is a lower bound rather than a complete citation count.
+
+| Publication year | 2023 | 2024 | 2025 | 2026 |
+| --- | --- | --- | --- | --- |
+| Citing articles | 4 | 7 | 36 | 80 |
+
+> Eight records have no publication year and are counted under 2026, the year of their alert email.
+
+![Citing articles per year](../docs/static/dit_citations_by_year.png)
+
+Titles, authors, journals, DOIs and links are in the [citation CSV](../docs/static/citations/duivytools_citation_alert_articles.csv).
+
 
 
 ## Reward
