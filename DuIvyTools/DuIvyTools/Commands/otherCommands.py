@@ -411,14 +411,14 @@ class dssp(Command):
         datafile: str = self.parm.input[0]
         outname = "dit_dssp_gmx2023"
         if self.parm.output:
-            outname = self.parm.output.split(".")[0]
+            outname = os.path.splitext(self.parm.output)[0]
         outxpm: str = f"{outname}.xpm"
         outxvg_sc: str = f"{outname}_sc.xvg"
         outxvg_res: str = f"{outname}_residue.xvg"
         for file in [outxpm, outxvg_sc, outxvg_res]:
             new_file = self.check_output_exist(file)
             if new_file != file:
-                outname = new_file.split(".")[0]
+                outname = os.path.splitext(new_file)[0]
                 outxpm: str = f"{outname}.xpm"
                 outxvg_sc: str = f"{outname}_sc.xvg"
                 outxvg_res: str = f"{outname}_residue.xvg"

@@ -428,7 +428,27 @@ class TestDssp:
             assert any('custom_dssp' in f for f in files)
         finally:
             os.chdir(original_cwd)
-    
+
+    def test_dssp_output_name_keeps_dots(self, dssp_fixtures_path, tmp_path):
+        """A dotted stem must survive: ``run.1.xpm`` is not ``run.xpm``."""
+        dssp_file = os.path.join(dssp_fixtures_path, "2023dssp.dat")
+
+        original_cwd = os.getcwd()
+        os.chdir(tmp_path)
+
+        try:
+            parm = MockParameters(
+                input=[dssp_file], output=str(tmp_path / "sub.run.xpm")
+            )
+            dssp(parm)()
+
+            files = set(os.listdir(tmp_path))
+            assert "sub.run.xpm" in files
+            assert "sub.run_sc.xvg" in files
+            assert "sub.run_residue.xvg" in files
+        finally:
+            os.chdir(original_cwd)
+
     def test_dssp_with_labels(self, dssp_fixtures_path, tmp_path):
         """Test dssp with custom labels."""
         dssp_file = os.path.join(dssp_fixtures_path, "2023dssp.dat")
