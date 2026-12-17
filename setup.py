@@ -72,7 +72,10 @@ INSTALL_REQUIRES = [
     "pandas",
     "scipy",
     "colorama",
-    "plotext",
+    # plotext 6.1 removed plotext.clear_figure(), which the terminal engine
+    # calls; 0.7 is written against the 5.x API. Keep the engine installable
+    # instead of letting a resolver pick a release it cannot run.
+    "plotext<6",
     # The web interface (`dit web`) ships with the base install, so a user only
     # needs `pip install DuIvyTools` and never has to discover an extra.
     "fastapi>=0.100",

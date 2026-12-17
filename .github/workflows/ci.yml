@@ -6,11 +6,18 @@ on:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.11", "3.12"]
+        include:
+          # ubuntu-latest no longer carries a 3.9 build; 22.04 still does.
+          - python-version: "3.9"
+            os: ubuntu-22.04
+          - python-version: "3.11"
+            os: ubuntu-latest
+          - python-version: "3.12"
+            os: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,7 +26,9 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e . pytest httpx
+          # setuptools is a build dependency, not a runtime one; one test
+          # imports find_packages to check the wheel layout.
+          pip install -e . pytest httpx setuptools
       - name: Version
         run: dit --version
       - name: Tests
