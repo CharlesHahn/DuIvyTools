@@ -66,7 +66,9 @@ class BuildPyWithSkills(build_py):
 
 
 INSTALL_REQUIRES = [
-    "matplotlib",
+    # The web colormap whitelist mirrors the registry of matplotlib 3.10; on
+    # 3.9 ten of those names do not exist and choosing one fails at draw time.
+    "matplotlib>=3.10",
     "plotly",
     "numpy",
     "pandas",
@@ -127,7 +129,9 @@ setup(
     packages=find_packages(
         exclude=("DuIvyTools.DuIvyTools_old", "DuIvyTools.DuIvyTools_old.*")
     ),
-    python_requires=">=3.9",
+    # matplotlib 3.10 itself requires 3.10, and 3.9 no longer gets a runner
+    # build; 3.10 is the honest floor.
+    python_requires=">=3.10",
     install_requires=INSTALL_REQUIRES,
     extras_require={
         "test": TEST_REQUIRES + INSTALL_REQUIRES,

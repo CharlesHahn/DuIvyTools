@@ -11,8 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # ubuntu-latest no longer carries a 3.9 build; 22.04 still does.
-          - python-version: "3.9"
+          # ubuntu-latest no longer carries a 3.10 build; 22.04 still does.
+          - python-version: "3.10"
             os: ubuntu-22.04
           - python-version: "3.11"
             os: ubuntu-latest
