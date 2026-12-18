@@ -58,6 +58,8 @@ SRC_PATH = os.path.realpath(
 if SRC_PATH not in sys.path:
     sys.path.insert(0, SRC_PATH)
 
+from cli_schema import COMMANDS  # noqa: E402  (after the path setup)
+
 # ``Tests/web`` must never shadow the DIT ``web`` package, so the real package is
 # registered under a private alias whose ``__path__`` points at the source
 # directory; ``app.py`` keeps its ordinary relative imports.
@@ -2992,13 +2994,13 @@ def test_web_help_says_root_only_confines_the_browser(capsys):
 
 
 def test_web_is_not_a_dit_command():
-    """``web`` stays out of ``DIT.cmds``, which lists the 27 CLI commands."""
+    """``web`` stays out of ``COMMANDS``, which lists the 27 CLI commands."""
     with open(os.path.join(SRC_PATH, "DIT.py"), "r", encoding="utf-8") as handle:
         text = handle.read()
 
     assert 'if len(sys.argv) > 1 and sys.argv[1] == "web":' in text
-    listed = text.split("self.cmds = [", 1)[1].split("]", 1)[0]
-    assert '"web"' not in listed
+    assert len(COMMANDS) == 27
+    assert "web" not in COMMANDS
 
 
 def test_web_dependencies_check_the_upload_parser():

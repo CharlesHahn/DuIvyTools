@@ -42,6 +42,8 @@ REPO_ROOT = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "..")
 if SRC_PATH not in sys.path:
     sys.path.insert(0, SRC_PATH)
 
+from cli_schema import COMMANDS
+
 # Tests/web/__init__.py makes this directory the ``web`` package under pytest,
 # which shadows the DIT ``web`` package, so core.py is loaded by path instead of
 # by name. The module only uses absolute imports, so it loads fine standalone.
@@ -52,7 +54,6 @@ sys.modules["dit_web_core"] = core
 _spec.loader.exec_module(core)
 
 UTILS_PATH = os.path.join(SRC_PATH, "utils.py")
-DIT_PATH = os.path.join(SRC_PATH, "DIT.py")
 FIXTURES = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "fixtures"))
 
 
@@ -114,30 +115,10 @@ def _argparse_table():
     return table
 
 
-def _dit_command_list():
-    """Extract ``DIT.cmds`` from DIT.py, by AST (no heavy imports)."""
-    tree = ast.parse(_read(DIT_PATH))
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Assign):
-            continue
-        targets = node.targets
-        if len(targets) != 1:
-            continue
-        target = targets[0]
-        if not (isinstance(target, ast.Attribute) and target.attr == "cmds"):
-            continue
-        if isinstance(node.value, ast.List):
-            return tuple(
-                element.value
-                for element in node.value.elts
-                if isinstance(element, ast.Constant)
-            )
-    raise AssertionError("DIT.cmds not found in DIT.py")
-
-
 ARGPARSE_TABLE = _argparse_table()
 ARGPARSE_FLAGS = set(ARGPARSE_TABLE)
-DIT_CMDS = _dit_command_list()
+#: The CLI command list, read from its single source in ``cli_schema``.
+DIT_CMDS = tuple(COMMANDS)
 
 #: ``(command, parameter)`` pairs whose web help deliberately differs from the
 #: argparse text: the generic CLI line is ambiguous or plain wrong for that

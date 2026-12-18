@@ -18,7 +18,7 @@ from Commands.xpmCommands import *
 from Commands.datCommands import *
 from Commands.agrCommands import *
 from Commands.xvgCommands import *
-from cli_schema import rejected_flags
+from cli_schema import COMMANDS, format_command_index, rejected_flags
 from utils import Parameters, log
 from version import __version__
 
@@ -59,70 +59,8 @@ class DIT(log):
 
     def __init__(self) -> None:
         self.classes = dict(inspect.getmembers(sys.modules[__name__], inspect.isclass))
-        self.cmds = [
-            "xvg_show",
-            "xvg_compare",
-            "xvg_ave",
-            "xvg_energy_compute",
-            "xvg_combine",
-            "xvg_show_distribution",
-            "xvg_show_scatter",
-            "xvg_show_stack",
-            "xvg_box_compare",
-            "xvg_ave_bar",
-            "xvg_rama",
-            "xpm_show",
-            "xpm2csv",
-            "xpm2dat",
-            "xpm_diff",
-            "xpm_merge",
-            "dat_show",
-            "dat_matrix",
-            "agr_show",
-            "mdp_gen",
-            "show_style",
-            "find_center",
-            "dccm_ascii",
-            "dssp",
-            "ndx_add",
-            "ndx_split",
-            "ndx_show",
-        ]
-        self.cmds_infos = """
-XVG:
-    xvg_show              : easily show xvg file
-    xvg_compare           : visualize xvg data
-    xvg_ave               : calculate the averages of xvg data
-    xvg_energy_compute    : calculate eneries between protein and ligand
-    xvg_combine           : combine data of xvg files
-    xvg_show_distribution : show distribution of xvg data
-    xvg_show_scatter      : show xvg data by scatter plot
-    xvg_show_stack        : show xvg data by stack area plot
-    xvg_box_compare       : compare xvg data by violin and scatter plots
-    xvg_ave_bar           : calculate and show the averages of parallelism 
-    xvg_rama              : draw ramachandran plot from xvg data
-XPM:
-    xpm_show              : visualize xpm data
-    xpm2csv               : convert xpm data into csv file in form (x, y, z)
-    xpm2dat               : convert xpm data into dat file in form (N*N)
-    xpm_diff              : calculate the difference of xpms
-    xpm_merge             : merge two xpm by half and half
-AMBER:
-    dat_show              : show cpptraj .dat columns as lines
-    dat_matrix            : show a cpptraj .dat matrix as a heatmap
-    agr_show              : show Grace .agr datasets as lines
-Others:
-    mdp_gen               : generate mdp file templates
-    show_style            : show figure control style files
-    find_center           : find geometric center of one group of atoms
-    dccm_ascii            : convert dccm from ascii data file to xpm
-    dssp                  : generate xpm and xvg from ascii file of gmx2023
-    ndx_add               : new a index group to ndx file
-    ndx_split             : split one index group into several groups
-    ndx_show              : show the groupnames of index file
-Web:
-    web                   : start the local web interface (dit web --help)
-"""
+        self.cmds = list(COMMANDS)
+        self.cmds_infos = format_command_index()
         self.welcome_info = (
             """
  *******           **                  **********               **        

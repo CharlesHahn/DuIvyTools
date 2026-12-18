@@ -20,7 +20,7 @@ import sys
 import pytest
 
 from DIT import DIT
-from cli_schema import COMMAND_FLAGS
+from cli_schema import COMMAND_FLAGS, COMMANDS
 
 COMMANDS_DIR = (
     pathlib.Path(__file__).resolve().parents[1]
@@ -181,6 +181,7 @@ def test_table_matches_the_command_sources():
 
 
 def test_table_covers_every_command():
+    assert tuple(COMMAND_FLAGS) == COMMANDS
     assert set(COMMAND_FLAGS) == set(DIT().cmds)
 
 
