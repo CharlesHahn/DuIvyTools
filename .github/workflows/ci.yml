@@ -43,4 +43,29 @@ jobs:
           python -m pip install --upgrade pip build
           python -m build --wheel
       - name: Check contents
-        run: python scripts/check_wheel.py dist/*.whl
+        run: |
+          python - <<'PY'
+          import glob, sys, zipfile
+          wheel = glob.glob("dist/*.whl")[0]
+          names = set(zipfile.ZipFile(wheel).namelist())
+          bad = [
+              name for name in names
+              if name.endswith(".pyc") or "__pycache__" in name
+              or name.endswith("templates/console.html")
+          ]
+          if bad:
+              print("unexpected files in wheel:", sorted(bad))
+              sys.exit(1)
+          required = [
+              "DuIvyTools/DuIvyTools/data/docs/xvg_show.json",
+              "DuIvyTools/DuIvyTools/data/mplstyle/DIT.mplstyle",
+              "DuIvyTools/DuIvyTools/data/skills/duivytools-skills/SKILL.md",
+              "DuIvyTools/DuIvyTools/web/templates/workbench.html",
+              "DuIvyTools/DuIvyTools/web/static/app.js",
+          ]
+          missing = [name for name in required if name not in names]
+          if missing:
+              print("missing files in wheel:", missing)
+              sys.exit(1)
+          print("wheel ok:", wheel)
+          PY
