@@ -1,6 +1,6 @@
 # Skills
 
-技能名为 `duivytools-skills`，仓库内目录为 `skills/duivytools-skills`。它是 DuIvyTools 专用 agent skill，描述 `dit` 命令、绘图引擎和常见工作流，随 DIT 版本维护，目标版本为 **DuIvyTools v0.7.x**。
+技能名为 `duivytools-skills`，仓库内目录为 `skills/duivytools-skills`。它是 DuIvyTools 专用 agent skill，描述 `dit` 命令、绘图引擎和常见工作流，随 DIT 版本维护，目标版本为 **DuIvyTools v0.8.x**。
 
 技能内容：
 

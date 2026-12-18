@@ -1,13 +1,26 @@
 # Configuration file for the Sphinx documentation builder.
 # English version configuration
 
+import re
+from pathlib import Path
+
 # -- Project information -----------------------------------------------------
 
 project = 'DuIvyTools'
 copyright = '2022-2024, CharlesHahn, DuIvy'
 author = 'CharlesHahn, DuIvy'
-version = '0.7.0'
-release = '0.7.0'
+_VERSION_FILE = (
+    Path(__file__).resolve().parent.parent
+    / "DuIvyTools"
+    / "DuIvyTools"
+    / "version.py"
+)
+version = re.search(
+    r'^__version__\s*=\s*"([^"]+)"',
+    _VERSION_FILE.read_text(encoding="utf-8"),
+    re.MULTILINE,
+).group(1)
+release = version
 
 # -- General configuration ---------------------------------------------------
 
