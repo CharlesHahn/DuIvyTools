@@ -8,6 +8,15 @@ The strict parser classes of ``FileParser`` keep their own behaviour; these
 helpers only read the header and the shape of a file and raise ``ValueError``
 for a layout they cannot represent.
 
+Import convention:
+    Import this module flat as ``FileParser.headers`` with
+    ``DuIvyTools/DuIvyTools`` on ``sys.path``; that is what the repository and
+    the FastAPI layer use, consistent with the other ``FileParser`` modules.
+    Importing it package-qualified (``DuIvyTools.DuIvyTools.FileParser.headers``)
+    creates a separate module object, so ``FileHeader`` and parser class
+    identities must not be compared across the two import paths; the parsed
+    payloads are equal.
+
 Written by DuIvy and provided to you by GPLv3 license.
 """
 

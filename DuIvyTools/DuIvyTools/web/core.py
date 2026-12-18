@@ -147,10 +147,11 @@ _PATH_SEPARATOR_RE = re.compile(r"[\\/]+")
 
 #: Commands whose ``-o`` value is *not* a free path: DIT matches it against its
 #: own bundled catalogs (mdp_gen / show_style) or derives the three output names
-#: from it with ``output.split(".")[0]`` (dssp). An absolute path would either
-#: disable the copy or be truncated at the first dot of the *directory* name, so
-#: these three keep a bare file name and ``cwd=<run_dir>`` (plan D4) supplies the
-#: isolation.
+#: from it around ``os.path.splitext`` (dssp keeps other dots in the stem but
+#: writes the three artifacts relative to the current directory). An absolute
+#: path would either disable the catalog lookup or place the derived files
+#: outside the run directory, so these three keep a bare file name and
+#: ``cwd=<run_dir>`` (plan D4) supplies the isolation.
 _BARE_OUTPUT_COMMANDS: frozenset[str] = frozenset({"mdp_gen", "show_style", "dssp"})
 
 #: Directory of the bundled GROMACS mdp templates. ``mdp_gen`` offers exactly the
@@ -2640,9 +2641,11 @@ def build_argv(
     or ``output_name`` when there is no template. That keeps the run from
     falling back on DIT's defaults (built from the absolute input path and
     therefore unusable) and from writing outside the run directory; ``dssp`` is
-    the exception that keeps a bare name because DIT truncates its ``-o`` at the
-    first dot, and ``cwd=run_dir`` still places the three files inside the run
-    directory. An ``output`` field that the form *does* render (``xvg_ave``)
+    the exception that keeps a bare name because DIT derives the three artifact
+    names from the ``-o`` value via ``os.path.splitext`` (preserving other dots)
+    and writes them relative to the current directory, so ``cwd=run_dir`` still
+    places the three files inside the run directory. An ``output`` field that
+    the form *does* render (``xvg_ave``)
     still goes through ``_output_token``, which refuses a directory and keeps
     the file inside ``run_dir``; ``show_style`` is also a bare name command
     because DIT matches ``-o`` against its bundled catalog, so ``cwd=run_dir``
@@ -2733,8 +2736,9 @@ def build_argv(
                 f"{spec.name}: requires_output without a usable output name"
             )
         if spec.name in _BARE_OUTPUT_COMMANDS:
-            # DIT derives the artifact names from `-o` itself (dssp splits it at
-            # the first dot), so a directory component would escape or truncate;
+            # DIT derives the artifact names from `-o` itself (dssp uses
+            # os.path.splitext on the name), so a directory component would
+            # place the derived files outside run_dir;
             # cwd=run_dir keeps the bare name inside the run directory.
             argv.extend(["-o", raw_name])
         else:

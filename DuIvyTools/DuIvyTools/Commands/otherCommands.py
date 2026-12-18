@@ -6,6 +6,7 @@ Written by DuIvy and provided to you by GPLv3 license.
 
 import os
 import sys
+import time
 from itertools import chain
 from typing import Dict, List, Union
 
@@ -415,14 +416,33 @@ class dssp(Command):
         outxpm: str = f"{outname}.xpm"
         outxvg_sc: str = f"{outname}_sc.xvg"
         outxvg_res: str = f"{outname}_residue.xvg"
-        for file in [outxpm, outxvg_sc, outxvg_res]:
-            new_file = self.check_output_exist(file)
-            if new_file != file:
-                outname = os.path.splitext(new_file)[0]
-                outxpm: str = f"{outname}.xpm"
-                outxvg_sc: str = f"{outname}_sc.xvg"
-                outxvg_res: str = f"{outname}_residue.xvg"
-                break
+        if any(os.path.exists(file) for file in (outxpm, outxvg_sc, outxvg_res)):
+            time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
+            new_base = f"{outname}_{time_info}"
+            count = 1
+            while any(
+                os.path.exists(file)
+                for file in (
+                    f"{new_base}.xpm",
+                    f"{new_base}_sc.xvg",
+                    f"{new_base}_residue.xvg",
+                )
+            ):
+                count += 1
+                new_base = f"{outname}_{time_info}_{count}"
+            new_xpm = f"{new_base}.xpm"
+            new_xvg_sc = f"{new_base}_sc.xvg"
+            new_xvg_res = f"{new_base}_residue.xvg"
+            for old_file, new_file in (
+                (outxpm, new_xpm),
+                (outxvg_sc, new_xvg_sc),
+                (outxvg_res, new_xvg_res),
+            ):
+                if os.path.exists(old_file):
+                    self.warn(
+                        f"{old_file} is already in current directory, save to {new_file} for instead."
+                    )
+            outxpm, outxvg_sc, outxvg_res = new_xpm, new_xvg_sc, new_xvg_res
 
         ## the note infos were get from https://github.com/gromacs/gromacs/blob/main/src/gromacs/trajectoryanalysis/modules/dssp.cpp#L220
         char_note_dict = {
@@ -719,14 +739,15 @@ class ndx_split(Command):
 
 class ndx_show(Command):
     """
-    Show the index group names of one index file.
+    Show the index group names of one or more index files. Each file is printed in order.
 
     :Parameters:
         -f, --input
-            specify the index file name
+            specify one or more index file names
 
     :Usage:
         dit ndx_show -f index.ndx
+        dit ndx_show -f index.ndx hbond.ndx
     """
 
     def __init__(self, parm: Parameters) -> None:

@@ -1170,7 +1170,11 @@ class TestFailureDetection:
         assert job.failed_via_log is True
 
     def test_nonzero_exit_prefers_error_line(self, tmp_path):
-        """A nonzero exit with an Error line reports the log line as the reason."""
+        """A nonzero exit with an Error line reports the log line as the reason.
+
+        The reason came from the logged failure line, so failed_via_log is True
+        for a nonzero exit just as it is for a zero exit.
+        """
         process = FakeProcess(lines=("Error -> boom\n",), returncode=3)
         manager, _ = make_manager(tmp_path, process)
 
@@ -1180,7 +1184,7 @@ class TestFailureDetection:
         assert job.status == STATUS_FAILED
         assert job.returncode == 3
         assert job.error == "Error -> boom"
-        assert job.failed_via_log is False
+        assert job.failed_via_log is True
 
     def test_nonzero_exit_without_error_line_keeps_exit_code_error(
             self, tmp_path):

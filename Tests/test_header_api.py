@@ -19,7 +19,10 @@ Written for DuIvyTools unit testing.
 
 from __future__ import annotations
 
+import dataclasses
+import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -49,6 +52,7 @@ from FileParser.xvgParser import XVG
 from web import inspect as web_inspect
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 XVG_FIXTURES = sorted(FIXTURES.rglob("*.xvg"))
 XPM_FIXTURES = sorted(FIXTURES.rglob("*.xpm"))
@@ -243,6 +247,88 @@ def test_header_api_is_shared_by_fileparser_and_web_inspect():
         == "long_matrix"
     )
     assert web_inspect.DAT_MATRIX_KINDS == headers.DAT_MATRIX_KINDS
+
+
+# --------------------------------------------------------------------------- #
+# Flat import convention vs package-qualified import
+# --------------------------------------------------------------------------- #
+
+HEADER_IMPORT_PROBE = """
+import dataclasses
+import json
+import sys
+
+mode, source_root, *paths = sys.argv[1:]
+sys.path.insert(0, source_root)
+if mode == "flat":
+    import FileParser.headers as headers
+else:
+    import DuIvyTools.DuIvyTools.FileParser.headers as headers
+
+parsers = {
+    ".xvg": headers.parse_xvg_header,
+    ".xpm": headers.parse_xpm_header,
+}
+payloads = {}
+for path in paths:
+    with open(path, "r", encoding="utf-8") as handle:
+        lines = handle.readlines()
+    payloads[path] = dataclasses.asdict(parsers[path[-4:]](lines))
+print(json.dumps({
+    "module": headers.__name__,
+    "file_header_module": headers.FileHeader.__module__,
+    "payloads": payloads,
+}, sort_keys=True))
+"""
+
+
+def _json_payload(header):
+    """Normalize a FileHeader to the JSON shape the probe subprocess emits."""
+    return json.loads(json.dumps(dataclasses.asdict(header), sort_keys=True))
+
+
+def _probe_header_import(mode, fixtures):
+    """Import the header module one way in a fresh interpreter and parse fixtures."""
+    source_root = SRC_PATH if mode == "flat" else str(REPO_ROOT)
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            HEADER_IMPORT_PROBE,
+            mode,
+            source_root,
+            *[str(path) for path in fixtures],
+        ],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    return json.loads(completed.stdout)
+
+
+def test_flat_and_package_import_paths_parse_the_same_payload():
+    """The canonical flat import and the package-qualified import are distinct
+    module objects, but parsing the same fixtures yields equal FileHeader payloads."""
+    fixtures = [
+        FIXTURES / "xvg" / "gyrate.xvg",
+        FIXTURES / "xpm" / "gibbs.xpm",
+    ]
+    flat = _probe_header_import("flat", fixtures)
+    package = _probe_header_import("package", fixtures)
+
+    assert flat["module"] == "FileParser.headers"
+    assert package["module"] == "DuIvyTools.DuIvyTools.FileParser.headers"
+    assert flat["file_header_module"] == "FileParser.headers"
+    assert package["file_header_module"] == "DuIvyTools.DuIvyTools.FileParser.headers"
+    assert flat["payloads"] == package["payloads"]
+
+    expected = {
+        str(fixtures[0]): _json_payload(parse_xvg_header(_lines(fixtures[0]))),
+        str(fixtures[1]): _json_payload(parse_xpm_header(_lines(fixtures[1]))),
+    }
+    assert flat["payloads"] == expected
 
 
 # --------------------------------------------------------------------------- #

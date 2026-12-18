@@ -1,9 +1,13 @@
 """The single command index in ``cli_schema`` and every view derived from it.
 
-``COMMANDS`` is the canonical order; ``DIT.cmds``, ``DIT.cmds_infos`` and the
-web layer's command table must agree with it. ``EXPECTED_COMMAND_INDEX`` is the
-text the CLI printed before the index moved into ``cli_schema``; keeping it
-verbatim makes any drift in spacing, order, or wording visible.
+``COMMANDS`` is the canonical CLI order; ``DIT.cmds``, ``DIT.cmds_infos`` and
+``format_command_index()`` must agree with it. The web layer's command table
+must contain the same commands and assign each the same family, but its sidebar
+order is an independent UX grouping order that intentionally differs from the
+CLI order; ``EXPECTED_WEB_COMMAND_ORDER`` locks that order so drift is visible.
+``EXPECTED_COMMAND_INDEX`` is the text the CLI printed before the index moved
+into ``cli_schema``; keeping it verbatim makes any drift in spacing, order, or
+wording visible.
 """
 
 import os
@@ -62,6 +66,38 @@ EXPECTED_COMMAND_INDEX = (
     "    web                   : start the local web interface (dit web --help)\n"
 )
 
+#: Web sidebar UX order: same command set as ``COMMANDS`` but grouped for the
+#: web UI instead of following the CLI order. Locked so it only changes on purpose.
+EXPECTED_WEB_COMMAND_ORDER = (
+    "xvg_show",
+    "xvg_compare",
+    "xvg_show_distribution",
+    "xvg_show_scatter",
+    "xvg_show_stack",
+    "xvg_box_compare",
+    "xvg_ave_bar",
+    "xvg_rama",
+    "xpm_show",
+    "dat_show",
+    "dat_matrix",
+    "agr_show",
+    "xpm2csv",
+    "xpm2dat",
+    "xpm_diff",
+    "xpm_merge",
+    "xvg_ave",
+    "xvg_combine",
+    "xvg_energy_compute",
+    "ndx_show",
+    "find_center",
+    "dssp",
+    "dccm_ascii",
+    "ndx_add",
+    "ndx_split",
+    "mdp_gen",
+    "show_style",
+)
+
 
 def test_command_order_matches_flag_table():
     assert len(COMMANDS) == len(set(COMMANDS))
@@ -78,7 +114,14 @@ def test_dit_commands_come_from_the_schema():
 
 
 def test_web_command_set_matches_the_schema():
+    """The web table covers exactly the schema commands (order is asserted below)."""
     assert set(core.COMMANDS) == set(COMMANDS)
+
+
+def test_web_command_order_matches_the_locked_ux_order():
+    """Web sidebar order is its own UX order, not the CLI order, and is locked."""
+    assert list(core.COMMANDS) == list(EXPECTED_WEB_COMMAND_ORDER)
+    assert set(EXPECTED_WEB_COMMAND_ORDER) == set(COMMANDS)
 
 
 def test_web_command_groups_match_the_schema():

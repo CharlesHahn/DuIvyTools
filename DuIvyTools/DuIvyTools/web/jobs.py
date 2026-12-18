@@ -71,8 +71,9 @@ _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 # raise DITError, a SystemExit with code 1: a failed command now exits nonzero.
 # _settle_locked() still prefers a logged failure line as the job's error
 # reason, falling back to the exit-status wording when none was logged, whether
-# the exit code is zero or not. The match is anchored (after lstrip) so
-# ordinary prose mentioning "Error" is not misread.
+# the exit code is zero or not. ``failed_via_log`` records that the reason came
+# from such a line, so it is true for both zero and nonzero exits. The match is
+# anchored (after lstrip) so ordinary prose mentioning "Error" is not misread.
 _FAILURE_RE = re.compile(r"^(?:Error|CRITICAL) -> ")
 
 
@@ -94,7 +95,7 @@ class Job:
         self.started = time.monotonic()
         self.ended: Optional[float] = None
         self.error: Optional[str] = None
-        self.failed_via_log = False
+        self.failed_via_log = False  # error reason came from a logged failure line
         self.process: Optional[Any] = None
         self.log_path = self.run_dir / LOG_FILENAME
         self.created = time.time()
@@ -213,8 +214,9 @@ class Job:
             self.status = STATUS_FAILED
             if failure is None:
                 self.error = EXIT_ERROR.format(returncode)
-            else:
-                self.error = failure
+                return
+            self.error = failure
+            self.failed_via_log = True
             return
         if failure is None:
             self.status = STATUS_DONE

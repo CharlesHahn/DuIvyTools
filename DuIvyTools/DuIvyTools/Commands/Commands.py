@@ -30,16 +30,25 @@ def dispatch_visualizer(
         parm: the parameters object providing engine, output and noshow
         mapping (dict): plot engine name to Visualizer class
         kwargs (dict): keyword arguments for the Visualizer class
-        on_error (Callable[[str], Any]): callback reporting an unsupported engine
+        on_error (Callable[[str], Any]): callback reporting an unsupported engine.
+            It must raise (current callers raise DITError/ValueError); a callback
+            that returns cannot produce a Visualizer and triggers RuntimeError.
         error_message (str, optional): message passed to on_error. Defaults to "wrong selection of plot engine".
         finalize (bool, optional): whether to call final(output, noshow). Defaults to True.
 
     Returns:
         Any: the instantiated Visualizer
+
+    Raises:
+        RuntimeError: if on_error returns instead of raising for an unsupported engine.
     """
     visualizer = mapping.get(parm.engine)
     if visualizer is None:
         on_error(error_message)
+        raise RuntimeError(
+            "on_error must raise for an unsupported engine; returning leaves "
+            "no Visualizer to instantiate"
+        )
     figure = visualizer(**kwargs)
     if finalize:
         figure.final(parm.output, parm.noshow)

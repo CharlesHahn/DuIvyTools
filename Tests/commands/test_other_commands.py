@@ -13,7 +13,9 @@ Tests for:
 """
 
 import os
+import re
 import sys
+import types
 import pytest
 from unittest.mock import patch, MagicMock
 
@@ -23,6 +25,16 @@ if SRC_PATH not in sys.path:
     sys.path.insert(0, SRC_PATH)
 
 from Commands.otherCommands import mdp_gen, show_style, dccm_ascii, ndx_add, find_center, dssp, ndx_split, ndx_show
+import Commands.otherCommands as other_commands_module
+
+
+def _strip_creation_stamp(text):
+    """Drop the XVG creation-time header so two runs can be compared."""
+    return "\n".join(
+        line
+        for line in text.splitlines()
+        if not line.startswith("# This file was created by DuIvyTools at ")
+    )
 
 
 # ============================================================================
@@ -374,6 +386,35 @@ class TestFindCenter:
 
 class TestDssp:
     """Test cases for dssp command."""
+
+    @staticmethod
+    def _run_reference(dssp_file, target_dir):
+        """Run dssp once in an empty directory as the content reference."""
+        target_dir.mkdir()
+        dssp(MockParameters(input=[dssp_file], output=str(target_dir / "run.1.xpm")))()
+        return target_dir
+
+    @staticmethod
+    def _single_output_base(files):
+        """Return the shared base of one xpm and its two xvg siblings."""
+        xpm_names = [name for name in files if name.endswith(".xpm")]
+        sc_names = [name for name in files if name.endswith("_sc.xvg")]
+        res_names = [name for name in files if name.endswith("_residue.xvg")]
+        assert len(xpm_names) == len(sc_names) == len(res_names) == 1, files
+        base = xpm_names[0][: -len(".xpm")]
+        assert sc_names[0] == f"{base}_sc.xvg"
+        assert res_names[0] == f"{base}_residue.xvg"
+        return base
+
+    @staticmethod
+    def _assert_matches_reference(output_dir, base, reference_dir):
+        for name in (f"{base}.xpm", f"{base}_sc.xvg", f"{base}_residue.xvg"):
+            suffix = name[len(base) :]
+            generated = (output_dir / name).read_text(encoding="utf-8")
+            expected = (reference_dir / f"run.1{suffix}").read_text(encoding="utf-8")
+            assert _strip_creation_stamp(generated) == _strip_creation_stamp(
+                expected
+            ), name
     
     def test_dssp_no_input(self):
         """Test error when no input file specified."""
@@ -448,6 +489,98 @@ class TestDssp:
             assert "sub.run_residue.xvg" in files
         finally:
             os.chdir(original_cwd)
+
+    def test_dssp_no_conflict_keeps_dotted_base(
+        self, dssp_fixtures_path, tmp_path, monkeypatch
+    ):
+        """Without conflicts the requested dotted base is kept unchanged."""
+        dssp_file = os.path.join(dssp_fixtures_path, "2023dssp.dat")
+        monkeypatch.chdir(tmp_path)
+
+        dssp(MockParameters(input=[dssp_file], output="run.1.xpm"))()
+
+        assert set(os.listdir(tmp_path)) == {
+            "run.1.xpm",
+            "run.1_sc.xvg",
+            "run.1_residue.xvg",
+        }
+
+    @pytest.mark.parametrize("existing_suffix", ["_sc.xvg", "_residue.xvg"])
+    def test_dssp_existing_sibling_uses_one_timestamped_base(
+        self, dssp_fixtures_path, tmp_path, monkeypatch, existing_suffix
+    ):
+        """A conflict on one xvg renames all three outputs to one clean base."""
+        dssp_file = os.path.join(dssp_fixtures_path, "2023dssp.dat")
+        monkeypatch.chdir(tmp_path)
+        old_file = tmp_path / f"run.1{existing_suffix}"
+        sentinel = "keep the existing secondary structure file\n"
+        old_file.write_text(sentinel, encoding="utf-8")
+
+        dssp(MockParameters(input=[dssp_file], output="run.1.xpm"))()
+
+        assert old_file.read_text(encoding="utf-8") == sentinel
+        new_files = set(os.listdir(tmp_path)) - {old_file.name}
+        assert len(new_files) == 3, new_files
+        base = self._single_output_base(new_files)
+        assert re.fullmatch(r"run\.1_\d{14}", base), base
+        assert "_sc_" not in base and "_residue_" not in base
+        reference = self._run_reference(dssp_file, tmp_path / "reference")
+        self._assert_matches_reference(tmp_path, base, reference)
+
+    def test_dssp_full_conflict_uses_one_timestamped_base(
+        self, dssp_fixtures_path, tmp_path, monkeypatch
+    ):
+        """When all three outputs exist, all three move to the same new base."""
+        dssp_file = os.path.join(dssp_fixtures_path, "2023dssp.dat")
+        monkeypatch.chdir(tmp_path)
+        sentinels = {
+            "run.1.xpm": "old xpm\n",
+            "run.1_sc.xvg": "old sc\n",
+            "run.1_residue.xvg": "old residue\n",
+        }
+        for name, text in sentinels.items():
+            (tmp_path / name).write_text(text, encoding="utf-8")
+
+        dssp(MockParameters(input=[dssp_file], output="run.1.xpm"))()
+
+        for name, text in sentinels.items():
+            assert (tmp_path / name).read_text(encoding="utf-8") == text
+        new_files = set(os.listdir(tmp_path)) - set(sentinels)
+        assert len(new_files) == 3, new_files
+        base = self._single_output_base(new_files)
+        assert re.fullmatch(r"run\.1_\d{14}", base), base
+        reference = self._run_reference(dssp_file, tmp_path / "reference")
+        self._assert_matches_reference(tmp_path, base, reference)
+
+    def test_dssp_timestamp_collision_appends_counter(
+        self, dssp_fixtures_path, tmp_path, monkeypatch
+    ):
+        """If the timestamped base is taken too, a counter keeps outputs unique."""
+        dssp_file = os.path.join(dssp_fixtures_path, "2023dssp.dat")
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(
+            other_commands_module,
+            "time",
+            types.SimpleNamespace(
+                strftime=lambda fmt, t=None: "20261218160000",
+                localtime=lambda: None,
+            ),
+        )
+        old_file = tmp_path / "run.1_sc.xvg"
+        old_file.write_text("old sc\n", encoding="utf-8")
+        collision = tmp_path / "run.1_20261218160000.xpm"
+        collision.write_text("collision xpm\n", encoding="utf-8")
+
+        dssp(MockParameters(input=[dssp_file], output="run.1.xpm"))()
+
+        assert old_file.read_text(encoding="utf-8") == "old sc\n"
+        assert collision.read_text(encoding="utf-8") == "collision xpm\n"
+        new_files = set(os.listdir(tmp_path)) - {old_file.name, collision.name}
+        assert len(new_files) == 3, new_files
+        base = self._single_output_base(new_files)
+        assert base == "run.1_20261218160000_2", base
+        reference = self._run_reference(dssp_file, tmp_path / "reference")
+        self._assert_matches_reference(tmp_path, base, reference)
 
     def test_dssp_with_labels(self, dssp_fixtures_path, tmp_path):
         """Test dssp with custom labels."""

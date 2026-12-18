@@ -178,6 +178,26 @@ class TestDispatchVisualizer:
             )
         assert err.value.message == "custom message"
 
+    def test_returning_on_error_raises_runtime_error(self):
+        """on_error must raise; a callback that returns triggers RuntimeError."""
+        records = new_records()
+        mapping = {"matplotlib": make_recorder("matplotlib", records)}
+        command = Command()
+        command.parm = FakeParm(engine="unknown")
+        reported = []
+
+        def returning_on_error(message):
+            reported.append(message)
+
+        with pytest.raises(RuntimeError, match="on_error must raise"):
+            dispatch_visualizer(
+                command.parm, mapping, {"x": 1}, returning_on_error
+            )
+
+        assert reported == ["wrong selection of plot engine"]
+        assert records["calls"] == []
+        assert records["final"] == []
+
 
 class TestAmberDispatchLine:
     """amberHelpers.dispatch_line must keep selecting Line* classes with ValueError."""
@@ -236,6 +256,14 @@ XVG_SHOW_KWARGS = {
     "legend_location",
     "legend_ncol",
 }
+
+XVG_LINE_ENGINES = [
+    ("matplotlib", "LineMatplotlib"),
+    ("term", "LineTerminal"),
+    ("plotly", "LinePlotly"),
+    ("plotext", "LinePlotext"),
+    ("gnuplot", "LineGnuplot"),
+]
 
 
 class TestXvgEngineDispatch:
@@ -367,6 +395,191 @@ class TestXvgEngineDispatch:
         assert call["kwargs"]["noshow"] is True
         assert records["final"] == []
 
+    @pytest.mark.parametrize(("engine", "class_name"), XVG_LINE_ENGINES)
+    def test_xvg_compare(self, monkeypatch, engine, class_name):
+        records = new_records()
+        monkeypatch.setattr(
+            xvgCommands, class_name, make_recorder(class_name, records)
+        )
+        parm = DispatchParameters(
+            input=[fixture_path("xvg", "gyrate.xvg")],
+            columns=[[1]],
+            engine=engine,
+            output="compare.png",
+            noshow=True,
+        )
+
+        xvgCommands.xvg_compare(parm)()
+
+        assert len(records["calls"]) == 1
+        call = records["calls"][0]
+        assert call["name"] == class_name
+        assert call["args"] == ()
+        assert len(call["kwargs"]["data_list"]) == 1
+        assert call["kwargs"]["origins"] == []
+        assert records["final"] == [
+            {"name": class_name, "outfig": "compare.png", "noshow": True}
+        ]
+
+    @pytest.mark.parametrize(("engine", "class_name"), XVG_LINE_ENGINES)
+    def test_xvg_show_distribution(self, monkeypatch, engine, class_name):
+        records = new_records()
+        monkeypatch.setattr(
+            xvgCommands, class_name, make_recorder(class_name, records)
+        )
+        parm = DispatchParameters(
+            input=[fixture_path("xvg", "gyrate.xvg")],
+            columns=[[1]],
+            engine=engine,
+            output="distribution.png",
+            noshow=True,
+        )
+
+        xvgCommands.xvg_show_distribution(parm)()
+
+        assert len(records["calls"]) == 1
+        call = records["calls"][0]
+        assert call["name"] == class_name
+        assert call["args"] == ()
+        assert call["kwargs"]["title"] == "XVG Distribution"
+        assert len(call["kwargs"]["data_list"]) == 1
+        assert records["final"] == [
+            {"name": class_name, "outfig": "distribution.png", "noshow": True}
+        ]
+
+    @pytest.mark.parametrize(
+        ("engine", "class_name"),
+        [
+            ("matplotlib", "ScatterMatplotlib"),
+            ("term", "ScatterTerminal"),
+            ("plotly", "ScatterPlotly"),
+            ("plotext", "ScatterPlotext"),
+            ("gnuplot", "ScatterGnuplot"),
+        ],
+    )
+    def test_xvg_show_scatter(self, monkeypatch, engine, class_name):
+        records = new_records()
+        monkeypatch.setattr(
+            xvgCommands, class_name, make_recorder(class_name, records)
+        )
+        parm = DispatchParameters(
+            input=[fixture_path("xvg", "gyrate.xvg")],
+            columns=[[1, 2]],
+            engine=engine,
+            output="scatter.png",
+            noshow=True,
+        )
+
+        xvgCommands.xvg_show_scatter(parm)()
+
+        assert len(records["calls"]) == 1
+        call = records["calls"][0]
+        assert call["name"] == class_name
+        assert call["args"] == ()
+        assert len(call["kwargs"]["data_list"]) == 1
+        assert call["kwargs"]["color_list"] == [None]
+        assert records["final"] == [
+            {"name": class_name, "outfig": "scatter.png", "noshow": True}
+        ]
+
+    @pytest.mark.parametrize(
+        ("engine", "class_name"),
+        [
+            ("matplotlib", "StackMatplotlib"),
+            ("term", "StackTerminal"),
+            ("plotly", "StackPlotly"),
+            ("gnuplot", "StackGnuplot"),
+        ],
+    )
+    def test_xvg_show_stack_non_plotext(self, monkeypatch, engine, class_name):
+        records = new_records()
+        monkeypatch.setattr(
+            xvgCommands, class_name, make_recorder(class_name, records)
+        )
+        parm = DispatchParameters(
+            input=[fixture_path("xvg", "gyrate.xvg")],
+            columns=[[1, 2]],
+            engine=engine,
+            output="stack.png",
+            noshow=True,
+        )
+
+        xvgCommands.xvg_show_stack(parm)()
+
+        assert len(records["calls"]) == 1
+        call = records["calls"][0]
+        assert call["name"] == class_name
+        assert call["args"] == ()
+        assert len(call["kwargs"]["data_list"]) == 2
+        assert call["kwargs"]["data_list"] != call["kwargs"]["highs"]
+        assert records["final"] == [
+            {"name": class_name, "outfig": "stack.png", "noshow": True}
+        ]
+
+    @pytest.mark.parametrize(
+        ("engine", "class_name"),
+        [
+            ("matplotlib", "BarMatplotlib"),
+            ("term", "BarTerminal"),
+            ("plotly", "BarPlotly"),
+            ("plotext", "BarPlotext"),
+            ("gnuplot", "BarGnuplot"),
+        ],
+    )
+    def test_xvg_ave_bar(self, monkeypatch, engine, class_name):
+        records = new_records()
+        monkeypatch.setattr(
+            xvgCommands, class_name, make_recorder(class_name, records)
+        )
+        parm = DispatchParameters(
+            input=[
+                [
+                    fixture_path("xvg", "bar_0_0.xvg"),
+                    fixture_path("xvg", "bar_0_1.xvg"),
+                ],
+                [
+                    fixture_path("xvg", "bar_1_0.xvg"),
+                    fixture_path("xvg", "bar_1_1.xvg"),
+                ],
+            ],
+            columns=[[1]],
+            engine=engine,
+            output="ave_bar.png",
+            noshow=True,
+            end=100,
+        )
+
+        xvgCommands.xvg_ave_bar(parm)()
+
+        assert len(records["calls"]) == 1
+        call = records["calls"][0]
+        assert call["name"] == class_name
+        assert call["args"] == ()
+        assert len(call["kwargs"]["data_list"]) == 2
+        assert len(call["kwargs"]["stds_list"]) == 2
+        assert len(call["kwargs"]["xtitles"]) == 1
+        assert len(call["kwargs"]["legends"]) == 2
+        assert records["final"] == [
+            {"name": class_name, "outfig": "ave_bar.png", "noshow": True}
+        ]
+
+
+XPM_SHOW_KWARGS = {
+    "data_list",
+    "xdata_list",
+    "ydata_list",
+    "legends",
+    "color_list",
+    "fig_type",
+    "cmap",
+    "legend_location",
+    "legend_ncol",
+    "xlabel",
+    "ylabel",
+    "zlabel",
+    "title",
+}
+
 
 class TestXpmEngineDispatch:
     """xpm_show must keep its engine/mode selection and special engine handling."""
@@ -441,6 +654,166 @@ class TestXpmEngineDispatch:
         with pytest.raises(DITError) as err:
             xpmCommands.xpm_show(parm)()
         assert err.value.message == "wrong selection of plot engine"
+
+    @pytest.mark.parametrize(
+        ("engine", "mode", "interpolation", "class_name"),
+        [
+            ("matplotlib", None, "nearest", "ImshowMatplotlib"),
+            ("matplotlib", "imshow", None, "ImshowMatplotlib"),
+            ("term", None, "nearest", "ImshowTerminal"),
+            ("term", "imshow", None, "ImshowTerminal"),
+        ],
+    )
+    def test_xpm_show_imshow_sets_interpolation(
+        self, monkeypatch, engine, mode, interpolation, class_name
+    ):
+        records = new_records()
+        monkeypatch.setattr(
+            xpmCommands, class_name, make_recorder(class_name, records)
+        )
+        parm = DispatchParameters(
+            input=[fixture_path("xpm", "gibbs.xpm")],
+            engine=engine,
+            mode=mode,
+            interpolation=interpolation,
+            output="xpm.png",
+            noshow=True,
+        )
+
+        xpmCommands.xpm_show(parm)()
+
+        assert len(records["calls"]) == 1
+        call = records["calls"][0]
+        assert call["name"] == class_name
+        assert call["args"] == ()
+        assert XPM_SHOW_KWARGS <= set(call["kwargs"])
+        assert "interpolation" in call["kwargs"]
+        assert call["kwargs"]["interpolation"] == interpolation
+        assert call["kwargs"]["fig_type"] == "Continuous"
+        assert call["kwargs"]["legend_location"] == "outside"
+        assert records["final"] == [
+            {"name": class_name, "outfig": "xpm.png", "noshow": True}
+        ]
+
+    @pytest.mark.parametrize(
+        ("engine", "mode", "class_name"),
+        [
+            ("matplotlib", "pcolormesh", "PcolormeshMatplotlib"),
+            ("matplotlib", "3d", "ThreeDimensionMatplotlib"),
+            ("matplotlib", "contour", "ContourMatplotlib"),
+            ("term", "pcolormesh", "PcolormeshTerminal"),
+            ("term", "3d", "ThreeDimensionTerminal"),
+            ("term", "contour", "ContourTerminal"),
+        ],
+    )
+    def test_xpm_show_matrix_modes_do_not_set_interpolation(
+        self, monkeypatch, engine, mode, class_name
+    ):
+        records = new_records()
+        monkeypatch.setattr(
+            xpmCommands, class_name, make_recorder(class_name, records)
+        )
+        parm = DispatchParameters(
+            input=[fixture_path("xpm", "gibbs.xpm")],
+            engine=engine,
+            mode=mode,
+            interpolation=None,
+            output="xpm.png",
+            noshow=True,
+        )
+
+        xpmCommands.xpm_show(parm)()
+
+        assert len(records["calls"]) == 1
+        call = records["calls"][0]
+        assert call["name"] == class_name
+        assert call["args"] == ()
+        assert XPM_SHOW_KWARGS <= set(call["kwargs"])
+        assert "interpolation" not in call["kwargs"]
+        assert call["kwargs"]["fig_type"] == "Continuous"
+        assert records["final"] == [
+            {"name": class_name, "outfig": "xpm.png", "noshow": True}
+        ]
+
+    @pytest.mark.parametrize(
+        ("mode", "class_name"),
+        [
+            (None, "PcolormeshPlotly"),
+            ("pcolormesh", "PcolormeshPlotly"),
+            ("3d", "ThreeDimensionPlotly"),
+            ("contour", "ContourPlotly"),
+        ],
+    )
+    def test_xpm_show_plotly_branch_kwargs(
+        self, monkeypatch, mode, class_name
+    ):
+        records = new_records()
+        monkeypatch.setattr(
+            xpmCommands, class_name, make_recorder(class_name, records)
+        )
+        parm = DispatchParameters(
+            input=[fixture_path("xpm", "gibbs.xpm")],
+            engine="plotly",
+            mode=mode,
+            interpolation=None,
+            output="xpm.png",
+            noshow=True,
+        )
+
+        xpmCommands.xpm_show(parm)()
+
+        assert len(records["calls"]) == 1
+        call = records["calls"][0]
+        assert call["name"] == class_name
+        assert call["args"] == ()
+        assert XPM_SHOW_KWARGS <= set(call["kwargs"])
+        assert "interpolation" not in call["kwargs"]
+        assert call["kwargs"]["fig_type"] == "Continuous"
+        assert call["kwargs"]["legend_location"] == "outside"
+        assert call["kwargs"]["cmap"] is None
+        assert len(call["kwargs"]["data_list"]) > 0
+        assert records["final"] == [
+            {"name": class_name, "outfig": "xpm.png", "noshow": True}
+        ]
+
+    @pytest.mark.parametrize(
+        ("mode", "expected_mode"),
+        [
+            (None, "imshow"),
+            ("imshow", "imshow"),
+            ("3d", "3d"),
+            ("contour", "contour"),
+        ],
+    )
+    def test_xpm_show_gnuplot_branch_mode_and_kwargs(
+        self, monkeypatch, mode, expected_mode
+    ):
+        records = new_records()
+        monkeypatch.setattr(
+            xpmCommands, "ImshowGnuplot", make_recorder("ImshowGnuplot", records)
+        )
+        parm = DispatchParameters(
+            input=[fixture_path("xpm", "gibbs.xpm")],
+            engine="gnuplot",
+            mode=mode,
+            interpolation=None,
+            output="xpm.png",
+            noshow=True,
+        )
+
+        xpmCommands.xpm_show(parm)()
+
+        assert len(records["calls"]) == 1
+        call = records["calls"][0]
+        assert call["name"] == "ImshowGnuplot"
+        assert call["args"] == (expected_mode,)
+        assert XPM_SHOW_KWARGS <= set(call["kwargs"])
+        assert "interpolation" not in call["kwargs"]
+        assert call["kwargs"]["fig_type"] == "Continuous"
+        assert len(call["kwargs"]["data_list"]) > 0
+        assert records["final"] == [
+            {"name": "ImshowGnuplot", "outfig": "xpm.png", "noshow": True}
+        ]
 
 
 class TestDatMatrixEngineDispatch:
@@ -524,3 +897,80 @@ class TestDatMatrixEngineDispatch:
         with pytest.raises(DITError) as err:
             datCommands.dat_matrix(parm)()
         assert err.value.message == "wrong selection of plot engine"
+
+    @pytest.mark.parametrize(
+        ("engine", "mode", "interpolation", "class_name"),
+        [
+            ("matplotlib", None, "nearest", "ImshowMatplotlib"),
+            ("matplotlib", "imshow", None, "ImshowMatplotlib"),
+            ("term", None, "nearest", "ImshowTerminal"),
+            ("term", "imshow", None, "ImshowTerminal"),
+        ],
+    )
+    def test_dat_matrix_imshow_sets_interpolation(
+        self, monkeypatch, engine, mode, interpolation, class_name
+    ):
+        records = new_records()
+        monkeypatch.setattr(
+            datCommands, class_name, make_recorder(class_name, records)
+        )
+        parm = DispatchParameters(
+            input=[fixture_path("amber", "cpptraj", "matrix_2d.dat")],
+            engine=engine,
+            mode=mode,
+            interpolation=interpolation,
+            output="matrix.png",
+            noshow=True,
+        )
+
+        datCommands.dat_matrix(parm)()
+
+        assert len(records["calls"]) == 1
+        call = records["calls"][0]
+        assert call["name"] == class_name
+        assert call["args"] == ()
+        assert "interpolation" in call["kwargs"]
+        assert call["kwargs"]["interpolation"] == interpolation
+        assert len(call["kwargs"]["data_list"]) > 0
+        assert records["final"] == [
+            {"name": class_name, "outfig": "matrix.png", "noshow": True}
+        ]
+
+    @pytest.mark.parametrize(
+        ("engine", "mode", "class_name"),
+        [
+            ("matplotlib", "pcolormesh", "PcolormeshMatplotlib"),
+            ("matplotlib", "3d", "ThreeDimensionMatplotlib"),
+            ("matplotlib", "contour", "ContourMatplotlib"),
+            ("term", "pcolormesh", "PcolormeshTerminal"),
+            ("term", "3d", "ThreeDimensionTerminal"),
+            ("term", "contour", "ContourTerminal"),
+        ],
+    )
+    def test_dat_matrix_matrix_modes_do_not_set_interpolation(
+        self, monkeypatch, engine, mode, class_name
+    ):
+        records = new_records()
+        monkeypatch.setattr(
+            datCommands, class_name, make_recorder(class_name, records)
+        )
+        parm = DispatchParameters(
+            input=[fixture_path("amber", "cpptraj", "matrix_2d.dat")],
+            engine=engine,
+            mode=mode,
+            interpolation=None,
+            output="matrix.png",
+            noshow=True,
+        )
+
+        datCommands.dat_matrix(parm)()
+
+        assert len(records["calls"]) == 1
+        call = records["calls"][0]
+        assert call["name"] == class_name
+        assert call["args"] == ()
+        assert "interpolation" not in call["kwargs"]
+        assert len(call["kwargs"]["data_list"]) > 0
+        assert records["final"] == [
+            {"name": class_name, "outfig": "matrix.png", "noshow": True}
+        ]

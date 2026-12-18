@@ -34,7 +34,7 @@ from Visualizer.Visualizer_terminal import (
 class xpm_show(Command):
     """
     Visualize the xpm file.
-    DIT support 4 plot engines (matplotlib, plotly, gnuplot, and plotext) and several modes to plot xpm into figures. 4 modes for matplotlib (imshow which is default, pcolormesh, 3d, and contour), and 3 modes for plotly and gnuplot (pcolormesh which is default, 3d, and contour). Plotext only support plotting simple and small size xpm in gray.
+    DIT supports 5 plot engines (matplotlib, term, plotly, gnuplot, and plotext) and several modes to plot xpm into figures. 4 modes are supported for matplotlib and term (imshow which is default, pcolormesh, 3d, and contour), 3 modes for plotly (pcolormesh which is default, 3d, and contour), and 3 modes for gnuplot (imshow which is default, 3d, and contour; when `-m pcolormesh` is given for gnuplot, it is drawn as imshow). Plotext only supports plotting simple and small size xpm in gray.
     Modes imshow and pcolormesh mainly show the matrix of xpm. For `Continuous` type xpms, matplotlib, plotly and gnuplot will NOT use its original colors, and the colormaps of each engine will be used. For matploblib and plotly, you can set colormaps by `-cmap`. For `Discrete` type of xpms, only pcolormesh of matploblib will NOT use its original colors. But you can set colors by mplstyle file or other style files.For the methods using its original colors, you can set colors by directly modifing the xpm file.
     Mode 3d mainly plot a 3d figure for `Continuous` xpm. Mode contour plot a contour figure for `Continuous` xpm. Also, you can set colormaps by `-cmap`.
     You can perform INTERPOLATION to data by specifing `-ip`.
@@ -82,7 +82,7 @@ class xpm_show(Command):
         -zmax, --zmax (optional)
                 specify the max value of colorbar to show
         -m, --mode (optional)
-                specify the mode of visualization: imshow, pcolormesh, 3d, contour
+                specify the mode of visualization: pcolormesh, 3d, contour. imshow is the default mode for matplotlib and term when -m is omitted, and is not a valid value for -m
         -eg, --engine (optional)
                 specify the plot engine: matplotlib (default), term (inline terminal image), plotly, gnuplot, plotext
         -cmap, --colormap (optional)
