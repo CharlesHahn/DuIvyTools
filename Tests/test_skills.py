@@ -43,7 +43,7 @@ EVALS_FILE = SKILL_DIR / "evals" / "evals.json"
 #: `dit web` is a special CLI entry, deliberately not listed in ``DIT.cmds``.
 WEB_COMMAND = "web"
 SKILLS_COMMAND = "skills"
-EXPECTED_VERSION_MARKER = "Target: DuIvyTools v0.7.x"
+EXPECTED_VERSION_MARKER = "Target: DuIvyTools v0.8.x"
 OLD_ENGINE_LIST = "matplotlib,plotly,gnuplot,plotext"
 ALLOWED_FRONTMATTER_KEYS = {
     "name",

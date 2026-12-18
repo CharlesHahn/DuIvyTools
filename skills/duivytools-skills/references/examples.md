@@ -1,6 +1,6 @@
 # DuIvyTools 使用示例
 
-本文件的命令都按 DuIvyTools v0.7.x 的 CLI 核对过。能对应仓库 fixture 的示例直接用 `Tests/fixtures/` 路径；其余用 `a.xvg` 等占位名。换成自己的文件时保持同样的列/组结构。
+本文件的命令都按 DuIvyTools v0.8.x 的 CLI 核对过。能对应仓库 fixture 的示例直接用 `Tests/fixtures/` 路径；其余用 `a.xvg` 等占位名。换成自己的文件时保持同样的列/组结构。
 
 > 先读 `dit <command> -h`，再看本文件。示例里的列号是 DIT 的 0-based 列号；`-b` 是行号，不是时间。
 
@@ -76,7 +76,7 @@ dit xvg_compare \
 **为什么不能用 `xvg_show`**：
 
 - `xvg_show` 没有列选择；它会把每个文件的所有数值列都画出来。
-- 给它传列选择 flag 不会报错，但会被忽略。
+- 给它传列选择 flag（如 `-c`）会在派发前被拒绝并 exit 2，并提示改用 `xvg_compare`。
 - 多文件时 `xvg_show` 还会每个文件单独出一张图，不是叠加。
 
 **验证**：
@@ -110,7 +110,7 @@ dit xvg_compare -f Tests/fixtures/xvg/gyrate.xvg -c 1,2,3,4 \
 - 要“全部列” → `xvg_show`。
 - 要“指定列” → `xvg_compare`，即使只有一个文件。
 - 要“多文件叠加” → `xvg_compare`。
-- 不要给 `xvg_show` 传 `-c`；它不会选列。
+- 不要给 `xvg_show` 传 `-c`；它没有列选择，传了会被拒绝并 exit 2。
 
 ---
 
@@ -179,7 +179,7 @@ dit xvg_show -f energy.xvg   -ys 0.239 -y "Energy (kcal/mol)" -ns -o energy_all_
 
 - `-ys 0.239` 只乘 Y 数据；X 不变。
 - 必须同时改 `-y` 标签；DIT 不会自动改。
-- 只想画一列时用 `xvg_compare -c`；不要给 `xvg_show` 加列选择 flag。
+- 只想画一列时用 `xvg_compare -c`；不要给 `xvg_show` 加列选择 flag（会被拒绝并 exit 2）。
 
 ---
 
@@ -324,7 +324,7 @@ dit xvg_show_stack -f dssp_sc.xvg -c 2-7 -x "Time (ps)" -y "Residues" -ns -o dss
 
 - 默认不给 `-c` 时，y 轴残基编号自动 1..N。
 - 要自定义残基编号时，`-c` 的数量必须等于矩阵行数；范围左闭右开。932 个残基要 `1-933`。
-- `-o` 只控制 base 名；三个输出都要检查。
+- `-o` 只控制 base 名（去掉扩展名，保留文件名中的点：`-o sub.run.xpm` 生成 `sub.run.xpm`、`sub.run_sc.xvg`、`sub.run_residue.xvg`）；三个输出都要检查。
 - `dssp` 是转换，不是绘图；不要再传 `-eg`。
 
 比较两个 DSSP 矩阵时，不要用 `xpm_diff` 做“差值图”；DSSP 是离散状态，索引相减没有物理意义。可以并排看两个矩阵，或用 `xvg_show_stack` 看含量变化。
@@ -352,7 +352,7 @@ dit xpm_show -f Tests/fixtures/xpm/gibbs.xpm -m 3d \
 
 要点：
 
-- 不写 `-m` 就是 imshow；`-m imshow` 会被 argparse 拒绝。
+- 不写 `-m` 就是 imshow；`-m imshow` 不是合法值，会被 argparse 拒绝（exit 2）。
 - `-xmin/-xmax/-ymin/-ymax` 是矩阵像素索引，不是残基号。
 - 连续矩阵用 `-cmap`；离散矩阵（DSSP）优先保留原始颜色。
 - 两个连续矩阵做差：
@@ -386,7 +386,7 @@ dit dat_matrix -f Tests/fixtures/amber/cpptraj/matrix_2d.dat --csv matrix.csv
 - `dat_matrix` 只接受一个输入文件。
 - 不要用 `dat_show` 画矩阵；它会报 `is a matrix; use dat_matrix`。
 - 反过来，非矩阵用 `dat_matrix` 会报 `is not a matrix; use dat_show`。
-- `-m imshow` 不是合法值；省略 `-m`。
+- `-m imshow` 不是合法值（invalid choice，exit 2）；省略 `-m`。
 - `dat_matrix` 不支持 plotext。
 
 ---
@@ -467,7 +467,7 @@ Get-ChildItem md*_rmsd.xvg | ForEach-Object {
 
 - 每次只给一个 `-o`；`xvg_show` 多文件会出多张图，共用 `-o` 会被改名。
 - 输出已存在时 DIT 不覆盖；脚本要接受时间戳改名，或先让用户清理。
-- 检查每个文件的 stderr：DIT 命令级错误退出码仍是 0。
+- 检查每个文件的退出码和 stderr：命令级错误（`Error ->`）退出码为 1；用法/参数值错误为 2。
 
 ---
 
@@ -528,11 +528,11 @@ dit xvg_show -f Tests/fixtures/xvg/rmsd.xvg -eg plotext
 
 | 错误意图 | 错误写法 | 正确写法 |
 |----------|----------|----------|
-| 只看某几列 | 给 `xvg_show` 传列选择 flag（不会报错，但被忽略） | `dit xvg_compare -f a.xvg -c 1,3` |
+| 只看某几列 | 给 `xvg_show` 传列选择 flag（会被拒绝并 exit 2） | `dit xvg_compare -f a.xvg -c 1,3` |
 | 多文件叠加 | `dit xvg_show -f a.xvg b.xvg`（每文件一张图） | `dit xvg_compare -f a.xvg b.xvg -c 1 1` |
 | 画矩阵 | `dit dat_show -f matrix.dat` | `dit dat_matrix -f matrix.dat` |
 | 画序列 | `dit dat_matrix -f series.dat` | `dit dat_show -f series.dat` |
-| 指定 imshow | `-m imshow` | 不写 `-m` |
+| 指定 imshow | `-m imshow`（invalid choice，exit 2） | 不写 `-m` |
 | plotly 存 PNG | `-eg plotly -o fig.png` | `-eg plotly -o fig.html` |
 | gnuplot 出图 | `-eg gnuplot -ns -o fig.png` | 去掉 `-ns` |
 | plotext 存文件 | `-eg plotext -o fig.png` | 换 matplotlib/plotly/term |
@@ -550,22 +550,24 @@ dit xvg_show -f Tests/fixtures/xvg/rmsd.xvg -eg plotext
 ## 运行后验证
 
 ```bash
-# 1. 看退出码（0 也可能失败；2 通常是参数错误）
+# 1. 看退出码（0 成功；1 命令级错误；2 用法/参数值错误）
 dit xvg_compare -f a.xvg b.xvg -c 1 1 -ns -o compare.png
 echo "exit=$?"
 
-# 2. 看 stderr 是否有命令级错误
-#    Error -> ... / CRITICAL -> ...
+# 2. 看 stderr
+#    命令级错误：Error -> ... / CRITICAL -> ...（退出码 1）
+#    用法错误：does not accept / invalid choice / unrecognized arguments（退出码 2）
 
 # 3. 看输出是否真的生成、是否被改名
 ls -l compare.png compare_*.png 2>/dev/null
 ```
 
-DIT 的命令级 `error()` 会打印 `Error ->` 后 `sys.exit()`，退出码仍是 0。因此：
+DIT 的退出码约定：
 
-- 退出码 0 + stderr 有 `Error ->` = 失败。
-- 退出码 0 + stderr 有 `only the first ... used` / `ignored` / `failed to pair ...` = 输入或参数被部分忽略，修正后重跑。
-- 退出码 2 + `invalid choice` = flag/参数值不合法，重读 `dit <command> -h`。
+- 退出码 0 + 没有 `Error ->` / `CRITICAL ->` = 成功。
+- 退出码 1 + stderr 有 `Error ->` / `CRITICAL ->` = 命令级失败（例如文件不存在、列越界、引擎不支持、矩阵/序列用错命令），按错误提示修正后重跑。
+- 退出码 2 + `does not accept` / `invalid choice` / `unrecognized arguments` = 用法/参数值错误（例如给 `xvg_show` 传 `-c`、写 `-m imshow`、把长选项写成缩写），重读 `dit <command> -h`。
+- 退出码 0 + stderr 有 `only the first ... used` / `ignored` / `failed to pair ...` = 输入或参数被部分忽略，修正后重跑（这些仍是警告，不改变退出码）。
 - 退出码 0 + 没报错 + 输出文件不存在 = 检查 `-ns`/`-o`/引擎组合（例如 plotext 不能存文件、plotly 只写 HTML、gnuplot `-ns` 只写脚本）。
 
-如果结果和请求不符，先检查 flag 是否在该命令的 help 里；不在就是被静默忽略了，不要靠“再试一次”猜。
+如果结果和请求不符，先检查 flag 是否在该命令的 help 里；不属于该命令的 flag 会在派发前被拒绝并 exit 2。命令成功但结果不符时，检查列号、行号与单位语义，不要靠“再试一次”猜。

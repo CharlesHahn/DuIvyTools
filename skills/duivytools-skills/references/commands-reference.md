@@ -1,8 +1,8 @@
 # DuIvyTools 命令契约参考
 
-本文件按命令给出**输入类型、最小正确调用、常用参数、输出/引擎限制、常见错误**。它回答“这条命令能不能做这件事、参数会不会被忽略”，不替代 `dit <command> -h`。
+本文件按命令给出**输入类型、最小正确调用、常用参数、输出/引擎限制、常见错误**。它回答“这条命令能不能做这件事、哪些参数属于这条命令”，不替代 `dit <command> -h`。
 
-> 版本：DuIvyTools v0.7.x。CLI 的全局参数解析器接受所有 flag，但命令只消费自己帮助里列出的 flag；未列出的会被静默忽略。先读 `dit <command> -h`，再用本文件对照语义。
+> 版本：DuIvyTools v0.8.x。CLI 仍用一个全局参数解析器接受所有 flag，但派发前按命令校验：传入该命令不读取的 flag 会打印 `Error -> <command> does not accept <flag>.` 并 exit 2，不再静默忽略；长选项必须写全名（`allow_abbrev=False`）。先读 `dit <command> -h`，再用本文件对照语义。
 
 ## 目录
 
@@ -56,6 +56,8 @@
 
 ## 全局参数模型
 
+> 退出码约定：成功 `0`；命令级 `Error ->`（如文件不存在、列越界、引擎不支持）`1`；用法/参数值错误（该命令不接受的 flag、未知选项、`invalid choice`）`2`。`dit --version` / `dit -V` 打印 `dit 0.8.0`。
+
 ### 输入与输出
 
 | 参数 | 语义 | 注意 |
@@ -82,7 +84,7 @@
 - 列号从 **0** 开始；第 0 列通常是 X 列。
 - `-c` 可以出现多次，每次是一组。多数多文件命令要求**组数 = 文件数**：`-f a.xvg b.xvg -c 1 1`。
 - 单文件选多列用**一组**：`-f a.xvg -c 1,3`。
-- 只有 help 里列出 `-c` 的命令才真正消费它。`xvg_show` 的 help 没有 `-c`；传了也不会报错，但会被忽略，仍然画全部数值列。
+- 只有 help 里列出 `-c` 的命令才接受它。`xvg_show` 的 help 没有 `-c`；传了会在派发前被拒绝并 exit 2（并提示改用 `xvg_compare`），不会出图。
 - `dat_show` 的 `-c` 不能选第 0 列；`agr_show` 的数据集索引从 1 开始；`ndx_add` 的原子索引从 1 开始。
 
 ### 行选择
@@ -124,7 +126,7 @@
 
 `-eg/--engine` 的全局可选值：`matplotlib`（默认）、`term`、`plotly`、`gnuplot`、`plotext`。每条命令实际支持哪些，见各命令和文末对照表。
 
-`-m/--mode` 的全局可选值：`withoutScatter`、`pcolormesh`、`3d`、`contour`、`AllAtoms`、`pdf`、`cdf`。**没有 `imshow`**：`-m imshow` 会被 argparse 直接拒绝。imshow 是“不写 `-m`”时的默认模式。
+`-m/--mode` 的全局可选值：`withoutScatter`、`pcolormesh`、`3d`、`contour`、`AllAtoms`、`pdf`、`cdf`。**没有 `imshow`**：`-m imshow` 会因 `invalid choice` 被 argparse 直接拒绝（exit 2）。imshow 是“不写 `-m`”时的默认模式。
 
 `-ip/-ipf` 是插值方法和倍数；`-cmap` 是 colormap；`--alpha` 是透明度。不同引擎/模式支持程度不同，见各命令。
 
@@ -180,7 +182,7 @@ dit xvg_show -f rmsd.xvg
 
 **常见错误/易混点**：
 
-- **`xvg_show` 不支持 `-c`。** 它没有列选择逻辑；传 `-c 1` 会“成功”但画出全部数值列。只画指定列必须改用 `xvg_compare`。
+- **`xvg_show` 不支持 `-c`。** 它没有列选择逻辑；传 `-c 1` 会在派发前被拒绝并 exit 2（stderr 为 `Error -> xvg_show does not accept --columns.`，并提示改用 `xvg_compare`）。只画指定列必须改用 `xvg_compare`。
 - 多文件想看叠加，用 `xvg_compare`。
 - 用户说“第 1 列”时，先确认是 DIT 的 0-based 第 1 列（第二个文件列），还是口语的“第一列数据”。
 
@@ -262,7 +264,7 @@ dit xvg_ave -f rmsd.xvg
 
 - `-b` 是行号，不是时间。
 - `-o` 写的是文本表，不是图片；不要写 `.png`。
-- 没有 `-c`；传了会被静默忽略。
+- 没有 `-c`；传了会被拒绝并 exit 2。
 
 **示例**：
 
@@ -562,7 +564,7 @@ dit xvg_rama -f rama.xvg
 **常见错误/易混点**：
 
 - 不要用 `xvg_show` 代替；`xvg_rama` 需要 phi/psi 两列并做区域统计。
-- `-c` 不是它的参数；传了会被忽略。
+- `-c` 不是它的参数；传了会被拒绝并 exit 2。
 
 **示例**：
 
@@ -597,7 +599,7 @@ dit xpm_show -f dccm.xpm
 
 **常用参数**：
 
-- `-m`：`pcolormesh`、`3d`、`contour`；不写 `-m` 即 imshow。**`-m imshow` 会被 argparse 拒绝**。
+- `-m`：`pcolormesh`、`3d`、`contour`；不写 `-m` 即 imshow。**`-m imshow` 不是合法值，会被 argparse 拒绝（exit 2）**。
 - `-cmap`：连续矩阵用；离散矩阵优先保留原始颜色，matplotlib 的 pcolormesh 会改用 cmap。
 - `-zmin/-zmax`：颜色条范围。
 - `-xmin/-xmax/-ymin/-ymax`：矩阵像素索引裁剪，不是坐标值。
@@ -613,7 +615,7 @@ dit xpm_show -f dccm.xpm
 
 **常见错误/易混点**：
 
-- `-m imshow` 不是合法值；省略 `-m` 即可。
+- `-m imshow` 不是合法值（invalid choice，exit 2）；省略 `-m` 即可。
 - 把 `-xmin` 当残基号：它是矩阵列索引。
 - 对 DSSP 用 `-cmap` 再解释颜色：只有部分引擎/模式会按 colormap 重映射。
 
@@ -855,7 +857,7 @@ dit dat_matrix -f matrix.dat
 
 **常用参数**：
 
-- `-m`：`pcolormesh`、`3d`、`contour`；不写即 imshow；**`-m imshow` 会被拒绝**。
+- `-m`：`pcolormesh`、`3d`、`contour`；不写即 imshow；**`-m imshow` 不是合法值，会被 argparse 拒绝（exit 2）**。
 - `-cmap`、`-zmin/-zmax`。
 - `-xmin/-xmax/-ymin/-ymax`：像素/索引裁剪。
 - `-ip/-ipf`：插值；matplotlib imshow 用 imshow 自己的方法，其它模式用 scipy 的 `linear`/`cubic`/`quintic`。
@@ -871,7 +873,7 @@ dit dat_matrix -f matrix.dat
 
 - 矩阵识别是启发式的：表头数值 + 方阵/首列 1..N 会被判为矩阵。若一个长表被误判，先看 `dat_matrix -h` 和文件头，再决定是否改用 `dat_show`。
 - `-xmin` 等是索引，不是残基号/坐标值。
-- `-m imshow` 不是合法值；省略 `-m`。
+- `-m imshow` 不是合法值（invalid choice，exit 2）；省略 `-m`。
 
 **示例**：
 
@@ -1024,7 +1026,7 @@ dit ndx_show -f index.ndx
 
 **常用参数**：
 
-- 只有 `-f` 是实际参数；其它全局 flag（`-o`、`-eg`、`-c`）会被静默忽略。
+- 只有 `-f` 是实际参数；`-eg` 会被接受但不生效；其它全局 flag（`-o`、`-c` 等）会被拒绝并 exit 2。
 
 **输出/引擎限制**：
 
@@ -1075,7 +1077,7 @@ dit mdp_gen -o nvt.mdp
 
 - 把 `-o my_nvt.mdp` 当成“自定义输出名”；DIT 只接受内置模板名，会告警并退回列表。
 - 不带 `-o` 时以为会生成默认模板；实际只打印列表。
-- `-f` 不参与该命令；传了会被静默忽略。
+- 除 `-eg`（接受但不生效）与 `-o` 外，`-f`、`-c` 等其它 flag 都会被拒绝并 exit 2。
 
 **示例**：
 
@@ -1163,6 +1165,7 @@ printf 'Protein\n' | dit find_center -f complex.gro index.ndx
 - `-m AllAtoms` 不是“用所有原子算中心”。
 - 输入 `.pdb` 会报没有 `.gro`。
 - 交互式提示在自动化里必须用管道喂入。
+- 只接受 `-f`、`-m`（以及不生效的 `-eg`）；传 `-o`、`-c` 等其它 flag 会被拒绝并 exit 2。
 
 **示例**：
 
@@ -1229,7 +1232,7 @@ dit dssp -f dssp.dat -o dssp.xpm
 - `-o` 只控制 base 名；三个输出文件都要检查。
 - 已存在同名输出时加时间戳；三个文件会一起改名。
 
-`-o dssp.xpm` 会把扩展名截掉，base 为 `dssp`；默认 base 为 `dit_dssp_gmx2023`。
+`-o` 用 `splitext` 去掉扩展名作为 base，保留文件名中的点：`-o dssp.xpm` → base `dssp`；`-o sub.run.xpm` → `sub.run.xpm`、`sub.run_sc.xvg`、`sub.run_residue.xvg`。默认 base 为 `dit_dssp_gmx2023`。
 
 **常用参数**：
 

@@ -1,15 +1,15 @@
 ---
 name: duivytools-skills
-description: "DuIvyTools (dit) 命令行 MD 分析与绘图指南。只要用户要分析或可视化 GROMACS XVG/XPM/NDX、cpptraj .dat 或 Grace .agr/.xmgr，画 RMSD/RMSF/能量/氢键/回转半径/DCCM/FEL/DSSP/Ramachandran，运行 dit 命令，选择 matplotlib/term/plotly/gnuplot/plotext 引擎，或使用 dit web 本地工作台，就用本 skill。它也适用于用户只说文件类型、说“画图/比较/统计/转换”而未点名工具，或需要判断该用哪条 dit 命令、如何选列/换单位/验证输出时；即使没有直接说 DuIvyTools 也应主动触发。覆盖 DuIvyTools v0.7.x 的 27 个命令与 web 入口。"
+description: "DuIvyTools (dit) 命令行 MD 分析与绘图指南。只要用户要分析或可视化 GROMACS XVG/XPM/NDX、cpptraj .dat 或 Grace .agr/.xmgr，画 RMSD/RMSF/能量/氢键/回转半径/DCCM/FEL/DSSP/Ramachandran，运行 dit 命令，选择 matplotlib/term/plotly/gnuplot/plotext 引擎，或使用 dit web 本地工作台，就用本 skill。它也适用于用户只说文件类型、说“画图/比较/统计/转换”而未点名工具，或需要判断该用哪条 dit 命令、如何选列/换单位/验证输出时；即使没有直接说 DuIvyTools 也应主动触发。覆盖 DuIvyTools v0.8.x 的 27 个命令与 web 入口。"
 ---
 
 # DuIvyTools (dit)
 
-> **Target: DuIvyTools v0.7.x**
+> **Target: DuIvyTools v0.8.x**
 >
-> DIT 的 CLI 只有一个全局参数解析器：**每个命令在语法上都接受全部 flag**，但命令只读取自己帮助里列出的那些。未列出的 flag 不会报错，会被静默忽略。因此“命令没报错”不等于“参数生效了”；`dit <command> -h` 是判断某个 flag 是否属于该命令的第一手依据。
+> DIT 的 CLI 只有一个全局参数解析器，但派发前会按命令校验参数：传入不属于该命令的 flag 会打印 `Error -> <command> does not accept <flag>.` 并 **exit 2**，不再静默忽略。长选项必须写全名（argparse `allow_abbrev=False`，如 `--columns` 不能缩写）。退出码：成功 `0`；命令级错误（`Error ->`）`1`；用法/参数值错误 `2`。`dit <command> -h` 仍是判断某个 flag 是否属于该命令的第一手依据。
 
-本技能解决六件事：识别输入、把目标映射到命令、构造最小命令、选对输出/引擎、发现失败或参数被忽略、在需要时读对参考文件。
+本技能解决六件事：识别输入、把目标映射到命令、构造最小命令、选对输出/引擎、发现失败或参数被拒绝、在需要时读对参考文件。
 
 
 ## 安装这个技能
@@ -35,7 +35,7 @@ cp -r skills/duivytools-skills .agents/skills/duivytools-skills
 
 按下面的顺序获取事实；越靠前越权威：
 
-1. 当前安装版本的 `dit <command> -h`。先运行 `dit` 或 `dit -h` 确认版本，再查具体命令。
+1. 当前安装版本的 `dit <command> -h`。先运行 `dit --version`（或 `dit` / `dit -h`）确认版本，再查具体命令。
 2. 本 skill 的决策表与命令契约（本文件与 references）。
 3. 输入文件头与最小样例。
 4. 源码（`DIT.py`、`Commands/*.py`）只用于维护 DIT，不用于推断 CLI 行为。
@@ -45,11 +45,12 @@ help 与 skill/文档冲突时，以 help 为准。不要通过阅读 DIT 源码
 
 ### 版本检查（先做）
 
-先运行 `dit` 或 `dit -h` 看 banner 和命令清单。技能目标是 **v0.7.x**；如果实际版本更旧：
+先运行 `dit --version`（或 `dit` / `dit -h`）看版本和命令清单。技能目标是 **v0.8.x**；如果实际版本更旧：
 
+- `dit --version` / `dit -V` 可能不存在；传入不属于该命令的 flag 可能仍被静默忽略，命令级错误也可能仍以 0 退出；`dssp -o` 可能按首个点截断文件名；
 - `dat_show` / `dat_matrix` / `agr_show`、`dit web`、`-eg term`、plotly HTML 可能不存在或行为不同，不要假设它们可用；
-- 不要用 `dito` 代替：v0.7.0 起不再提供旧版 `dito` 入口；
-- 对普通命令，以已安装版本的 `dit <command> -h` 为准，并明确告诉用户版本不匹配；需要 v0.7 功能时先安装或升级。
+- 不要用 `dito` 代替：v0.7.0 起不再提供旧版 `dito` 入口，v0.8.x 同样没有；
+- 对普通命令，以已安装版本的 `dit <command> -h` 为准，并明确告诉用户版本不匹配；需要 v0.8 功能时先安装或升级。
 
 
 ## 不要替代 DIT
@@ -79,7 +80,7 @@ DIT 没有对应能力时，停下来说明缺口，并询问用户是否允许�
 
 | 输入 | 语义 | 首选命令 | 不要做 |
 |------|------|----------|--------|
-| `.xvg` | GROMACS 曲线（时间序列、RMSD、Rg、能量、RMSF 等） | `xvg_show`（全部列）、`xvg_compare`（选列/叠加）、`xvg_ave`（统计）、`xvg_show_distribution`（分布） | 把 `-c` 传给 `xvg_show`；它会被静默忽略 |
+| `.xvg` | GROMACS 曲线（时间序列、RMSD、Rg、能量、RMSF 等） | `xvg_show`（全部列）、`xvg_compare`（选列/叠加）、`xvg_ave`（统计）、`xvg_show_distribution`（分布） | 把 `-c` 传给 `xvg_show`；会被拒绝并 exit 2（改用 `xvg_compare`） |
 | `.xvg`（`gmx rama`） | phi/psi 二面角 | `xvg_rama` | 用 `xvg_show` 当 Ramachandran 图 |
 | `.xvg`（`gmx do_dssp -sc`） | 二级结构含量时间序列 | `xvg_show_stack`（堆积）或 `xvg_show` | 用 `xpm_show` 读 xvg |
 | `.xpm` | 矩阵：DCCM、FEL、DSSP、氢键 occupancy | `xpm_show` | 当曲线画；`xpm_diff` 仅对连续矩阵有意义 |
@@ -111,7 +112,7 @@ DIT 没有对应能力时，停下来说明缺口，并询问用户是否允许�
 | 多个 XVG 合并成一个 XVG | `xvg_combine -f a.xvg b.xvg -c 0,1 1 -o out.xvg` | 行数必须一致；首列只应出现一次 |
 | Ramachandran 图 | `xvg_rama -f rama.xvg` | 只支持 matplotlib/term/plotly |
 | 蛋白-配体相互作用能 | `xvg_energy_compute -f prolig.xvg pro.xvg lig.xvg` | 三文件都必须恰好 5 列且表头顺序固定 |
-| XPM 矩阵显示 | `xpm_show -f dccm.xpm` | 不写 `-m` 就是 imshow；`-m imshow` 反而被拒绝 |
+| XPM 矩阵显示 | `xpm_show -f dccm.xpm` | 不写 `-m` 就是 imshow；`-m imshow` 不是合法值，会被拒绝（exit 2） |
 | XPM 转 CSV / DAT | `xpm2csv` / `xpm2dat` | 纯转换，不绘图 |
 | 两个 XPM 差值 / 对角拼接 | `xpm_diff` / `xpm_merge` | 尺寸要一致；差值只对连续矩阵有物理意义 |
 | cpptraj 序列/表格 | `dat_show -f rmsd.dat` | 默认全部数值 Y；第 0 列是 X 且不能选 |
@@ -121,7 +122,7 @@ DIT 没有对应能力时，停下来说明缺口，并询问用户是否允许�
 | 生成/查看样式文件 | `show_style [-eg plotly]` | 不带 `-o` 会写出默认样式文件；`-o` 必须是随包文件名 |
 | 几何中心 | `find_center -f complex.gro [ligand.ndx]` | 带 ndx 会从 stdin 询问组名；管道输入避免挂起 |
 | 协方差 ASCII 转 DCCM | `dccm_ascii -f covar.dat -o dccm.xpm` | `-o` 必填；输出是连续 XPM |
-| GROMACS 2023 DSSP 转换 | `dssp -f dssp.dat -o dssp.xpm` | 输出 `.xpm` + 两个 `.xvg`；`-o` 的扩展名会被截掉 |
+| GROMACS 2023 DSSP 转换 | `dssp -f dssp.dat -o dssp.xpm` | 输出 `.xpm` + 两个 `.xvg`；`-o` 去掉扩展名作 base，保留文件名中的点 |
 | 索引组增/拆/看 | `ndx_add` / `ndx_split` / `ndx_show` | 原子编号 1-based；组编号 0-based |
 | 浏览器里操作 | `dit web` | 只有 matplotlib 和 plotly；不提供 term/gnuplot/plotext |
 
@@ -212,27 +213,26 @@ DIT 的索引很容易错，先复述再写命令：
 1. **读 help。** `dit <command> -h`；全局参数用 `dit -h`；Web 用 `dit web --help`。不要凭记忆写 flag。
 2. **确认输入。** 文件存在、后缀匹配、不是空文件；`.dat` 先看头几行判断 series/table/matrix/covar/dssp。
 3. **确认语义。** 第 0 列是什么？列号是 0-based 还是用户口语的 1-based？单位是什么？`-b` 要的是行号还是时间？
-4. **确认命令能选列。** 只有 help 里有 `-c, --columns` 的命令才选列。`xvg_show` 的 help 没有 `-c`；传了也会被全局解析器接受，然后静默忽略。
+4. **确认命令能选列。** 只有 help 里有 `-c, --columns` 的命令才选列。`xvg_show` 的 help 没有 `-c`；传了会在派发前被拒绝并 exit 2，并提示改用 `xvg_compare`。
 5. **先写最小命令。** 不加装饰参数，先验证命令、文件、列号能跑通，再加标签/引擎/输出。
 6. **决定输出去向。** 自动化用 `-ns -o`；终端人看用 `-eg term`；分享交互图用 `-eg plotly -ns -o figure.html`；不想记参数用 `dit web`。
 
 ## 执行后验证
 
-DIT 的错误处理有一个关键特性：**命令级的 `self.error()` 打印 `Error -> ...` 后调用 `sys.exit()`，退出码仍是 0**。只有 argparse 的参数错误才会返回 2。因此不能只看退出码。
+DIT 的退出码分三类：成功 `0`；命令级 `self.error()`（如文件不存在、列越界、引擎不支持）打印 `Error -> ...` 后 **exit 1**；用法/参数值错误（该命令不接受的 flag、未知选项、`invalid choice`）由 argparse 或派发前校验拒绝，**exit 2**。
 
 运行后依次检查：
 
-1. **退出码。** `0` 只说明进程正常结束；`2` 通常是 flag/参数值不合法，重读 help。
-2. **stderr。** 搜索 `Error ->` 和 `CRITICAL ->`；即使退出码 0，出现这些行就是失败。成功时通常有 `Info -> ... successfully`。`Warning ->` 也要读：`only the first ... used`、`ignored`、`failed to pair ...` 往往表示输入/参数被部分忽略或图例错位，不要当成成功。
+1. **退出码。** `0` 成功；`1` 是命令级错误（stderr 有 `Error ->`）；`2` 是用法/参数值错误（该命令不接受的 flag、未知选项、`invalid choice`），重读 help。
+2. **stderr。** 失败时搜索 `Error ->` 和 `CRITICAL ->`（通常伴随退出码 1）。成功时通常有 `Info -> ... successfully`。`Warning ->` 也要读：`only the first ... used`、`ignored`、`failed to pair ...` 仍是警告，往往表示输入/参数被部分忽略或图例错位，不要当成成功。
 3. **输出文件。** 如果写了 `-o`，确认文件存在且非空；如果看到 “already in current directory, save to ...”，用改名后的路径。
-4. **参数是否被消费。** 结果与请求不符时，回到 `dit <command> -h` 对照：这个 flag 在该命令的 help 里吗？没有就是被忽略了。
+4. **参数是否被接受。** 传入不属于该命令的 flag 会在派发前被拒绝并 exit 2；命令成功但结果不符时，回到 `dit <command> -h` 对照列号、行号与单位语义。
 5. **图是否可信。** 轴标签和单位是否被换算改对？列数/图例数是否匹配？矩阵是否被误当曲线？离散 DSSP 是否被做了差值？
 
 出现以下任一情况，停止并重新查 help，不要“再试一个参数”：
 
-- 退出码 2、`invalid choice`、`unrecognized arguments`；
-- 命令级 `Error ->`，例如 `is a matrix; use dat_matrix`、`is not a matrix; use dat_show`，以及选列越界/选第 0 列的错误；
-- flag 不在该命令 help 里，但命令仍然“成功”；
+- 退出码 2、`does not accept`、`invalid choice`、`unrecognized arguments`；
+- 退出码 1 且命令级 `Error ->`，例如 `is a matrix; use dat_matrix`、`is not a matrix; use dat_show`，以及选列越界/选第 0 列的错误；
 - stderr 出现 `only the first ... used`、`ignored`、`failed to pair ...`，说明输入/参数被部分忽略；
 - 输出文件不存在、为空，或实际文件名被时间戳改名；
 - 用户要的列/单位/图型与结果明显不符。
@@ -245,7 +245,7 @@ DIT 的错误处理有一个关键特性：**命令级的 `self.error()` 打印 
 | 多文件叠加 | `xvg_show -f a.xvg b.xvg` | `xvg_compare -f a.xvg b.xvg -c 1 1` |
 | cpptraj 矩阵 | `dat_show -f matrix.dat` | `dat_matrix -f matrix.dat` |
 | 非矩阵 `.dat` | `dat_matrix -f series.dat` | `dat_show -f series.dat` |
-| 显式指定 imshow | `-m imshow` | 不写 `-m`；imshow 是默认值 |
+| 显式指定 imshow | `-m imshow` | 不写 `-m`；imshow 是默认值，`imshow` 不在 `-m` 的合法值里（exit 2） |
 | plotly 存 PNG | `-eg plotly -o a.png` | `-eg plotly -o a.html` |
 | gnuplot 只要脚本 | `-eg gnuplot -ns -o a.png` | 想要图片就不要加 `-ns` |
 | plotext 存文件 | `-eg plotext -o a.png` | 换 matplotlib/plotly/term；plotext 不能保存 |
@@ -260,7 +260,7 @@ DIT 的错误处理有一个关键特性：**命令级的 `self.error()` 打印 
 
 - `xvg_show`：一个文件里的**全部**数值列；多文件时每文件一张图；没有列选择。
 - `xvg_compare`：**必须**用 `-c` 选列；单文件选列、多文件叠加都用它；多文件时 `-c` 组数等于文件数。
-- 用户说“只画第 1 列”“只画 RMSD 那一列”“把三条轨迹叠一起”，都应落到 `xvg_compare`。**`xvg_show -c` 是错误用法**：`-c` 会被静默忽略，输出仍是全部数值列。
+- 用户说“只画第 1 列”“只画 RMSD 那一列”“把三条轨迹叠一起”，都应落到 `xvg_compare`。**`xvg_show -c` 是错误用法**：`-c` 不属于 `xvg_show`，会在派发前被拒绝并 exit 2（提示改用 `xvg_compare`），不会出图。
 
 **`dat_show` vs `dat_matrix`**
 
@@ -270,7 +270,7 @@ DIT 的错误处理有一个关键特性：**命令级的 `self.error()` 打印 
 
 **`xpm_show` / `dat_matrix` 的 mode 与 engine**
 
-- `imshow` 是 matplotlib/term/gnuplot 的默认模式，**不能显式写 `-m imshow`**；不写 `-m` 即可。
+- `imshow` 是 matplotlib/term/gnuplot 的默认模式，**不能显式写 `-m imshow`**；不写 `-m` 即可（`imshow` 不在 argparse 的 choices 里，会以 invalid choice 拒绝并 exit 2）。
 - `plotext` 不支持 `dat_matrix`，`xvg_box_compare` 也不支持；`xpm_show` 的 plotext 只适合小矩阵，且忽略 `-cmap`/插值。
 - plotly 的 `imshow` 会落到 pcolormesh；gnuplot 的 `pcolormesh` 会落到 imshow。要精确控制时优先 matplotlib。
 
@@ -286,6 +286,7 @@ DIT 的错误处理有一个关键特性：**命令级的 `self.error()` 打印 
 ## 验证安装
 
 ```bash
+dit --version       # 版本（dit 0.8.0）
 dit                 # 命令清单
 dit -h              # 全局参数
 dit xvg_show -h     # 单命令契约
