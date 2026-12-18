@@ -107,7 +107,10 @@ Others:
     ndx_split             : split one index group into several groups
     ndx_show              : show the groupnames of index file
 Web:
-    web                   : start the local web interface
+    web                   : start the local web interface (dit web --help)
+
+Agent:
+    skills : install the bundled agent skill into ./.agents/skills
 
 You can type `dit <command> -h` for detailed help messages about each command, like: `dit xvg_show -h`.
 

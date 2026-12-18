@@ -147,6 +147,9 @@ Others:
 Web:
     web                   : start the local web interface (dit web --help)
 
+Agent:
+    skills : install the bundled agent skill into ./.agents/skills
+
 You can type `dit <command> -h` for detailed help messages about each command, like: `dit xvg_show -h`.
 
 All possible parameters could be inspected by `dit -h` or `dit --help`.
@@ -367,7 +370,7 @@ $ dit xpm_show -h
     Mode 3d mainly plot a 3d figure for `Continuous` xpm. Mode contour plot a contour figure for `Continuous` xpm. Also, you can set colormaps by `-cmap`.
     You can perform INTERPOLATION to data by specifing `-ip`.
     For imshow of matplotlib, the interpolation method was using the interpolation method of imshow function of matplobli, and there are lots of interpolation methods could be selected. If you do not know the names of interpolation methods, simply specify `-ip hhh`, then the error message will show you all names of interpolation methods for you to choose.
-    For any other engines or modes, DIT use `scipy.interpolate.interp2d` to do the interpolation, so the methods for you to choose is `linear`, `cubic`, and `quintic`. Also, `-ip hhh` trick works. For this interpolation methods, you need to define a `--interpolation_fold` (default to 10).
+    For any other engines or modes, DIT use `scipy.interpolate.RectBivariateSpline` to do the interpolation, so the methods for you to choose is `linear`, `cubic`, and `quintic`. Also, `-ip hhh` trick works. For this interpolation methods, you need to define a `--interpolation_fold` (default to 10).
     DIT support performing xpm cutting by `-xmin`, `-xmax`, `-ymin`, and `-ymax`, like only show 100*100 pixels from a 132*10000 DSSP xpm by setting `-xmin 100 -xmax 200 -ymin 200 -ymax 300`.
 
     :Parameters:
@@ -684,7 +687,7 @@ dit xvg_rama -f rama.xvg
 
 对于**Discrete**类型的xpm文件，matplotlib的imshow，以及plotly和gnuplot的pcolormesh模式都是使用xpm本身的颜色进行绘图。对于**Continuous**类型的xpm文件，则是都调用colormap进行着色。colormap可以在命令行里进行设置，也可以通过各自绘图引擎的格式控制进行设置。
 
-用户可以对数据进行插值，一般是对Continuous类型的xpm图片进行插值，但是DIT并不做限制，因而需要**用户自己保证出图的物理意义**。对于matplotlib的imshow，使用的插值方式是imshow函数内置的插值方式，不知道写什么参数的话，随便赋值，比如说`-ip hhh`，出来的报错信息里就会列出你当前matplotlib的imshow函数支持哪些插值方式。对于其它的模式，则使用scipy的interp2d进行插值，同时用户还可以通过`-ipf`设置插值倍数。
+用户可以对数据进行插值，一般是对Continuous类型的xpm图片进行插值，但是DIT并不做限制，因而需要**用户自己保证出图的物理意义**。对于matplotlib的imshow，使用的插值方式是imshow函数内置的插值方式，不知道写什么参数的话，随便赋值，比如说`-ip hhh`，出来的报错信息里就会列出你当前matplotlib的imshow函数支持哪些插值方式。对于其它的模式，则使用scipy的RectBivariateSpline进行插值，同时用户还可以通过`-ipf`设置插值倍数。
 
 DIT还支持使用`-xmin`、`-xmax`、`-ymin`、`-ymax`对图片进行切割，只显示被选中的区域。注意这里赋值使用的是图片横竖像素的index。
 
@@ -706,7 +709,7 @@ dit xpm_show -f fel.xpm -cmap Blues_r -ip bilinear
 
 ![dit_xpm_show_fel2](static/dit_xpm_show_fel2.png)
 
-```dit
+```bash
 dit xpm_show -f fel.xpm -m pcolormesh -ip linear -ipf 5 -cmap Greys_r
 ```
 
@@ -894,7 +897,7 @@ dit mdp_gen -o nvt.mdp
 dit show_style
 dit show_style -eg plotly
 dit show_style -eg gnuplot 
-dit show_style -eg plotly -o DIT_plotly.json
+dit show_style -eg plotly -o dit_plotly.json
 ```
 
 
@@ -903,7 +906,7 @@ dit show_style -eg plotly -o DIT_plotly.json
 
 `find_center`命令主要用于寻找gro文件中组分的几何中心。
 用户可以通过指定索引文件和索引组以寻找特定组的几何中心。如果参数中不包括索引文件，则默认寻找整个gro文件所有原子的几何中心。
-`-m AllAtoms`参数的意思是是否在全体原子中寻找指定原子组的几何中心。有的时候，距离指定原子组的几何中心最近的原子不一定出现在该组中，所以加了这么个参数。
+`-m AllAtoms`参数表示在所有原子中寻找距离指定原子组几何中心最近的原子，而不是只在指定组内寻找；几何中心本身仍由指定组计算。有的时候，距离指定原子组的几何中心最近的原子不一定出现在该组中，所以加了这么个参数。
 
 ```bash
 dit find_center -f test.gro
@@ -925,7 +928,7 @@ dit dccm_ascii -f covar.dat -o dccm.xpm
 
 ### dssp
 
-该命令和DIT v0.4.8中的`dssp`命令完全不同，该命令读取GROMACS2023的`dssp`命令生成的dat文件，并处理成GROMACS2022及更老版本中常见的DSSP的xpm和sc.xvg文件。
+该命令和DIT v0.4.8中的`dssp`命令完全不同，该命令读取GROMACS2023的`dssp`命令生成的dat文件，并处理成GROMACS2022及更老版本中常见的DSSP输出：一个`.xpm`文件和两个`.xvg`文件（`<base>_sc.xvg`记录各二级结构随时间的残基数，`<base>_residue.xvg`记录各残基在各二级结构中的帧数统计）。`-o`用于指定输出文件名，DIT会去掉其扩展名作为`<base>`并保留文件名中的其它点，例如`-o run.1.xpm`会生成`run.1.xpm`、`run.1_sc.xvg`和`run.1_residue.xvg`；不指定`-o`时`<base>`为`dit_dssp_gmx2023`。
 
 ```bash
 dit dssp -f dssp.dat -o dssp.xpm
@@ -953,6 +956,16 @@ dit ndx_add -al lig mol -c 1-10-3,11-21 21-42
 dit ndx_split -f index.ndx -al 1 2
 dit ndx_split -f index.ndx -al Protein 2
 dit ndx_split -f index.ndx -al Protein 2 -o test.ndx
+```
+
+
+
+### ndx_show
+
+读取`.ndx`索引文件，打印其中每个索引组的编号、组名和原子数。组编号从`0`开始计数；使用`-f/--input`指定文件，可以一次指定多个`.ndx`文件，DIT会按顺序依次打印。该命令只打印结果，不生成文件。
+
+```bash
+dit ndx_show -f index.ndx
 ```
 
 

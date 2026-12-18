@@ -149,6 +149,9 @@ Others:
 Web:
     web                   : start the local web interface (dit web --help)
 
+Agent:
+    skills : install the bundled agent skill into ./.agents/skills
+
 You can type `dit <command> -h` for detailed help messages about each command, like: `dit xvg_show -h`.
 
 All possible parameters could be inspected by `dit -h` or `dit --help`.
@@ -560,7 +563,7 @@ Visualize xpm files with five plotting engines (matplotlib, term, plotly, gnuplo
 
 For **Discrete** type xpm files, matplotlib's imshow and plotly/gnuplot's pcolormesh use original xpm colors. For **Continuous** type, colormap is applied. Colormap can be set via command line or style files.
 
-Interpolation is available. For matplotlib's imshow, uses built-in interpolation. For other modes, uses scipy's interp2d with `-ipf` for fold setting.
+Interpolation is available. For matplotlib's imshow, uses built-in interpolation. For other modes, uses scipy's RectBivariateSpline with `-ipf` for fold setting.
 
 Use `-xmin`, `-xmax`, `-ymin`, `-ymax` to crop the matrix by pixel index.
 
@@ -767,7 +770,7 @@ Generate style control files for different plotting engines. Place customized fi
 dit show_style
 dit show_style -eg plotly
 dit show_style -eg gnuplot 
-dit show_style -eg plotly -o DIT_plotly.json
+dit show_style -eg plotly -o dit_plotly.json
 ```
 
 
@@ -798,7 +801,7 @@ dit dccm_ascii -f covar.dat -o dccm.xpm
 
 ### dssp
 
-Read the dat file from GROMACS 2023's `dssp` command and convert it to the xpm and sc.xvg format from GROMACS 2022 and earlier versions.
+Read the dat file from GROMACS 2023's `dssp` command and convert it to the DSSP outputs from GROMACS 2022 and earlier versions: one `.xpm` file and two `.xvg` files (`<base>_sc.xvg` records the number of residues per secondary structure along time; `<base>_residue.xvg` records frame counts per residue and secondary structure). `-o` sets the output file name: DIT uses its extension-stripped name as `<base>` and preserves other dots in the name, so `-o run.1.xpm` produces `run.1.xpm`, `run.1_sc.xvg`, and `run.1_residue.xvg`; without `-o`, `<base>` is `dit_dssp_gmx2023`.
 
 ```bash
 dit dssp -f dssp.dat -o dssp.xpm
@@ -826,6 +829,16 @@ Split an index group evenly into multiple groups.
 dit ndx_split -f index.ndx -al 1 2
 dit ndx_split -f index.ndx -al Protein 2
 dit ndx_split -f index.ndx -al Protein 2 -o test.ndx
+```
+
+
+
+### ndx_show
+
+Read one or more GROMACS index files (`.ndx`) and print each group's number, name, and atom count. Group numbers are 0-based; use `-f/--input` to specify the file(s), and when several `.ndx` files are given they are all printed in order. The command only prints the result and writes no files.
+
+```bash
+dit ndx_show -f index.ndx
 ```
 
 

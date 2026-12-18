@@ -1016,7 +1016,7 @@ dit ndx_split -f index.ndx -al Protein 2 -o test.ndx
 
 ### ndx_show
 
-**输入**：一个 `.ndx`。
+**输入**：一个或多个 `.ndx`；每个文件依次打印。
 
 **最小调用**：
 
@@ -1030,7 +1030,7 @@ dit ndx_show -f index.ndx
 
 **输出/引擎限制**：
 
-- 只读并打印，不写文件，不绘图。
+- 只读并打印每个索引组的编号（0-based）、组名和原子数，不写文件，不绘图。
 - 组编号是 **0-based**；`find_center`、`ndx_split` 的交互/编号都以这个打印为准。
 
 **常见错误/易混点**：
