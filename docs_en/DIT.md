@@ -48,13 +48,13 @@ If you encounter any problems or have questions while using DIT, please create a
 
 You can also scan the QR code below to join the DuIvy Feishu (Lark) group:
 
-<img src="static/lark20261211-143428.png" alt="DuIvy Feishu group QR code" width="320">
+![DuIvy Feishu group QR code](../docs/static/feishu_qr.png)
 
 The QR code is permanent.
 
 You can also scan the QR code below to follow the DuIvy WeChat official account:
 
-<img src="static/gzh.jpg" alt="DuIvy WeChat official account QR code" width="320">
+![DuIvy WeChat official account QR code](../docs/static/wechat_qr.jpg)
 
 
 
