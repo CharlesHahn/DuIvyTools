@@ -35,13 +35,13 @@
 
 也可以直接扫描下方二维码加入 DuIvy 飞书交流群：
 
-<img src="static/lark20261211-143428.png" alt="DuIvy 飞书交流群二维码" width="320">
+![DuIvy 飞书交流群二维码](static/feishu_qr.png)
 
 该二维码永久有效。
 
 也可以关注「杜艾维」微信公众号：
 
-<img src="static/gzh.jpg" alt="杜艾维微信公众号二维码" width="320">
+![杜艾维微信公众号二维码](static/wechat_qr.jpg)
 
 
 
