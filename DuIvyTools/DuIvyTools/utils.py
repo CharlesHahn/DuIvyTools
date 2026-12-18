@@ -282,7 +282,7 @@ class Parameters(log):
                 "pdf",
                 "cdf",
             ],
-            help="additional parameter: 'withoutScatter' will NOT show scatter plot for 'xvg_box_compare'; 'imshow', 'pcolormesh', '3d', 'contour' were used for 'xpm_show' command; 'AllAtoms' were used for 'find_center' command; 'cdf' and 'pdf' are for 'xvg_show_distribution' command;",
+            help="additional parameter: 'withoutScatter' will NOT show scatter plot for 'xvg_box_compare'; for 'xpm_show' command, 'imshow' is the default mode when '-m' is omitted and is not accepted as a '-m' value, while 'pcolormesh', '3d', 'contour' are accepted by '-m'; 'AllAtoms' were used for 'find_center' command; 'cdf' and 'pdf' are for 'xvg_show_distribution' command;",
         )
         parser.add_argument(
             "-al",

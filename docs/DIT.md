@@ -1,9 +1,22 @@
-# DuIvyTools v0.7.0
+# DuIvyTools v0.8.0
 
 ![](static/cover.png)
 
 
 同学们好，欢迎阅读DuIvyTools的文档。DuIvyTools是一个基于命令行的MD分析工具，可以对MD结果文件（GROMACS的`.xvg`/`.xpm`、cpptraj的`.dat`、Grace的`.agr`）进行快速的可视化和分析。
+
+
+## v0.8.0 更新
+
+相较于v0.7.0，v0.8.0中有如下更新和改进：
+
+1. 统一退出码约定：成功为`0`，命令级错误（如文件缺失、列越界、引擎不支持）为`1`并在`stderr`输出`Error -> ...`，用法错误为`2`。
+2. 逐命令校验选项：每个命令只接受它实际读取的参数，传入未知或多余的选项（如`xvg_show -c 1`）会报用法错误并提示正确用法，不再静默忽略。
+3. 新增`dit --version` / `dit -V`，输出当前版本。
+4. `dssp -o`保留文件名中的点，例如`-o run.1.xpm`会生成`run.1.xpm`、`run.1_sc.xvg`和`run.1_residue.xvg`。
+5. 运行环境要求更新为Python >=3.11、matplotlib>=3.10、plotext<6。
+6. wheel不再包含`.pyc`缓存文件和已删除的旧模板，包内容由显式列表控制。
+7. 新增CI工作流，在Python 3.11/3.12/3.13上运行测试，并校验wheel内容与`dit --version`。
 
 
 ## v0.7.0 更新
@@ -92,7 +105,7 @@ cp -r skills/duivytools-skills .agents/skills/duivytools-skills
 /**    /**/**  /**/**/**   /** //***      /** **////** **////**/** **////
 /**    /**/**  /**/**//** /**   /**       /**/**   /**/**   /**/**//*****
 /**    ** /**  /**/** //****    **        /**/**   /**/**   /**/** /////**
-/*v0.7.0  //******/**  //**    **         /**//****** //****** *** ******
+/*v0.8.0  //******/**  //**    **         /**//****** //****** *** ******
 ///////    ////// //    //    //          //  //////   ////// /// //////
 
 DuIvyTools is a simple analysis and visualization tool for MD result files written by 杜艾维 (https://github.com/CharlesHahn/DuIvyTools).
@@ -249,11 +262,12 @@ options:
                         available for 'matplotlib'
   -m {withoutScatter,pcolormesh,3d,contour,AllAtoms,pdf,cdf}, --mode {withoutScatter,pcolormesh,3d,contour,AllAtoms,pdf,cdf}
                         additional parameter: 'withoutScatter' will NOT show
-                        scatter plot for 'xvg_box_compare'; 'imshow',
-                        'pcolormesh', '3d', 'contour' were used for 'xpm_show'
-                        command; 'AllAtoms' were used for 'find_center'
-                        command; 'cdf' and 'pdf' are for
-                        'xvg_show_distribution' command;
+                        scatter plot for 'xvg_box_compare'; for 'xpm_show'
+                        command, 'imshow' is the default mode when '-m' is
+                        omitted and is not accepted as a '-m' value, while
+                        'pcolormesh', '3d', 'contour' are accepted by '-m';
+                        'AllAtoms' were used for 'find_center' command; 'cdf'
+                        and 'pdf' are for 'xvg_show_distribution' command;
   -al ADDITIONAL_LIST [ADDITIONAL_LIST ...], --additional_list ADDITIONAL_LIST [ADDITIONAL_LIST ...]
                         additional parameters. Used to set xtitles for
                         'xvg_ave_bar'
@@ -322,6 +336,20 @@ options:
 `-ip` 是否对xpm文件进行插值，可以选择不同的插值方法。
 
 `-ipf` 如果执行了插值，指定插值的倍数，默认是10。
+
+### 退出码与选项校验
+
+`dit` 使用明确的退出码，便于脚本、CI 和 agent 判断运行结果：
+
+| 退出码 | 含义 |
+| --- | --- |
+| `0` | 命令成功完成 |
+| `1` | 命令级错误，如输入文件不存在、列越界、绘图引擎不支持等；`stderr` 仍输出 `Error -> ...` |
+| `2` | 用法错误，如向命令传入它不接受的选项、选项取值不合法或使用未知选项 |
+
+自 v0.8.0 起，每个命令只接受它实际读取的选项，不再静默忽略多余参数。例如 `xvg_show -c 1` 会报用法错误并提示改用 `xvg_compare`；可用 `dit <command> -h` 查看该命令接受的参数。
+
+`dit --version` 或 `dit -V` 输出当前版本，例如 `dit 0.8.0`。
 
 
 

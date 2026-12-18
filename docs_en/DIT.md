@@ -1,9 +1,22 @@
-# DuIvyTools v0.7.0
+# DuIvyTools v0.8.0
 
 ![](../docs/static/cover.png)
 
 
 Welcome to DuIvyTools documentation! DuIvyTools (DIT) is a command-line based tool for quick visualization and analysis of MD result files, including GROMACS `.xvg`/`.xpm`, cpptraj `.dat`, and Grace `.agr`.
+
+
+## What's New in v0.8.0
+
+Compared to v0.7.0, v0.8.0 includes the following updates and improvements:
+
+1. Clear exit-code contract: success exits `0`, command-level errors (missing files, out-of-range columns, unsupported engines) exit `1` with `Error -> ...` on `stderr`, and usage errors exit `2`.
+2. Per-command option validation: each command accepts only the options it actually reads; unknown or irrelevant options (for example `xvg_show -c 1`) fail with a usage error that points to the right usage instead of being silently ignored.
+3. Added `dit --version` / `dit -V`, which prints the current version.
+4. `dssp -o` preserves dots in file names: `-o run.1.xpm` produces `run.1.xpm`, `run.1_sc.xvg`, and `run.1_residue.xvg`.
+5. Updated runtime requirements to Python >=3.11, matplotlib>=3.10, and plotext<6.
+6. The wheel no longer ships `.pyc` caches or deleted legacy templates; package data is listed explicitly.
+7. Added a CI workflow that runs the test suite on Python 3.11/3.12/3.13 and verifies wheel contents and `dit --version`.
 
 
 ## What's New in v0.7.0
@@ -94,7 +107,7 @@ Type `dit` to see all available commands:
 /**    /**/**  /**/**/**   /** //***      /** **////** **////**/** **////
 /**    /**/**  /**/**//** /**   /**       /**/**   /**/**   /**/**//*****
 /**    ** /**  /**/** //****    **        /**/**   /**/**   /**/** /////**
-/*v0.7.0  //******/**  //**    **         /**//****** //****** *** ******
+/*v0.8.0  //******/**  //**    **         /**//****** //****** *** ******
 ///////    ////// //    //    //          //  //////   ////// /// //////
 
 DuIvyTools is a simple analysis and visualization tool for MD result files written by 杜艾维 (https://github.com/CharlesHahn/DuIvyTools).
@@ -250,12 +263,13 @@ options:
         the number of columns of legend, default to 1,
         available for 'matplotlib'
   -m {withoutScatter,pcolormesh,3d,contour,AllAtoms,pdf,cdf}, --mode {withoutScatter,pcolormesh,3d,contour,AllAtoms,pdf,cdf}
-        additional parameter: 'withoutScatter' will NOT show
-        scatter plot for 'xvg_box_compare'; 'imshow',
-        'pcolormesh', '3d', 'contour' were used for 'xpm_show'
-        command; 'AllAtoms' were used for 'find_center'
-        command; 'cdf' and 'pdf' are for
-        'xvg_show_distribution' command;
+                        additional parameter: 'withoutScatter' will NOT show
+                        scatter plot for 'xvg_box_compare'; for 'xpm_show'
+                        command, 'imshow' is the default mode when '-m' is
+                        omitted and is not accepted as a '-m' value, while
+                        'pcolormesh', '3d', 'contour' are accepted by '-m';
+                        'AllAtoms' were used for 'find_center' command; 'cdf'
+                        and 'pdf' are for 'xvg_show_distribution' command;
   -al ADDITIONAL_LIST [ADDITIONAL_LIST ...], --additional_list ADDITIONAL_LIST [ADDITIONAL_LIST ...]
         additional parameters. Used to set xtitles for
         'xvg_ave_bar'
@@ -322,6 +336,20 @@ options:
 `-ip`: Enable interpolation for xpm files.
 
 `-ipf`: Set interpolation fold (default: 10).
+
+### Exit Codes and Option Validation
+
+`dit` uses explicit exit codes so scripts, CI, and agents can tell success from failure:
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | The command succeeded |
+| `1` | Command-level error, such as a missing input file, an out-of-range column, or an unsupported plotting engine; `stderr` still reports `Error -> ...` |
+| `2` | Usage error, such as an option the command does not accept, an invalid choice, or an unknown option |
+
+Since v0.8.0, each command accepts only the options it actually reads instead of silently ignoring extra arguments. For example, `xvg_show -c 1` fails with a usage error that suggests `xvg_compare`; use `dit <command> -h` to see the options a command accepts.
+
+`dit --version` or `dit -V` prints the current version, for example `dit 0.8.0`.
 
 
 
