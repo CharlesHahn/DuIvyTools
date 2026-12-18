@@ -134,6 +134,66 @@ def _fenced_block_after(text, prompt):
     return match.group(1)
 
 
+def _collapse_whitespace(text):
+    return " ".join(text.split())
+
+
+_OPTION_START_RE = re.compile(r"^  (?=-)")
+_OPTION_FLAG_RE = re.compile(r"(?<![\w-])(--?[A-Za-z][A-Za-z0-9_-]*)")
+
+
+def _help_signature(text):
+    """Parse argparse help into (usage, preamble, {flags: description}).
+
+    Python 3.13 dedents ``__doc__`` and formats options as ``-f, --input``
+    instead of 3.12's ``-f INPUT [INPUT ...], --input INPUT [INPUT ...]``.
+    Comparing only normalized usage text, the preamble, and each option's
+    flag set plus description avoids those formatting differences while still
+    catching option or wording drift.
+    """
+    lines = text.strip("\n").splitlines()
+    assert lines and lines[0].startswith("usage:"), (
+        "help excerpt must start with 'usage:'"
+    )
+    index = 1
+    while index < len(lines) and lines[index].strip():
+        index += 1
+    usage = _collapse_whitespace("\n".join(lines[:index]))
+
+    try:
+        options_index = next(
+            i for i, line in enumerate(lines) if line.strip() == "options:"
+        )
+    except StopIteration:
+        raise AssertionError("help output is missing the 'options:' section")
+    preamble = _collapse_whitespace("\n".join(lines[index:options_index]))
+
+    entries = []
+    current = None
+    for line in lines[options_index + 1:]:
+        if _OPTION_START_RE.match(line):
+            if current is not None:
+                entries.append(current)
+            match = re.match(
+                r"^(?P<spec>-.*?)(?:\s{2,}(?P<desc>.*))?$", line[2:]
+            )
+            assert match, f"cannot parse option line: {line!r}"
+            flags = frozenset(_OPTION_FLAG_RE.findall(match.group("spec")))
+            assert flags, f"no option flags found in: {line!r}"
+            current = (flags, [match.group("desc") or ""])
+        elif line.strip():
+            assert current is not None, f"unexpected help line: {line!r}"
+            current[1].append(line.strip())
+    if current is not None:
+        entries.append(current)
+
+    options = {}
+    for flags, description in entries:
+        assert flags not in options, f"duplicate option entry: {sorted(flags)}"
+        options[flags] = _collapse_whitespace(" ".join(description))
+    return usage, preamble, options
+
+
 def test_command_sources_agree():
     """``DIT.cmds`` and ``COMMAND_FLAGS`` must list the same commands."""
     assert set(DIT().cmds) == set(COMMAND_FLAGS)
@@ -176,7 +236,7 @@ def test_docs_xpm_show_help_excerpt_matches_command_docstring():
     """The pasted ``$ dit xpm_show -h`` output must match the command help."""
     excerpt = _fenced_block_after(_read(DOCS[0]), "$ dit xpm_show -h")
     expected = "====== command: xpm_show ======\n" + DIT().classes["xpm_show"].__doc__
-    assert _normalized_block(excerpt) == _normalized_block(expected)
+    assert _collapse_whitespace(excerpt) == _collapse_whitespace(expected)
 
 
 def test_docs_dit_help_excerpt_matches_actual_output():
@@ -190,14 +250,48 @@ def test_docs_dit_help_excerpt_matches_actual_output():
         timeout=60,
     )
     assert proc.returncode == 0, proc.stderr
-    actual = " ".join(proc.stdout.split())
-    assert actual.startswith("usage: dit ")
+    actual = _help_signature(proc.stdout)
+    assert actual[0].startswith("usage: dit ")
     for path in DOCS:
         excerpt = _fenced_block_after(_read(path), "$ dit -h")
-        assert " ".join(excerpt.split()) == actual, (
-            f"{path.relative_to(REPO_ROOT)} $ dit -h excerpt drifted from "
-            "`COLUMNS=80 python DIT.py -h`"
+        documented = _help_signature(excerpt)
+        source = f"{path.relative_to(REPO_ROOT)} $ dit -h excerpt"
+        assert documented[0] == actual[0], f"{source} usage line drifted"
+        assert documented[1] == actual[1], f"{source} description drifted"
+        missing = set(actual[2]) - set(documented[2])
+        unexpected = set(documented[2]) - set(actual[2])
+        assert not missing and not unexpected, (
+            f"{source} option list drifted: "
+            f"missing={sorted(map(sorted, missing))}, "
+            f"unexpected={sorted(map(sorted, unexpected))}"
         )
+        for flags, description in actual[2].items():
+            assert documented[2][flags] == description, (
+                f"{source} help text drifted for {sorted(flags)}: "
+                f"docs={documented[2][flags]!r}, actual={description!r}"
+            )
+
+
+def test_help_comparison_detects_manual_drift():
+    """Synthetic wording, option, and usage edits must change the signature."""
+    excerpt = _fenced_block_after(_read(DOCS[0]), "$ dit -h")
+    baseline = _help_signature(excerpt)
+
+    changed_word = excerpt.replace(
+        "specify the input file or files", "specify the output file", 1
+    )
+    assert changed_word != excerpt
+    assert _help_signature(changed_word) != baseline
+
+    missing_option = re.sub(
+        r"^  -ns, --noshow[^\n]*\n", "", excerpt, count=1, flags=re.M
+    )
+    assert missing_option != excerpt
+    assert _help_signature(missing_option) != baseline
+
+    changed_usage = excerpt.replace("[-ns]", "[-nosh]", 1)
+    assert changed_usage != excerpt
+    assert _help_signature(changed_usage)[0] != baseline[0]
 
 
 def test_dit_mentions_ignore_ordinary_words():
