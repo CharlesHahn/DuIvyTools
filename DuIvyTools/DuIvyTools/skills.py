@@ -70,13 +70,13 @@ def install(project, force: bool = False) -> int:
     try:
         source = find_skill_source()
     except FileNotFoundError as error:
-        print(f"Error: {error}", file=sys.stderr)
+        print(f"Error -> {error}", file=sys.stderr)
         return 1
 
     project_path = Path(project).expanduser().resolve()
     if not project_path.is_dir():
         print(
-            f"Error: project directory does not exist: {project_path}",
+            f"Error -> project directory does not exist: {project_path}",
             file=sys.stderr,
         )
         return 1
@@ -86,7 +86,7 @@ def install(project, force: bool = False) -> int:
     exists = target.exists() or target.is_symlink()
     if exists and not force:
         print(
-            f"Error: {target} already exists, use `dit skills install --force` "
+            f"Error -> {target} already exists, use `dit skills install --force` "
             "to replace it.",
             file=sys.stderr,
         )
@@ -105,6 +105,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="dit skills",
         description="Manage the agent skill bundled with DuIvyTools.",
+        allow_abbrev=False,
     )
     subparsers = parser.add_subparsers(dest="command")
     install_parser = subparsers.add_parser(
@@ -114,6 +115,7 @@ def main(argv=None) -> int:
             "Install the bundled skill into "
             "<project>/.agents/skills/duivytools-skills."
         ),
+        allow_abbrev=False,
     )
     install_parser.add_argument(
         "--project",

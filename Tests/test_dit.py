@@ -17,6 +17,7 @@ SRC_PATH = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "DuIvy
 if SRC_PATH not in sys.path:
     sys.path.insert(0, SRC_PATH)
 
+import DIT as dit_module
 from DIT import DIT, main
 
 
@@ -99,15 +100,19 @@ class TestDITRun:
         captured = capsys.readouterr()
         assert "command: xvg_show" in captured.out
     
-    def test_run_help_for_invalid_command(self):
+    def test_run_help_for_invalid_command(self, capsys):
         """Test that run() with -h for invalid command shows error."""
         dit = DIT()
         
         with patch.object(sys, 'argv', ['dit', 'invalid_cmd', '-h']):
-            with pytest.raises(SystemExit):
+            with pytest.raises(SystemExit) as caught:
                 dit.run()
+        assert caught.value.code == 2
+        captured = capsys.readouterr()
+        assert "Error ->" in captured.err
+        assert "Wrong specification of command `invalid_cmd`" in captured.err
     
-    def test_run_invalid_command_shows_error(self):
+    def test_run_invalid_command_shows_error(self, capsys):
         """Test that run() with invalid command shows error."""
         dit = DIT()
         
@@ -117,8 +122,12 @@ class TestDITRun:
             mock_parm.cmd = 'invalid_command_xyz'
             MockParameters.return_value = mock_parm
             
-            with pytest.raises(SystemExit):
+            with pytest.raises(SystemExit) as caught:
                 dit.run()
+        assert caught.value.code == 2
+        captured = capsys.readouterr()
+        assert "Error ->" in captured.err
+        assert "invalid_command_xyz is not available" in captured.err
     
     def test_run_valid_command_executes(self, fixtures_path):
         """Test that run() with valid command executes successfully."""
@@ -161,6 +170,24 @@ class TestMainFunction:
         with patch.object(sys, 'argv', ['dit']):
             with pytest.raises(SystemExit):
                 main()
+
+
+# ============================================================================
+# Special entries
+# ============================================================================
+
+class TestRunWeb:
+    """Missing web dependencies are a runtime failure, not a traceback."""
+
+    def test_missing_dependencies_print_error_to_stderr(self, monkeypatch, capsys):
+        monkeypatch.setattr(dit_module, "WEB_DEPENDENCIES", ("missing_dependency_xyz",))
+        with pytest.raises(SystemExit) as caught:
+            dit_module._run_web([])
+        assert caught.value.code == 1
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "Error -> " in captured.err
+        assert "pip install DuIvyTools" in captured.err
 
 
 # ============================================================================

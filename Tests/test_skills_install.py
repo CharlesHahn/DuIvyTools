@@ -10,6 +10,8 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 SRC_PATH = os.path.realpath(
     os.path.join(os.path.dirname(__file__), "..", "DuIvyTools", "DuIvyTools")
 )
@@ -88,7 +90,9 @@ def test_install_refuses_existing_target_without_force(tmp_path, capsys):
 
     assert (target / "SKILL.md").read_text(encoding="utf-8") == "local change"
     assert (target / "local.txt").read_text(encoding="utf-8") == "keep me"
-    assert "already exists" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert err.startswith("Error -> ")
+    assert "already exists" in err
 
 
 def test_force_replaces_existing_target(tmp_path):
@@ -123,13 +127,33 @@ def test_install_never_writes_home(tmp_path, monkeypatch):
     assert _target(project).is_dir()
 
 
-def test_install_missing_project_fails_without_creating_it(tmp_path):
+def test_install_missing_project_fails_without_creating_it(tmp_path, capsys):
     """A missing project directory is an error, not a directory to create."""
     missing = tmp_path / "missing"
 
     assert skills.install(missing) != 0
 
     assert not missing.exists()
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("Error -> ")
+    assert "does not exist" in captured.err
+
+
+def test_install_missing_source_reports_error_prefix(monkeypatch, tmp_path, capsys):
+    """A broken installation reports the error with the unified prefix."""
+    project = tmp_path / "project"
+    project.mkdir()
+
+    def _missing():
+        raise FileNotFoundError(skills.INSTALL_HINT)
+
+    monkeypatch.setattr(skills, "find_skill_source", _missing)
+    assert skills.install(project) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == f"Error -> {skills.INSTALL_HINT}\n"
 
 
 def test_main_install_returns_zero(tmp_path):
@@ -191,3 +215,19 @@ def test_run_skills_entry_point(tmp_path):
     assert _run_skills(["install", "--project", str(project)]) == 0
 
     assert (_target(project) / "SKILL.md").is_file()
+
+
+def test_main_rejects_abbreviated_options(capsys):
+    """Grammar parsers do not accept abbreviated long options."""
+    with pytest.raises(SystemExit) as caught:
+        skills.main(["--hel"])
+    assert caught.value.code == 2
+    assert "unrecognized arguments: --hel" in capsys.readouterr().err
+
+
+def test_install_rejects_abbreviated_flags(capsys):
+    """The install subcommand also rejects abbreviated long options."""
+    with pytest.raises(SystemExit) as caught:
+        skills.main(["install", "--proj", "somewhere"])
+    assert caught.value.code == 2
+    assert "unrecognized arguments: --proj" in capsys.readouterr().err

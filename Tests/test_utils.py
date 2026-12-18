@@ -280,11 +280,72 @@ class TestParameters:
             parm = Parameters()
             assert parm.interpolation_fold == 10
 
-    def test_parameters_negative_precision_error(self):
-        """Test that negative precision raises error."""
-        with patch('sys.argv', ['dit', 'xvg_show', '--x_precision', '-1']):
-            with pytest.raises(SystemExit):
+    @pytest.mark.parametrize("option", ["--x_precision", "--y_precision", "--z_precision"])
+    def test_parameters_negative_precision_error(self, option, capsys):
+        """Test that negative precision is a usage error with exit status 2."""
+        with patch('sys.argv', ['dit', 'xvg_show', option, '-1']):
+            with pytest.raises(SystemExit) as caught:
                 Parameters()
+        assert caught.value.code == 2
+        name = option.lstrip("-")
+        assert f"Error -> parameter '{name}' should not be a minus" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("value", ["abc", "1-2-3-4"])
+    def test_parameters_invalid_columns_is_a_usage_error(self, value, capsys):
+        """Malformed column selections are usage errors, not command failures."""
+        with patch('sys.argv', ['dit', 'xvg_compare', '-c', value]):
+            with pytest.raises(SystemExit) as caught:
+                Parameters()
+        assert caught.value.code == 2
+        assert "Error ->" in capsys.readouterr().err
+
+    def test_parameters_pre_dispatch_runs_before_value_validation(self):
+        """pre_dispatch sees the scanned flags before __check_convert runs."""
+        seen = {}
+
+        def pre_dispatch(parm):
+            seen["cmd"] = parm.cmd
+            seen["flags"] = set(parm.provided_flags)
+            raise SystemExit(2)
+
+        with patch('sys.argv', ['dit', 'xvg_compare', '-c', 'abc']):
+            with pytest.raises(SystemExit) as caught:
+                Parameters(pre_dispatch=pre_dispatch)
+        assert caught.value.code == 2
+        assert seen == {"cmd": "xvg_compare", "flags": {"columns"}}
+
+    def test_parameters_attached_short_options_are_recorded(self):
+        """argparse's attached short-option values reach the provided flag set."""
+        cases = [
+            (["xvg_show", "-c1"], "columns", [[1]]),
+            (["xvg_show", "-c=1"], "columns", [[1]]),
+            (["xvg_show", "--columns=1"], "columns", [[1]]),
+            (["xvg_show", "-lfoo"], "legends", ["foo"]),
+            (["xvg_show", "-fFILE"], "input", ["FILE"]),
+            (["xvg_show", "-oOUT"], "output", "OUT"),
+            (["xvg_show", "-b1"], "begin", 1),
+            (["xvg_show", "-tTitle"], "title", "Title"),
+        ]
+        for argv, attribute, expected in cases:
+            with patch('sys.argv', ['dit', *argv]):
+                parm = Parameters()
+            assert getattr(parm, attribute) == expected, argv
+            assert attribute in parm.provided_flags, argv
+
+    def test_parameters_negative_value_is_not_an_option(self):
+        """A negative number stays a value and is never recorded as an option."""
+        with patch('sys.argv', ['dit', 'xvg_show', '-b', '-1']):
+            parm = Parameters()
+        assert parm.begin == -1
+        assert parm.provided_flags == {"begin"}
+
+    @pytest.mark.parametrize("flag", ["-alx", "-ipf2", "-egplotly", "-smvCI"])
+    def test_parameters_multi_character_short_options_are_not_attached(self, flag):
+        """Only forms argparse itself accepts are attachment syntax."""
+        with patch('sys.argv', ['dit', 'xvg_show', flag]):
+            with pytest.raises(SystemExit) as caught:
+                Parameters()
+        assert caught.value.code == 2
 
 
 class TestCommand:

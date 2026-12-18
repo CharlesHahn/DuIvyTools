@@ -2447,6 +2447,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="dit web",
         description="Serve the DuIvyTools web interface on the local machine.",
+        allow_abbrev=False,
     )
     parser.add_argument(
         "--port",

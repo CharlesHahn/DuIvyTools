@@ -40,7 +40,7 @@ def _run_web(args):
         name for name in WEB_DEPENDENCIES if importlib.util.find_spec(name) is None
     ]
     if missing:
-        print(WEB_INSTALL_HINT)
+        print(f"Error -> {WEB_INSTALL_HINT}", file=sys.stderr)
         sys.exit(1)
     from web.app import serve
 
@@ -96,6 +96,11 @@ Have a good day !
         """show help infos and invoke commands"""
         ## version: answered before Parameters, which has no --version option
         if len(sys.argv) > 1 and sys.argv[1] in ("--version", "-V"):
+            if len(sys.argv) > 2:
+                self.usage_error(
+                    f"{sys.argv[1]} does not accept extra arguments: "
+                    + " ".join(sys.argv[2:])
+                )
             print(f"dit {__version__}")
             sys.exit()
         ## web interface: deliberately not part of self.cmds, which lists the
@@ -110,24 +115,37 @@ Have a good day !
         if len(sys.argv) == 1:
             print(self.welcome_info)
             sys.exit()
-        if len(sys.argv) == 3 and sys.argv[2] in ["-h", "--help", "help"]:
+        if len(sys.argv) >= 3 and sys.argv[2] in ["-h", "--help", "help"]:
             if sys.argv[1] in self.cmds:
                 print(f"====== command: {sys.argv[1]} ======")
                 print(self.classes[sys.argv[1]].__doc__)
-            else:
-                self.error(
+                sys.exit()
+            if not sys.argv[1].startswith("-"):
+                self.usage_error(
                     f"Wrong specification of command `{sys.argv[1]}`, type `dit` to see all possible commands"
                 )
-            sys.exit()
 
         ## try to run DIT
-        parm = Parameters()
-        if parm.cmd not in self.cmds:
-            self.error(
-                f"{parm.cmd} is not available. DIT supports commands as below: \n"
-                + self.cmds_infos
-            )
-        self.reject_unsupported_flags(parm)
+        pre_dispatched = False
+
+        def pre_dispatch(parm: Parameters) -> None:
+            nonlocal pre_dispatched
+            pre_dispatched = True
+            if parm.cmd not in self.cmds:
+                self.usage_error(
+                    f"{parm.cmd} is not available. DIT supports commands as below: \n"
+                    + self.cmds_infos
+                )
+            self.reject_unsupported_flags(parm)
+
+        parm = Parameters(pre_dispatch=pre_dispatch)
+        if not pre_dispatched:
+            if parm.cmd not in self.cmds:
+                self.usage_error(
+                    f"{parm.cmd} is not available. DIT supports commands as below: \n"
+                    + self.cmds_infos
+                )
+            self.reject_unsupported_flags(parm)
         cmd = self.classes.get(parm.cmd, None)
         cmd = cmd(parm)
         cmd()
@@ -149,7 +167,7 @@ Have a good day !
             f"{parm.cmd} does not accept {', '.join(labels)}.\n"
             f"Run `dit {parm.cmd} -h` to see the parameters it does accept."
         )
-        if "columns" in rejected:
+        if "columns" in rejected and parm.cmd == "xvg_show":
             message += "\nTo choose columns, use `dit xvg_compare -f FILE -c ...`."
         print(f"Error -> {message}", file=sys.stderr)
         sys.exit(2)

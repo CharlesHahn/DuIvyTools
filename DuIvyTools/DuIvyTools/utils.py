@@ -8,7 +8,7 @@ import argparse
 import logging
 import sys
 import time
-from typing import List
+from typing import Callable, List, Optional
 
 from colorama import Back, Fore, Style
 
@@ -23,8 +23,8 @@ class DITError(SystemExit):
     failed.
     """
 
-    def __init__(self, message: str = "") -> None:
-        super().__init__(1)
+    def __init__(self, message: str = "", code: int = 1) -> None:
+        super().__init__(code)
         self.message = message
 
 
@@ -62,6 +62,11 @@ class log(object):
         )
         raise DITError(msg)
 
+    def usage_error(self, msg):
+        """Report a command line usage error and exit with status 2."""
+        print(f"Error -> {msg}", file=sys.stderr)
+        raise DITError(msg, 2)
+
     def critical(self, msg):
         time_info = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
         self.logger.critical(
@@ -73,8 +78,11 @@ class log(object):
 class Parameters(log):
     """A class to deal with and store user-input parameters"""
 
-    def __init__(self) -> None:
+    def __init__(
+        self, pre_dispatch: Optional[Callable[["Parameters"], None]] = None
+    ) -> None:
         parser = argparse.ArgumentParser(
+            prog="dit",
             description="DuIvyTools: A Simple MD Analysis Tool",
             allow_abbrev=False,
         )
@@ -307,8 +315,10 @@ class Parameters(log):
 
         args = parser.parse_args()
         self.__dict__ = args.__dict__
-        self.__check_convert()
         self.provided_flags, self.flag_labels = self.__scan_option_tokens(parser)
+        if pre_dispatch is not None:
+            pre_dispatch(self)
+        self.__check_convert()
 
     @staticmethod
     def __scan_option_tokens(parser) -> tuple:
@@ -316,14 +326,13 @@ class Parameters(log):
 
         ``argparse`` fills defaults into every namespace, so comparing values
         cannot tell "the user asked for this" from "this is the default". The
-        tokens are matched against the parser's own option strings instead; a
-        value such as ``-1`` is not an option and is therefore ignored.
+        tokens are resolved with the parser's own option rules so attached
+        short-option values (``-c1``, ``-lfoo``) are recorded exactly when
+        ``argparse`` reads them as options, while values such as ``-1`` are
+        ignored.
         """
-        dest_of_option = {}
         label_of_dest = {}
         for action in parser._actions:
-            for option in action.option_strings:
-                dest_of_option[option] = action.dest
             if action.option_strings:
                 label_of_dest[action.dest] = max(action.option_strings, key=len)
         provided = set()
@@ -332,10 +341,17 @@ class Parameters(log):
                 break
             if not token.startswith("-") or token == "-":
                 continue
-            option = token.split("=", 1)[0]
-            dest = dest_of_option.get(option)
-            if dest is not None:
-                provided.add(dest)
+            parsed = parser._parse_optional(token)
+            if not parsed:
+                continue
+            if isinstance(parsed, list):
+                if len(parsed) != 1:
+                    continue
+                action = parsed[0][0]
+            else:
+                action = parsed[0]
+            if action is not None:
+                provided.add(action.dest)
         return provided, label_of_dest
 
     def __parse_column(self, msg_line: str) -> List[int]:
@@ -353,15 +369,15 @@ class Parameters(log):
                 elif msg.strip("-").count("-") == 0:
                     lis.append(int(msg))
                 else:
-                    self.error(
+                    self.usage_error(
                         f"wrong in parsing {msg}. '1-10', '1-10-2', or '10' were supported for input"
                     )
         except ValueError as verr:
-            self.error(
+            self.usage_error(
                 f"Error occured in parsing column selections, please input INTEGER ! \n {verr}"
             )
         except Exception as ex:
-            self.error(f"Error occured in parsing column selections. {ex}")
+            self.usage_error(f"Error occured in parsing column selections. {ex}")
         return lis
 
     def __check_convert(self) -> None:
@@ -390,8 +406,8 @@ class Parameters(log):
                 "parameter 'dt' should not be a minus, BE SURE for what you are doing"
             )
         if self.x_precision and self.x_precision < 0:
-            self.error("parameter 'x_precision' should not be a minus")
+            self.usage_error("parameter 'x_precision' should not be a minus")
         if self.y_precision and self.y_precision < 0:
-            self.error("parameter 'y_precision' should not be a minus")
+            self.usage_error("parameter 'y_precision' should not be a minus")
         if self.z_precision and self.z_precision < 0:
-            self.error("parameter 'z_precision' should not be a minus")
+            self.usage_error("parameter 'z_precision' should not be a minus")
