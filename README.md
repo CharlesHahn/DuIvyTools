@@ -184,6 +184,16 @@ Citation records collected from Google Scholar alerts (**statistics to 2026-12-1
 
 
 
+## what's new in v0.8.0
+
+- [x] `dit --version` (`-V`) prints the installed version
+- [x] per-command option validation rejects options a command does not accept as usage errors (exit 2); command-level failures now exit with status 1
+- [x] option abbreviation is disabled (`allow_abbrev=False`)
+- [x] `dssp -o` preserves dots in the output file name
+- [x] GitHub Actions CI tests Python 3.11/3.12/3.13 and checks wheel contents; wheels no longer ship `__pycache__`/`.pyc` or the removed `console.html`, and `.gitignore` is fixed
+- [x] dependency updates: Python >= 3.11, `matplotlib>=3.10`, `plotext<6`; runtime `argparse`/`httpx` removed
+
+
 ## what's new in v0.7.0
 
 - [x] local web workbench: `dit web` runs every command in the browser, with path browsing and file upload, per-command forms, editable plot styles, a gallery of every generated figure, and plotly interactive figures

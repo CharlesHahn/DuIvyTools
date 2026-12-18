@@ -5,4 +5,4 @@ prints it for ``--version``. Changing a release means changing this line and
 nothing else in the package.
 """
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"

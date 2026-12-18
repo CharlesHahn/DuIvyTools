@@ -4,6 +4,28 @@ All notable changes to DuIvyTools are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.8.0] - 2026-12-18
+
+### Added
+
+- `dit --version` (`-V`) prints the installed version.
+- Per-command option validation: options a command does not accept are reported as usage errors instead of being silently ignored.
+- GitHub Actions CI that runs the tests on Python 3.11, 3.12, and 3.13 and checks the contents of the built wheel.
+
+### Changed
+
+- Command-level failures now exit with status 1 instead of 0; usage errors exit with status 2.
+- Argument parsing disables option abbreviation (`allow_abbrev=False`).
+- `dssp -o` preserves dots in the output file name.
+- `python_requires` is now `>=3.11`, with `matplotlib>=3.10` and `plotext<6`.
+- `argparse` (standard library) and `httpx` (test-only) are removed from runtime dependencies.
+
+### Fixed
+
+- The built wheel no longer includes `__pycache__`, `.pyc` files, or the removed `console.html`.
+- Stale files in `build/lib` are cleaned before building.
+- The `.pytest_cash` typo in `.gitignore` is corrected, and general ignore entries are added.
+
 ## [0.7.0] - 2026-12-11
 
 ### Added
@@ -34,4 +56,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The web colormap help stays in sync with the CLI.
 - The web interface hides the legend with the right number of empty labels.
 
+[0.8.0]: https://github.com/CharlesHahn/DuIvyTools/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/CharlesHahn/DuIvyTools/compare/v0.6.0...v0.7.0
