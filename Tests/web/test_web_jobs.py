@@ -1101,11 +1101,11 @@ class TestAnsiStripping:
 
 
 # ============================================================================
-# Failure detection (DIT exits 0 after log.error())
+# Failure detection (log.error()/critical() lines in the output)
 # ============================================================================
 
 class TestFailureDetection:
-    """log.error()/critical() call a bare sys.exit(), so the log is the signal."""
+    """A log failure line marks the job failed and becomes its error reason."""
 
     def test_error_line_with_zero_exit_marks_failed(self, tmp_path):
         """A zero exit code plus "Error -> " must not be reported as done."""
@@ -1169,8 +1169,8 @@ class TestFailureDetection:
         assert job.error == "Error -> indented"
         assert job.failed_via_log is True
 
-    def test_nonzero_exit_keeps_exit_code_error(self, tmp_path):
-        """A real crash keeps the exit code wording, not the log line."""
+    def test_nonzero_exit_prefers_error_line(self, tmp_path):
+        """A nonzero exit with an Error line reports the log line as the reason."""
         process = FakeProcess(lines=("Error -> boom\n",), returncode=3)
         manager, _ = make_manager(tmp_path, process)
 
@@ -1179,8 +1179,23 @@ class TestFailureDetection:
 
         assert job.status == STATUS_FAILED
         assert job.returncode == 3
+        assert job.error == "Error -> boom"
         assert job.failed_via_log is False
-        assert "3" in job.error
+
+    def test_nonzero_exit_without_error_line_keeps_exit_code_error(
+            self, tmp_path):
+        """Without an Error line the exit status stays the error wording."""
+        process = FakeProcess(lines=("Info -> routine output\n",),
+                               returncode=3)
+        manager, _ = make_manager(tmp_path, process)
+
+        job = manager.start("xvg_show", ["xvg_show"], tmp_path / "run")
+        wait_finished(job)
+
+        assert job.status == STATUS_FAILED
+        assert job.returncode == 3
+        assert job.error == "process exited with status 3"
+        assert job.failed_via_log is False
 
     def test_cancelled_job_with_error_line_stays_cancelled(self, tmp_path):
         """Cancellation outranks failure detection."""

@@ -67,10 +67,12 @@ Spawn = Callable[..., Any]
 # ordinary bracketed text such as "[INFO]" survives untouched.
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
-# DIT's log.error()/critical() end with a bare sys.exit(), which reports exit
-# code 0, so a zero return code alone cannot be trusted as success. These lines
-# are the only in-band signal that the command gave up; the match is anchored
-# (after lstrip) so ordinary prose mentioning "Error" is not misread.
+# DIT's log.error()/critical() emit an "Error -> "/"CRITICAL -> " line and then
+# raise DITError, a SystemExit with code 1: a failed command now exits nonzero.
+# _settle_locked() still prefers a logged failure line as the job's error
+# reason, falling back to the exit-status wording when none was logged, whether
+# the exit code is zero or not. The match is anchored (after lstrip) so
+# ordinary prose mentioning "Error" is not misread.
 _FAILURE_RE = re.compile(r"^(?:Error|CRITICAL) -> ")
 
 
@@ -206,11 +208,14 @@ class Job:
 
     def _settle_locked(self, returncode: int) -> None:
         """Decide the terminal status of a non-cancelled job (lock held)."""
+        failure = self._failure_line_locked()
         if returncode != 0:
             self.status = STATUS_FAILED
-            self.error = EXIT_ERROR.format(returncode)
+            if failure is None:
+                self.error = EXIT_ERROR.format(returncode)
+            else:
+                self.error = failure
             return
-        failure = self._failure_line_locked()
         if failure is None:
             self.status = STATUS_DONE
             self.error = None
