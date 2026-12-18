@@ -9,6 +9,8 @@
 | 审查方式 | 只读静态审查；6 路并行子审计 + 主审逐条复核 |
 | 文档性质 | **忠实记录版**。结论与建议按审查所得原样记录，不因后续讨论而改写；对"删除功能"一类的建议，另在 §14 标注当前决策状态 |
 
+> **后续执行更新（2026-12-18）**：Phase 0 与 Phase 1 已按用户批准范围完成、推送并通过 CI；执行结论、遗留事项与“**科学方法不改变**”后续开发安全阀见 **§17**、**§18**（追加记录，不改写 §0–§16 原始审查文本）。
+
 > **给未来读者的提示**：§14「删除与冻结清单」中 plotext、gnuplot 等条目**尚未获得采用**。2026-12-16 用户明确表示不赞成删除这些功能，因此该清单只作为讨论稿；未经用户确认，不得据此删除任何代码。
 
 ---
@@ -19,6 +21,7 @@
 - 想核对证据：每个结论都带 `文件:行号`，汇总见附录 A。
 - 想知道"还能加什么"：读 §9（产品缺口）与 §12.5（新能力）。
 - 想知道"我在担心什么"：读 §3（对四项自我主张的反证）。
+- 想知道 Phase 0/1 执行结果、遗留事项与后续开发安全阀：读 **§17**、**§18**（2026-12-18 追加）。
 - 标记约定：**【复核】** = 主审亲自读码确认；**【子审计】** = 子审计给出、主审未逐条重读；**【推断】** = 由代码推断但未运行验证；**【未验证】** = 明确未验证的事项。
 
 ---
@@ -795,6 +798,8 @@ params = (
 | 2026-12-16 | 审查报告采纳为后续工作的输入 | 用户："大部分我认为都合理" |
 | 2026-12-16 | **不赞成删除 plotext / gnuplot 等功能** | 用户原话："不太赞成删除plotext和gnuplot等功能"。§14 全部条目转为"待议/保留" |
 | 2026-12-16 | 先忠实记录，再逐步优化修复 | 用户："你先忠实记录，我们后面一步步来优化和修复" |
+| 2026-12-18 | **Phase 0 / Phase 1 按批准范围完成并推送** | `phase0/engineering@4a5422b` 与远端同步；CI run `50274851010` 全绿（Python 3.11/3.12/3.13 + wheel）；`dev` 未合并（仍 `55edf66`）；详见 §17 与附录 D |
+| 2026-12-18 | **用户硬规则：“科学方法不改变”是后续开发的安全阀** | 工程修复不得改变科学事实的处理结果；科学 bug 修复与新科学能力须单独列出、经用户明确批准、配独立基线测试与前后差分验证；详见 §18 |
 
 ---
 
@@ -824,6 +829,147 @@ params = (
 - 大数据集性能。
 - 文档能否在 RTD 上构建（`recommonmark` 与 Sphinx 版本兼容性未实测）。
 - 第三方依赖的真实安装行为（未 `pip install`）。
+
+---
+
+## §17 后续执行记录：Phase 0 与 Phase 1（2026-12-18）
+
+> 本节为原审查报告（§0–§16，审查基线 `dev@fb2d517` / v0.7.0）之后的执行补充，不改写原报告的历史结论；原始审查发现保留原编号（C/S/E/W/H 等）以便追溯。
+
+### 17.1 当前交付状态
+
+| 项 | 状态 |
+|---|---|
+| 工作分支 | `phase0/engineering` @ `4a5422b`，已推送并与 `origin/phase0/engineering` 同步 |
+| CI | GitHub Actions run `50274851010` 全绿：`tests (3.11)`、`tests (3.12)`、`tests (3.13)`、`wheel` 四个作业均 success |
+| 工作树 | 干净；`git diff fb2d517..HEAD --check` 通过（无尾随空白问题） |
+| 版本 | `0.8.0`；`DuIvyTools/DuIvyTools/version.py` 为版本单源，banner、`--version`、`setup.py`/wheel 元数据、Sphinx conf（运行时读取 `version.py`）均为 0.8.0 |
+| `dev` | **未合并、未改动**，仍为 `55edf66`（仅含引用统计文档 + 二维码修复；RTD 当前仍为 0.7.0 手册） |
+| 发布 | 未打 `v0.8.0` tag、未发布 PyPI；合并 `dev`/tag/发布待用户决定 |
+| 安全阀 | 本报告 §18 已写入用户“科学方法不改变”硬规则；工程改动受科学基线测试 + 前后差分验证约束 |
+
+### 17.2 Phase 0 执行结论（契约与发布工程）
+
+**范围**：按用户批准的子集实施，对应本报告 C-01、C-02、`--version`、E-04/E-05/C-05/C-06 等；**未包含** C-03（`-o` 输出存在时的策略）与 C-10（`--json` 机器可读输出），留待后续决策/Phase 2–3。
+
+**落地内容**（提交清单见附录 D）：
+
+- **退出码契约**：成功 `0`；命令级运行期错误 `1` 并在 stderr 输出 `Error -> ...`；用法/参数错误 `2`（未知命令、命令不接受的选项、未知选项/`invalid choice`、参数取值错误如 `-c abc`/`--x_precision -1`、`--version`/`-V` 带多余参数等）。派发前的选项拒绝先于 `Parameters` 取值转换（因此 `xvg_show -c abc` 报告不支持 `--columns` 而非列解析错误）；exit 2 可输出 `Error -> ...`（派发拒绝/参数校验）或 argparse 的 `error: ...`。
+- **逐命令选项白名单**：`cli_schema.py` 为唯一选项契约表；`Tests/test_cli_contract.py` 以**方法级 AST 可达性**（沿 MRO 追踪命令实际调用的 `self.<method>` 与传 `parm` 的 helper）重新推导并比对。`-eg` 仅绘图命令与 `show_style` 可用；父类残留选项与短选项粘连写法（`-c1`、`-lfoo` 等）均会被拒绝；长选项禁止缩写（`allow_abbrev=False` 覆盖主 CLI、`dit web`、`dit skills`）；`prog="dit"` 使脚本/安装模式的 usage 与错误前缀一致。
+- **Web / 技能错误通道**：`web/jobs.py` 的 `_settle_locked` 在 0/非 0 退出时优先取日志 `Error ->`/`CRITICAL ->` 行作为失败原因，无失败行回退退出码措辞；`failed_via_log` 表示原因来自日志失败行；`dit web` 缺依赖与 `dit skills` 命令级错误统一 stderr `Error -> ...`（exit 1）。
+- **发布工程**：`version.py` 单源；`setup.py` 显式 `package_data`、`BuildPyWithSkills._prune_stale` 清理旧 `build/lib`、`python_requires>=3.11`、`matplotlib>=3.10`、`plotext<6`、`[test]` extra 含 pytest/httpx/setuptools、移除运行时 `argparse`/`httpx`；`.gitignore` 修正；`.github/workflows/ci.yml` 3.11/3.12/3.13 矩阵 + wheel 内容校验；`dssp -o` 保留点、输出冲突时三文件统一 `<base>_<timestamp>` 基名。
+- **文档/技能/发布说明**：中英文手册、README、CHANGELOG、`skills/duivytools-skills/**` 同步 0.8.0 契约；`dit -h` / `xpm_show -h` 摘录与真实输出一致；引用统计与二维码修复随 `dev` 合并进入本分支。
+- **科学行为基线**：新增 `Tests/test_science_baseline.py`（24 项）：独立公式重算 + 固定 fixture 数值锁定 XVG `calc_ave`（ddof=1/ste/slice）、`calc_mvave`（trailing 窗口/正态 CI）、列解析、`xvg_ave`、`xvg_combine`、`xvg_energy_compute`、XPM 解析/diff/merge/转换、DAT/AGR、dssp 映射、dccm、find_center、ndx_add/ndx_split 等当前科学语义。
+
+**两阶段深入对抗审查（3 路独立审查 + 主审逐条复现）确认并修复的问题**：
+
+| 编号 | 严重度 | 问题（修复前实测） | 处理结果 |
+|---|---|---|---|
+| H1 | High | 继承白名单过宽：`xvg_box_compare` 静默接受 8 个父类专属选项（`confidence,csv,legend_location,legend_ncol,showMV,windowsize,xplus,xshrink`），`-csv` exit 0 但不写文件；`xvg_show_distribution` 同理 7 个 | 改为方法级可达性推导，移除两命令 15 个选项；负向测试锁定 |
+| H2 | High | 短选项粘连绕过校验：`xvg_show -c1`、`xvg_ave -lfoo` 等 exit 0 并静默忽略（`-c 1`/`-c=1` 才 exit 2） | 按 argparse 规则识别粘连值，与空格写法一致校验；补测试 |
+| M1 | Medium | 14 个非绘图命令接受但完全忽略 `-eg`（如 `xvg_ave -eg gnuplot` exit 0 输出不变），与文档“只接受实际读取的选项”矛盾 | 白名单移除 14 个命令的 `engine`；文档/技能同步为拒绝 exit 2 |
+| M2 | Medium | 版本元数据残留：`docs/conf.py`、`docs_en/conf.py` 仍 0.7.0（RTD `<title>` 显示 0.7.0）；`__init__.py` docstring v0.7.0；`skills/README.md` v0.7.x；顶层 `__init__.py` 仍描述 v0.5/dito | Sphinx conf 改为运行时读取 `version.py`；包 docstring/技能 README 更新；`test_version.py` 扩展覆盖 |
+| M3 | Medium | 退出码/错误文案与文档不一致：`xvg_compare -c abc`、`xvg_show --x_precision -1` 原 exit 1；未知命令 `dit bogus` exit 1；`skills` 错误前缀 `Error:`；`mdp_gen -c` 误提示改用 `xvg_compare` | 参数取值校验改 exit 2；未知命令/额外 `--version` 参数 exit 2；错误前缀与列建议统一；派发拒绝先于取值转换 |
+| M4 | Medium | `xpm_show` 帮助/docstring 仍写 4 引擎（漏 term）、`-m` 列 `imshow`（实际 exit 2）、gnuplot 默认模式写错；手册粘贴的 `dit xpm_show -h` 非真实输出；`ndx_show` docstring 仍写单文件；`dit -h` 摘录与真实输出有小差异 | 修正 docstring/手册/摘录（gnuplot 实际为 imshow 默认、`-m pcolormesh` 落到 imshow）；文档测试按真实输出与跨 Python 3.11–3.13 稳健比较 |
+| Low/Nit | Low | `dispatch_visualizer` 的 `on_error` 未约定必须抛异常；头解析双导入路径类身份不同；引擎分发测试缺口；Web 顺序测试只做集合比较；`test_doc_consistency` 仅结构检查；`web/core.py` dssp 过期注释；`web/jobs.py` 多行错误；`allow_abbrev` 未覆盖 web/skills；`[test]` extra 为空；引用 CSV CRLF；`dit nope -h --bogus` 返回 0；文档测试在 Python 3.13 失败等 | 均修复并补测试/说明（仅 web 作业多行错误仍只取首条失败行，属现有设计极小限制，保留记录） |
+
+**Phase 0/1 深入审查总评**：修复前 Phase 0 契约/文档/版本为 FAIL（存在上述 2 High + 4 Medium），Phase 1 为 PASS（无 High/Medium），累积科学冻结 PASS；完成修复后全部 PASS，CI 全绿。
+
+**Phase 0 遗留（未做/需用户决策）**：
+
+- C-03 输出策略（`-o` 已存在时自动加时间戳 vs 报错/覆盖）；C-10 `--json` 机器可读输出；
+- 既有科学 bug 按用户指示**未改**：`-c -1` 负列索引静默选末列（`FileParser/xvgParser.py` 仅检查上界）；`xvg_rama` 多图输出文件名仍用 `split(".")[0]` 截断点（`Visualizer_matplotlib.py:590`）；
+- 原审查 S-01～S-10 等既有科学语义问题留待 Phase 2 逐项批准处理（不得静默修改，见 §18）；
+- 基线测试覆盖扩展（命令级选列/绘图数值等）留待后续；
+- `v0.8.0` 合并 `dev`、tag、PyPI/RTD 发布尚未执行。
+
+### 17.3 Phase 1 执行结论（真相归一）
+
+**范围**：按用户批准的四项实施，明确要求不改变科学行为。
+
+- **P1-A 解析器归一**：将 `web/inspect.py` 原有容错头部读取（`FileHeader`、5 个 `parse_*_header` 及相关正则/helper）原样搬移到 `DuIvyTools/DuIvyTools/FileParser/headers.py`，`web/inspect.py` 保留策略/校验并改为导入（净减约 740 行）；严格 `FileParser` 解析器类一行未动；`Tests/test_header_api.py` 锁定 header API 与严格解析器在 fixture 上的一致性、容错性与导入路径 payload 等价。
+- **P1-B 命令元数据单一索引**：`cli_schema.py` 新增 `COMMANDS`、`COMMAND_FAMILIES`、`COMMAND_SUMMARIES`、`format_command_index()`；`DIT.cmds`/`cmds_infos` 由其派生，输出与旧版逐字节一致；`Tests/test_command_index.py` 锁定顺序/家族/摘要/Web 命令集合与 UX 顺序。
+- **P1-C 引擎分发归一**：模块级 `dispatch_visualizer(parm, mapping, kwargs, on_error, ...)` 替换重复逐引擎 if/elif 阶梯（`self.parm.engine ==` 50→12，`amberHelpers` 5→0），类选择、kwargs、`.final(output, noshow)`、`xvg_rama finalize=False`、`xvg_box_compare`/`xpm_show`/`dat_matrix` 特殊分支与错误文案均保持等价；`Tests/test_engine_dispatch.py` 扩展覆盖全部引擎/mode/特殊分支并验证 `on_error` 契约。
+- **P1-D 文档漂移清理与一致性测试**：补两本手册 `ndx_show` 小节；修正 dssp 三输出与 `-o`、show_style 文件名、find_center AllAtoms、`RectBivariateSpline`、banner `Agent: skills`、xpm_show/ndx_show 帮助与 gnuplot 模式等文档事实；`Tests/test_doc_consistency.py` 校验命令索引逐行、`dit -h`/`xpm_show -h` 摘录与真实输出、版本标题、`dit <cmd>` 引用；`docs/static/citations/duivytools_citations.csv` 转 LF。
+
+**独立验证结论：科学行为冻结 PASS**：
+
+- 解析器搬移：41 个搬移定义 AST 与旧 `web/inspect.py` 逐定义一致（仅 5 个函数改名）；6000 个确定性随机输入 + 36 个构造文件 × 6 命令 + 35 个 fixture × 7 命令的 payload 对比 0 差异；严格解析器类零改动。
+- 引擎分发：旧树 vs 当前树 272 个（命令 × 引擎 × mode）组合差分 0 差异，覆盖类选择、kwargs、final、CSV 写出、错误文案/异常类型。
+- 命令索引：`COMMANDS`/`format_command_index()` 与旧 `DIT.cmds`/`cmds_infos` 逐字节一致。
+- 累积差分：修复前基线 vs 当前版本，数据文件/CSV、确定性 PNG 像素、Plotly HTML、50 项 `web.inspect` payload 一致；差异仅为有意修复的帮助/错误文案与既有非确定性（box 随机抖动、`show_style` `os.listdir` 顺序、gnuplot PID、时间戳/UUID）。
+- 全量测试：本地修复后 `2791 passed, 1 failed`（唯一失败为本机 gnuplot 6 环境既有问题，CI 上全过）；CI 3.11/3.12/3.13 全绿；干净 wheel 构建/隔离安装验证通过。
+
+**Phase 1 遗留**：
+
+- 原 P1 提案“声明式规格自动生成 help/docs/web 表单/skill”只完成命令索引与一致性测试；`web/core.py` 表单定义、`data/docs/*.json`（31 个）、命令 docstring、技能参考仍是受测试保护的手写副本，“加一个 flag 只改 1 个文件”尚未完全达成；可作为 Phase 1.5/工程项继续。
+
+### 17.4 验证证据摘要
+
+| 验证项 | 结果 |
+|---|---|
+| 全量测试（本地 3.12，修复后） | `2791 passed, 1 failed`（唯一失败 `Tests/visualizer/test_gnuplot.py::TestGnuplotExecution::test_run_file_creates_output` 为本机 gnuplot 6 既有环境问题，修复前基线同样失败；CI 3.11/3.12/3.13 均通过） |
+| GitHub Actions CI（推送后） | run `50274851010`：`tests (3.11)`、`tests (3.12)`、`tests (3.13)`、`wheel` 全 success |
+| Python 3.13 专项 | 本地 3.13.5 复现并修复文档测试（3.13 自动 dedent `__doc__`、argparse 选项行格式变化）；相关套件 155 passed |
+| 前后行为差分 | 66 项 CLI 用例（数据/fixture/帮助/错误码/PNG 像素/Plotly HTML/`web.inspect` payload），归一化后 0 非预期差异；272 个分发组合与 6000 个解析器随机输入 0 差异（见 §17.3） |
+| 干净 wheel | `duivytools-0.8.0`（111 文件），含 `FileParser/headers.py`、无 `.pyc`；`[test]` extra 含 `pytest`/`httpx`/`setuptools`；隔离 venv 安装后 `dit --version`=0.8.0、`dit -h`→`usage: dit`、`dit xpm_show -h`→5 引擎、`-c1`→exit 2、`skills --hel`→exit 2、`web --help`→0 |
+| 文档/技能/版本 | `Tests/test_doc_consistency.py`、`test_version.py`、`test_skills.py`、`test_skills_install.py`、`test_cli_contract.py` 等全过；`git diff fb2d517..HEAD --check` 干净 |
+
+### 17.5 下一步（对应 §13 路线图）
+
+- **发布决策（待用户）**：将 `phase0/engineering` 合并至 `dev`（会触发 RTD 更新为 0.8.0 文档）、打 `v0.8.0` tag、按需发布 PyPI。
+- **Phase 2（科学能力，10–15 人日，须逐项遵守 §18）**：S-01 块平均 + `g`/`τ` 统计误差修正、S-02 滑动平均半窗对齐、既有科学 bug 修复（`-c -1` 及 S-03～S-10 等）、新能力 `xvg_fes`/`xvg_rep`/`panel`/`--stamp`、渲染层 E-01～E-09 修正。
+- **Phase 3（agent 原生，5–8 人日）**：JSON Schema、`dit mcp`、`--manifest`、`--dry-run`、batch recipe，并并入 C-10 `--json`。
+- **其他待议**：C-03 输出策略；§14 删除/冻结/合并清单（均未采用，plotext/gnuplot 等保留）。
+
+---
+
+## §18 后续开发安全阀：科学方法不改变（用户硬规则）
+
+> **用户明确要求（2026-12-18）**：后续开发中，**科学方法不改变**——科学事实的处理结果不得改变。这是后续开发的**安全阀**，优先级高于工程便利、架构整洁与功能扩展。
+
+### 18.1 规则本体
+
+1. **科学行为冻结**：未经用户明确批准，任何改动不得改变数值结果、统计/误差/置信区间语义、滑动平均/平滑语义、列选择与索引约定、合并/差值/拼接/解析规则、绘图数据与坐标/色标/单位语义。
+2. **工程修复只修“契约/工程缺陷”，不得夹带科学语义改动**：退出码、参数校验、报错文案、打包、CI、Web 失败展示、帮助/文档/技能同步、机械等价重构等，可以在**保持科学行为逐项等价**的前提下修复。
+3. **科学语义改动必须单独列出、用户批准、可验证、可追溯**：修复既有科学 bug（如 `-c -1`、S-01 统计误差、S-02 半窗滞后）与新增科学能力（Phase 2/3 的 `xvg_fes`、`xvg_rep` 等）都属于科学变更，必须在任务包/issue/提交中单独标注，不得混入 refactor/perf/文档清理，也不得“顺手修”。
+4. **批准前保留旧行为并诚实记录**：既有科学 bug 在用户批准方案前不改变默认行为（例如 §17.2 列出的 `-c -1` 与 `xvg_rama` 输出名问题）；不得因等待修复而静默修改。
+5. **文档/技能不得先于代码改变科学语义声明**：帮助、手册、技能的科学语义描述必须与代码事实一致，并由一致性测试保护。
+
+### 18.2 强制执行流程（任何后续开发）
+
+1. **改动分类**：提交前判断是否涉及科学语义（`FileParser/` 数值/解析规则、`Commands/` 统计与数据处理、`Visualizer/` 数据映射与坐标/色标、`web/inspect.py` 元数据解析等）；默认视为“涉及”，除非能证明仅工程改动。
+2. **基线先行**：工程改动前后必须运行/保持 `Tests/test_science_baseline.py`（24 项核心语义锁定）与现有全量测试；**不得删除、弱化、跳过或改写基线断言**来让新代码通过。
+3. **前后差分验证**：涉及科学/绘图/解析实现的重构或修复，必须用旧版本基线（`git archive <baseline>` 或独立 worktree）与新版本在相同 fixture、相同环境下运行同一批命令，比较数据文件、CSV、PNG 像素、Plotly HTML/数据载荷、`web.inspect` payload；仅允许已知非确定性（随机抖动、`os.listdir` 顺序、时间戳/UUID/PID）差异，且须逐项说明。
+4. **科学变更的额外要求**：
+   - 独立推导基准期望值（不得用被测实现自证）；
+   - 新增/更新 golden/基线测试；
+   - 明确兼容策略（新选项/新默认/版本说明）；默认行为变更必须用户批准；
+   - 更新文档、技能、CHANGELOG，并在 §15 决策记录追加决策。
+5. **验收门槛**（缺一不可）：全量测试在 CI 3.11/3.12/3.13 + wheel 全绿；前后差分无非预期差异；独立对抗性审查通过；工作树/文档一致性检查通过；无越界修改。不满足不得合并到 `dev` 或发布。
+
+### 18.3 当前锁定资产（安全阀的执行工具）
+
+| 资产 | 作用 |
+|---|---|
+| `Tests/test_science_baseline.py`（24 项） | 锁定 XVG `calc_ave`/`calc_mvave`、列解析、xvg_ave/combine/energy_compute、XPM 解析/diff/merge/转换、DAT/AGR、dssp、dccm、find_center、ndx 等当前科学语义 |
+| `Tests/test_header_api.py` | 锁定容错 header API 与严格解析器 fixture 一致性、容错性（不抛 `SystemExit`/`DITError`）与导入路径 payload 等价 |
+| `Tests/test_engine_dispatch.py` | 锁定各命令 × 引擎的类选择、kwargs、`.final` 调用、finalize 特例与错误文案 |
+| `Tests/test_cli_contract.py`、`test_command_index.py`、`test_doc_consistency.py`、`test_version.py` | 锁定 CLI 契约/选项白名单、命令索引、帮助与文档事实一致性、版本单源 |
+| 独立差分方法 | 旧基线 vs 新版本运行同批命令/Payload 对比（§17.3–§17.4 所用方法，可按同样方式复现） |
+| `.github/workflows/ci.yml` | Python 3.11/3.12/3.13 全量测试（自动跳过需要浏览器的 `Tests/browser`）+ wheel 内容检查 |
+
+### 18.4 明确禁止
+
+- 以“架构更干净/去重/性能/顺手修”为由改变数值、默认统计/平滑/解析结果或绘图数据；
+- 修改、删除、跳过或弱化科学基线测试/差分结果以通过新代码；
+- 在工程修复中夹带既有科学 bug 的默认行为变更；
+- 伪造、隐瞒或绕过验证结果（科研诚信底线）；
+- 未经用户批准合并 `dev`、打 tag、发布，或把科学变更推给用户。
+
+### 18.5 适用范围
+
+本安全阀适用于 **Phase 2（科学能力）、Phase 3（agent 原生）以及后续所有维护、重构、优化与发布**；Phase 0/1 的已完成记录作为本安全阀建立前的基线证据（§17.4），后续不得以“历史上已经改过”为由绕过本规则。
 
 ---
 
@@ -877,3 +1023,35 @@ params = (
 3. 未做性能、观感、真实用户频率的量化。
 4. 产品缺口部分（§9）含领域判断，已尽量标注，但仍属**建议**而非事实。
 5. 本报告不构成修改授权；§12–§14 均为提案。
+
+---
+
+## 附录 D Phase 0 / Phase 1 提交与审查修复台账（2026-12-18）
+
+### D.1 提交清单（`fb2d517` → `4a5422b`，均已在 `phase0/engineering`）
+
+| 阶段/类别 | 提交 |
+|---|---|
+| Phase 0 契约与构建 | `7373465`（退出码/选项校验/`--version`）、`8f61d65`（wheel 清洁 + CI）、`b584d95`（`dssp -o` 保留点）、`46d9ced`/`ff9b87f`/`b388cdd`/`f220cde`（CI 矩阵与内联 wheel 校验） |
+| Phase 0 收尾 | `4a6c5ad`（web 失败原因取日志行）、`9fe77d8`（技能/评测同步）、`24605a0`（手册退出码与 `-m` help）、`a9206f2`（0.8.0 版本/CHANGELOG/README）、`e8ff21e`（科学行为基线测试） |
+| `dev` 文档合并 | `7f00f67`/`b39be40`/`1e2bd4b`（引用统计/CSV；由 `851e002` 合并）、`55edf66`（中英文二维码修复；由 `424bcd2` 合并） |
+| Phase 1 | `64d8bce`（`FileParser/headers.py`）、`c18407c`（`cli_schema` 命令索引）、`5bfd8b5`（`dispatch_visualizer`）、`2a56fcd`（文档漂移 + 文档一致性测试） |
+| 深入审查修复 | `93a55a5`（CLI 契约 H1/H2/M1/M3 + `prog="dit"`）、`a8bc61c`（dssp/help/headers/jobs/分发测试/Web 顺序）、`4e50154`（版本元数据/conf/`[test]`/CSV/`test_version`）、`83c74b4`（手册/技能/README/CHANGELOG/文档摘录/文档测试）、`4a5422b`（跨 Python 3.11–3.13 帮助摘录测试修复） |
+
+当前 head：`phase0/engineering@4a5422b`；CI run `50274851010` 全绿；`dev@55edf66` 未合并。
+
+### D.2 深入审查问题 → 修复提交对照
+
+| 问题 | 修复提交 |
+|---|---|
+| H1 继承白名单过宽（`xvg_box_compare`/`xvg_show_distribution`） | `93a55a5` |
+| H2 短选项粘连绕过（`-c1`/`-lfoo`） | `93a55a5` |
+| M1 非绘图命令 `-eg` 接受但忽略 | `93a55a5`（白名单）+ `83c74b4`（文档/技能） |
+| M2 版本元数据残留（conf/`__init__`/skills README） | `4e50154` |
+| M3 退出码/校验顺序/错误前缀/列建议 | `93a55a5`（代码/测试）+ `83c74b4`（文档/技能） |
+| M4 `xpm_show`/`ndx_show` 帮助、手册摘录、gnuplot 模式 | `a8bc61c`（docstring）+ `83c74b4`（手册/摘录/技能）+ `4a5422b`（跨版本测试） |
+| Phase 1 Low：`dispatch_visualizer` 契约 / 头导入约定 / 分发测试缺口 / Web 顺序 / `failed_via_log` / `web/core` 注释 / dssp 冲突命名 | `a8bc61c` |
+| Phase 1 Low：`test_doc_consistency` 结构过弱 | `83c74b4`、`4a5422b` |
+| Phase 1 Low：安装包双导入路径类身份 | `a8bc61c`（文档约定 + payload 等价测试） |
+| 退出码文档补充/help 摘录/`dit -h`/`prog="dit"`/`xpm_show -h` 同步 | `83c74b4`、`93a55a5`、`a8bc61c` |
+| CI 3.13 文档测试失败（docstring dedent / argparse 格式） | `4a5422b` |
