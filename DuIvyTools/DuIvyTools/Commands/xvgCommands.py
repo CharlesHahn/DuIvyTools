@@ -15,7 +15,7 @@ base = os.path.dirname(os.path.realpath(os.path.join(__file__, "..")))
 if base not in sys.path:
     sys.path.insert(0, base)
 
-from Commands.Commands import Command
+from Commands.Commands import Command, dispatch_visualizer
 from FileParser.xvgParser import XVG
 from utils import Parameters
 from Visualizer.Visualizer_gnuplot import *
@@ -165,23 +165,18 @@ class xvg_show(Command):
                 "legend_location": self.sel_parm(self.parm.legend_location, "inside"),
                 "legend_ncol": self.parm.legend_ncol,
             }
-            if self.parm.engine == "matplotlib":
-                line = LineMatplotlib(**kwargs)
-                line.final(self.parm.output, self.parm.noshow)
-            elif self.parm.engine == "term":
-                line = LineTerminal(**kwargs)
-                line.final(self.parm.output, self.parm.noshow)
-            elif self.parm.engine == "plotly":
-                line = LinePlotly(**kwargs)
-                line.final(self.parm.output, self.parm.noshow)
-            elif self.parm.engine == "plotext":
-                line = LinePlotext(**kwargs)
-                line.final(self.parm.output, self.parm.noshow)
-            elif self.parm.engine == "gnuplot":
-                line = LineGnuplot(**kwargs)
-                line.final(self.parm.output, self.parm.noshow)
-            else:
-                self.error("wrong selection of plot engine")
+            dispatch_visualizer(
+                self.parm,
+                {
+                    "matplotlib": LineMatplotlib,
+                    "term": LineTerminal,
+                    "plotly": LinePlotly,
+                    "plotext": LinePlotext,
+                    "gnuplot": LineGnuplot,
+                },
+                kwargs,
+                self.error,
+            )
 
 
 class xvg_compare(Command):
@@ -387,23 +382,18 @@ class xvg_compare(Command):
             "legend_location": self.sel_parm(self.parm.legend_location, "inside"),
             "legend_ncol": self.parm.legend_ncol,
         }
-        if self.parm.engine == "matplotlib":
-            line = LineMatplotlib(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "term":
-            line = LineTerminal(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "plotly":
-            line = LinePlotly(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "plotext":
-            line = LinePlotext(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "gnuplot":
-            line = LineGnuplot(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        else:
-            self.error("wrong selection of plot engine")
+        dispatch_visualizer(
+            self.parm,
+            {
+                "matplotlib": LineMatplotlib,
+                "term": LineTerminal,
+                "plotly": LinePlotly,
+                "plotext": LinePlotext,
+                "gnuplot": LineGnuplot,
+            },
+            kwargs,
+            self.error,
+        )
 
         if self.parm.csv:
             self.parm.csv = self.check_output_exist(self.parm.csv)
@@ -929,23 +919,18 @@ class xvg_show_distribution(xvg_compare):
             "legend_location": self.sel_parm(self.parm.legend_location, "inside"),
             "legend_ncol": self.parm.legend_ncol,
         }
-        if self.parm.engine == "matplotlib":
-            line = LineMatplotlib(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "term":
-            line = LineTerminal(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "plotly":
-            line = LinePlotly(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "plotext":
-            line = LinePlotext(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "gnuplot":
-            line = LineGnuplot(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        else:
-            self.error("wrong selection of plot engine")
+        dispatch_visualizer(
+            self.parm,
+            {
+                "matplotlib": LineMatplotlib,
+                "term": LineTerminal,
+                "plotly": LinePlotly,
+                "plotext": LinePlotext,
+                "gnuplot": LineGnuplot,
+            },
+            kwargs,
+            self.error,
+        )
 
         if self.parm.csv:
             self.parm.csv = self.check_output_exist(self.parm.csv)
@@ -1204,23 +1189,18 @@ class xvg_show_scatter(Command):
             "legend_location": self.sel_parm(self.parm.legend_location, "inside"),
             "legend_ncol": self.parm.legend_ncol,
         }
-        if self.parm.engine == "matplotlib":
-            line = ScatterMatplotlib(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "term":
-            line = ScatterTerminal(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "plotly":
-            line = ScatterPlotly(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "plotext":
-            line = ScatterPlotext(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "gnuplot":
-            line = ScatterGnuplot(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        else:
-            self.error("wrong selection of plot engine")
+        dispatch_visualizer(
+            self.parm,
+            {
+                "matplotlib": ScatterMatplotlib,
+                "term": ScatterTerminal,
+                "plotly": ScatterPlotly,
+                "plotext": ScatterPlotext,
+                "gnuplot": ScatterGnuplot,
+            },
+            kwargs,
+            self.error,
+        )
 
 
 class xvg_show_stack(Command):
@@ -1386,24 +1366,20 @@ class xvg_show_stack(Command):
                 "legend_location": self.sel_parm(self.parm.legend_location, "outside"),
                 "legend_ncol": self.parm.legend_ncol,
             }
-            if self.parm.engine == "matplotlib":
-                line = StackMatplotlib(**kwargs)
-                line.final(self.parm.output, self.parm.noshow)
-            elif self.parm.engine == "term":
-                line = StackTerminal(**kwargs)
-                line.final(self.parm.output, self.parm.noshow)
-            elif self.parm.engine == "plotly":
-                line = StackPlotly(**kwargs)
-                line.final(self.parm.output, self.parm.noshow)
-            elif self.parm.engine == "plotext":
+            if self.parm.engine == "plotext":
                 kwargs["data_list"] = highs_list
-                line = LinePlotext(**kwargs)
-                line.final(self.parm.output, self.parm.noshow)
-            elif self.parm.engine == "gnuplot":
-                line = StackGnuplot(**kwargs)
-                line.final(self.parm.output, self.parm.noshow)
-            else:
-                self.error("wrong selection of plot engine")
+            dispatch_visualizer(
+                self.parm,
+                {
+                    "matplotlib": StackMatplotlib,
+                    "term": StackTerminal,
+                    "plotly": StackPlotly,
+                    "plotext": LinePlotext,
+                    "gnuplot": StackGnuplot,
+                },
+                kwargs,
+                self.error,
+            )
 
 
 class xvg_box_compare(xvg_compare):
@@ -1549,22 +1525,19 @@ class xvg_box_compare(xvg_compare):
             "cmap": self.sel_parm(self.parm.colormap, None),
             "colorbar_location": self.parm.colorbar_location,
         }
-        if self.parm.engine == "matplotlib":
-            line = BoxMatplotlib(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "term":
-            line = BoxTerminal(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "plotly":
-            line = BoxPlotly(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "plotext":
+        if self.parm.engine == "plotext":
             self.error("Plotext engine do not support box plot now.")
-        elif self.parm.engine == "gnuplot":
-            line = BoxGnuplot(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        else:
-            self.error("wrong selection of plot engine")
+        dispatch_visualizer(
+            self.parm,
+            {
+                "matplotlib": BoxMatplotlib,
+                "term": BoxTerminal,
+                "plotly": BoxPlotly,
+                "gnuplot": BoxGnuplot,
+            },
+            kwargs,
+            self.error,
+        )
 
 
 class xvg_ave_bar(Command):
@@ -1749,23 +1722,18 @@ class xvg_ave_bar(Command):
             "legend_location": self.sel_parm(self.parm.legend_location, "inside"),
             "legend_ncol": self.parm.legend_ncol,
         }
-        if self.parm.engine == "matplotlib":
-            line = BarMatplotlib(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "term":
-            line = BarTerminal(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "plotly":
-            line = BarPlotly(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "plotext":
-            line = BarPlotext(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        elif self.parm.engine == "gnuplot":
-            line = BarGnuplot(**kwargs)
-            line.final(self.parm.output, self.parm.noshow)
-        else:
-            self.error("wrong selection of plot engine")
+        dispatch_visualizer(
+            self.parm,
+            {
+                "matplotlib": BarMatplotlib,
+                "term": BarTerminal,
+                "plotly": BarPlotly,
+                "plotext": BarPlotext,
+                "gnuplot": BarGnuplot,
+            },
+            kwargs,
+            self.error,
+        )
 
 
 class xvg_rama(Command):
@@ -1950,13 +1918,17 @@ class xvg_rama(Command):
             "outfig": self.parm.output,
             "noshow": self.parm.noshow,
         }
-        if self.parm.engine == "matplotlib":
-            line = RamachandranMatplotlib(**kwargs)
-        elif self.parm.engine == "term":
-            line = RamachandranTerminal(**kwargs)
-        elif self.parm.engine == "plotly":
-            line = RamachandranPlotly(**kwargs)
-        else:
-            self.error(
+        dispatch_visualizer(
+            self.parm,
+            {
+                "matplotlib": RamachandranMatplotlib,
+                "term": RamachandranTerminal,
+                "plotly": RamachandranPlotly,
+            },
+            kwargs,
+            self.error,
+            error_message=(
                 "Ramachandran plot only supported by matplotlib, plotly and term engine"
-            )
+            ),
+            finalize=False,
+        )

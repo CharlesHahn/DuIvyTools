@@ -18,6 +18,7 @@ base = os.path.dirname(os.path.realpath(os.path.join(__file__, "..")))
 if base not in sys.path:
     sys.path.insert(0, base)
 
+from Commands.Commands import dispatch_visualizer
 from Visualizer.Visualizer_gnuplot import LineGnuplot
 from Visualizer.Visualizer_matplotlib import LineMatplotlib
 from Visualizer.Visualizer_plotext import LinePlotext
@@ -126,6 +127,10 @@ def make_line_kwargs(
     }
 
 
+def _raise_engine_error(msg: str) -> None:
+    raise ValueError(msg)
+
+
 def dispatch_line(parm, kwargs: dict) -> None:
     """draw and save a line figure with the engine specified by parm.engine
 
@@ -136,19 +141,14 @@ def dispatch_line(parm, kwargs: dict) -> None:
     Raises:
         ValueError: if the engine is not supported
     """
-    if parm.engine == "matplotlib":
-        line = LineMatplotlib(**kwargs)
-    elif parm.engine == "term":
-        line = LineTerminal(**kwargs)
-    elif parm.engine == "plotly":
-        line = LinePlotly(**kwargs)
-    elif parm.engine == "plotext":
-        line = LinePlotext(**kwargs)
-    elif parm.engine == "gnuplot":
-        line = LineGnuplot(**kwargs)
-    else:
-        raise ValueError("wrong selection of plot engine")
-    line.final(parm.output, parm.noshow)
+    mapping = {
+        "matplotlib": LineMatplotlib,
+        "term": LineTerminal,
+        "plotly": LinePlotly,
+        "plotext": LinePlotext,
+        "gnuplot": LineGnuplot,
+    }
+    dispatch_visualizer(parm, mapping, kwargs, _raise_engine_error)
 
 
 def image_split(

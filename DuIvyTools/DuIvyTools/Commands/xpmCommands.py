@@ -16,7 +16,7 @@ base = os.path.dirname(os.path.realpath(os.path.join(__file__, "..")))
 if base not in sys.path:
     sys.path.insert(0, base)
 
-from Commands.Commands import Command
+from Commands.Commands import Command, dispatch_visualizer
 from FileParser.xpmParser import XPM
 from utils import Parameters
 from Visualizer.Visualizer_gnuplot import *
@@ -327,7 +327,25 @@ class xpm_show(Command):
             ip_fold = self.parm.interpolation_fold
             mode = self.parm.mode
 
-            is_terminal = self.parm.engine == "term"
+            visualizers = {
+                "matplotlib": {
+                    "pcolormesh": PcolormeshMatplotlib,
+                    "3d": ThreeDimensionMatplotlib,
+                    "contour": ContourMatplotlib,
+                    "imshow": ImshowMatplotlib,
+                },
+                "term": {
+                    "pcolormesh": PcolormeshTerminal,
+                    "3d": ThreeDimensionTerminal,
+                    "contour": ContourTerminal,
+                    "imshow": ImshowTerminal,
+                },
+                "plotly": {
+                    "pcolormesh": PcolormeshPlotly,
+                    "3d": ThreeDimensionPlotly,
+                    "contour": ContourPlotly,
+                },
+            }
             if self.parm.engine in ["matplotlib", "term"]:
                 if mode in ["pcolormesh", "3d", "contour"]:
                     if interpolation is not None:
@@ -345,29 +363,14 @@ class xpm_show(Command):
                         kwargs["xdata_list"] = np.array(xaxis)
                         kwargs["ydata_list"] = np.array(yaxis)
                         kwargs["data_list"] = np.array(kwargs["data_list"])
-                if mode == "pcolormesh":
-                    fig = (
-                        PcolormeshTerminal if is_terminal else PcolormeshMatplotlib
-                    )(**kwargs)
-                    fig.final(self.parm.output, self.parm.noshow)
-                elif mode == "3d":
-                    fig = (
-                        ThreeDimensionTerminal
-                        if is_terminal
-                        else ThreeDimensionMatplotlib
-                    )(**kwargs)
-                    fig.final(self.parm.output, self.parm.noshow)
-                elif mode == "contour":
-                    fig = (
-                        ContourTerminal if is_terminal else ContourMatplotlib
-                    )(**kwargs)
-                    fig.final(self.parm.output, self.parm.noshow)
+                    mode_key = mode
                 else:
                     kwargs["interpolation"] = interpolation
-                    fig = (
-                        ImshowTerminal if is_terminal else ImshowMatplotlib
-                    )(**kwargs)
-                    fig.final(self.parm.output, self.parm.noshow)
+                    mode_key = "imshow"
+                visualizer = visualizers[self.parm.engine][mode_key]
+                dispatch_visualizer(
+                    self.parm, {self.parm.engine: visualizer}, kwargs, self.error
+                )
 
             elif self.parm.engine == "plotly":
                 if interpolation is not None:
@@ -381,15 +384,11 @@ class xpm_show(Command):
                     kwargs["xdata_list"] = xaxis
                     kwargs["ydata_list"] = yaxis
                     kwargs["data_list"] = value_matrix
-                if mode == "3d":
-                    fig = ThreeDimensionPlotly(**kwargs)
-                    fig.final(self.parm.output, self.parm.noshow)
-                elif mode == "contour":
-                    fig = ContourPlotly(**kwargs)
-                    fig.final(self.parm.output, self.parm.noshow)
-                else:
-                    fig = PcolormeshPlotly(**kwargs)
-                    fig.final(self.parm.output, self.parm.noshow)
+                mode_key = mode if mode in ["3d", "contour"] else "pcolormesh"
+                visualizer = visualizers["plotly"][mode_key]
+                dispatch_visualizer(
+                    self.parm, {"plotly": visualizer}, kwargs, self.error
+                )
 
             elif self.parm.engine == "gnuplot":
                 if interpolation is not None:

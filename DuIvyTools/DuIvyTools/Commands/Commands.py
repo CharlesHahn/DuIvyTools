@@ -7,13 +7,43 @@ Written by DuIvy and provided to you by GPLv3 license.
 import os
 import sys
 import time
-from typing import Any, List
+from typing import Any, Callable, List
 
 base = os.path.dirname(os.path.realpath(os.path.join(__file__, "..")))
 if base not in sys.path:
     sys.path.insert(0, base)
 
 from utils import log
+
+
+def dispatch_visualizer(
+    parm: Any,
+    mapping: dict,
+    kwargs: dict,
+    on_error: Callable[[str], Any],
+    error_message: str = "wrong selection of plot engine",
+    finalize: bool = True,
+) -> Any:
+    """instantiate the Visualizer class mapped to parm.engine, then finalize it
+
+    Args:
+        parm: the parameters object providing engine, output and noshow
+        mapping (dict): plot engine name to Visualizer class
+        kwargs (dict): keyword arguments for the Visualizer class
+        on_error (Callable[[str], Any]): callback reporting an unsupported engine
+        error_message (str, optional): message passed to on_error. Defaults to "wrong selection of plot engine".
+        finalize (bool, optional): whether to call final(output, noshow). Defaults to True.
+
+    Returns:
+        Any: the instantiated Visualizer
+    """
+    visualizer = mapping.get(parm.engine)
+    if visualizer is None:
+        on_error(error_message)
+    figure = visualizer(**kwargs)
+    if finalize:
+        figure.final(parm.output, parm.noshow)
+    return figure
 
 
 class Command(log):

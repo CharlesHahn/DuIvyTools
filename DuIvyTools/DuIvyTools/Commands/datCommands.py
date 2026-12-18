@@ -22,7 +22,7 @@ from Commands.amberHelpers import (
     make_line_kwargs,
     slice_scale,
 )
-from Commands.Commands import Command
+from Commands.Commands import Command, dispatch_visualizer
 from FileParser.datParser import DAT
 from utils import Parameters
 from Visualizer.Visualizer_gnuplot import ImshowGnuplot
@@ -599,34 +599,36 @@ class dat_matrix(Command):
             "cmap": self.parm.colormap,
         }
 
-        is_terminal = self.parm.engine == "term"
         if self.parm.engine in ["matplotlib", "term"]:
-            if mode == "pcolormesh":
-                fig = (
-                    PcolormeshTerminal if is_terminal else PcolormeshMatplotlib
-                )(**kwargs)
-            elif mode == "3d":
-                fig = (
-                    ThreeDimensionTerminal
-                    if is_terminal
-                    else ThreeDimensionMatplotlib
-                )(**kwargs)
-            elif mode == "contour":
-                fig = (
-                    ContourTerminal if is_terminal else ContourMatplotlib
-                )(**kwargs)
+            visualizers = {
+                "matplotlib": {
+                    "pcolormesh": PcolormeshMatplotlib,
+                    "3d": ThreeDimensionMatplotlib,
+                    "contour": ContourMatplotlib,
+                    "imshow": ImshowMatplotlib,
+                },
+                "term": {
+                    "pcolormesh": PcolormeshTerminal,
+                    "3d": ThreeDimensionTerminal,
+                    "contour": ContourTerminal,
+                    "imshow": ImshowTerminal,
+                },
+            }
+            if mode in ["pcolormesh", "3d", "contour"]:
+                mode_key = mode
             else:
                 kwargs["interpolation"] = interpolation
-                fig = (ImshowTerminal if is_terminal else ImshowMatplotlib)(**kwargs)
-            fig.final(self.parm.output, self.parm.noshow)
+                mode_key = "imshow"
+            visualizer = visualizers[self.parm.engine][mode_key]
+            dispatch_visualizer(
+                self.parm, {self.parm.engine: visualizer}, kwargs, self.error
+            )
         elif self.parm.engine == "plotly":
-            if mode == "3d":
-                fig = ThreeDimensionPlotly(**kwargs)
-            elif mode == "contour":
-                fig = ContourPlotly(**kwargs)
-            else:
-                fig = PcolormeshPlotly(**kwargs)
-            fig.final(self.parm.output, self.parm.noshow)
+            visualizer = {
+                "3d": ThreeDimensionPlotly,
+                "contour": ContourPlotly,
+            }.get(mode, PcolormeshPlotly)
+            dispatch_visualizer(self.parm, {"plotly": visualizer}, kwargs, self.error)
         elif self.parm.engine == "gnuplot":
             if mode not in ["3d", "contour"]:
                 mode = "imshow"
