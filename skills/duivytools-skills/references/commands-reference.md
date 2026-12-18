@@ -2,7 +2,7 @@
 
 本文件按命令给出**输入类型、最小正确调用、常用参数、输出/引擎限制、常见错误**。它回答“这条命令能不能做这件事、哪些参数属于这条命令”，不替代 `dit <command> -h`。
 
-> 版本：DuIvyTools v0.8.x。CLI 仍用一个全局参数解析器接受所有 flag，但派发前按命令校验：传入该命令不读取的 flag 会打印 `Error -> <command> does not accept <flag>.` 并 exit 2，不再静默忽略；长选项必须写全名（`allow_abbrev=False`）。先读 `dit <command> -h`，再用本文件对照语义。
+> 版本：DuIvyTools v0.8.x。CLI 仍用一个全局参数解析器接受所有 flag，但派发前按命令校验：传入该命令不读取的 flag 会打印 `Error -> <command> does not accept <flag>.` 并 exit 2，不再静默忽略；粘连短选项（如 `-c1`、`-lfoo`）按 argparse 规则识别并同样校验；`-eg` 只属于绘图命令和 `show_style`，其它命令传 `-eg` 会 exit 2；长选项必须写全名（`allow_abbrev=False`）。先读 `dit <command> -h`，再用本文件对照语义。
 
 ## 目录
 
@@ -56,7 +56,7 @@
 
 ## 全局参数模型
 
-> 退出码约定：成功 `0`；命令级 `Error ->`（如文件不存在、列越界、引擎不支持）`1`；用法/参数值错误（该命令不接受的 flag、未知选项、`invalid choice`）`2`。`dit --version` / `dit -V` 打印 `dit 0.8.0`。
+> 退出码约定：成功 `0`；命令级运行期错误（如文件不存在、列越界、引擎不支持）`1`，stderr 输出 `Error -> ...`；用法/参数错误 `2`，包括未知命令、该命令不接受的 flag（含 `-c1` 粘连写法）、未知选项、`invalid choice`、参数取值不合法（如 `-c abc`、`--x_precision -1`）、`--version`/`-V` 带多余参数。exit 2 可能输出 `Error -> ...`（派发前拒绝或 `Parameters` 校验）或 argparse 的 `error: ...`。`dit --version` / `dit -V` 打印 `dit 0.8.0`。
 
 ### 输入与输出
 
@@ -84,7 +84,7 @@
 - 列号从 **0** 开始；第 0 列通常是 X 列。
 - `-c` 可以出现多次，每次是一组。多数多文件命令要求**组数 = 文件数**：`-f a.xvg b.xvg -c 1 1`。
 - 单文件选多列用**一组**：`-f a.xvg -c 1,3`。
-- 只有 help 里列出 `-c` 的命令才接受它。`xvg_show` 的 help 没有 `-c`；传了会在派发前被拒绝并 exit 2（并提示改用 `xvg_compare`），不会出图。
+- 只有 help 里列出 `-c` 的命令才接受它。`xvg_show` 的 help 没有 `-c`；传了（含粘连写法 `-c1`）会在派发前被拒绝并 exit 2（并提示改用 `xvg_compare`），不会出图。
 - `dat_show` 的 `-c` 不能选第 0 列；`agr_show` 的数据集索引从 1 开始；`ndx_add` 的原子索引从 1 开始。
 
 ### 行选择
@@ -1026,7 +1026,7 @@ dit ndx_show -f index.ndx
 
 **常用参数**：
 
-- 只有 `-f` 是实际参数；`-eg` 会被接受但不生效；其它全局 flag（`-o`、`-c` 等）会被拒绝并 exit 2。
+- 只有 `-f` 是实际参数；`-eg` 以及其它全局 flag（`-o`、`-c` 等）都会在派发前被拒绝并 exit 2。
 
 **输出/引擎限制**：
 
@@ -1077,7 +1077,7 @@ dit mdp_gen -o nvt.mdp
 
 - 把 `-o my_nvt.mdp` 当成“自定义输出名”；DIT 只接受内置模板名，会告警并退回列表。
 - 不带 `-o` 时以为会生成默认模板；实际只打印列表。
-- 除 `-eg`（接受但不生效）与 `-o` 外，`-f`、`-c` 等其它 flag 都会被拒绝并 exit 2。
+- 除 `-o` 外，`-eg`、`-f`、`-c` 等其它 flag 都会被拒绝并 exit 2。
 
 **示例**：
 
@@ -1165,7 +1165,7 @@ printf 'Protein\n' | dit find_center -f complex.gro index.ndx
 - `-m AllAtoms` 不是“用所有原子算中心”。
 - 输入 `.pdb` 会报没有 `.gro`。
 - 交互式提示在自动化里必须用管道喂入。
-- 只接受 `-f`、`-m`（以及不生效的 `-eg`）；传 `-o`、`-c` 等其它 flag 会被拒绝并 exit 2。
+- 只接受 `-f`、`-m`；传 `-eg`、`-o`、`-c` 等其它 flag 会被拒绝并 exit 2。
 
 **示例**：
 

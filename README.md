@@ -189,12 +189,14 @@ Citation records collected from Google Scholar alerts (**statistics to 2026-12-1
 
 ## what's new in v0.8.0
 
-- [x] `dit --version` (`-V`) prints the installed version
-- [x] per-command option validation rejects options a command does not accept as usage errors (exit 2); command-level failures now exit with status 1
-- [x] option abbreviation is disabled (`allow_abbrev=False`)
-- [x] `dssp -o` preserves dots in the output file name
-- [x] GitHub Actions CI tests Python 3.11/3.12/3.13 and checks wheel contents; wheels no longer ship `__pycache__`/`.pyc` or the removed `console.html`, and `.gitignore` is fixed
-- [x] dependency updates: Python >= 3.11, `matplotlib>=3.10`, `plotext<6`; runtime `argparse`/`httpx` removed
+- [x] `dit --version` (`-V`) prints the installed version; extra arguments after it are usage errors (exit 2)
+- [x] per-command option validation: each command accepts only the options it actually reads, including inherited parent options and attached short-option values such as `-c1`/`-lfoo`; `-eg` is accepted only by plotting commands and `show_style`; unknown commands, unsupported/unknown options, invalid choices, and invalid parameter values (e.g. `-c abc`, `--x_precision -1`) exit 2, while command-level runtime errors exit 1
+- [x] `allow_abbrev=False` across the main CLI and the `dit web` / `dit skills` parsers
+- [x] `dssp -o` preserves dots in the output file name, and colliding outputs share one timestamped `<base>_<timestamp>` base name for all three files
+- [x] web jobs report the logged `Error ->` failure line as the job error reason when one exists
+- [x] GitHub Actions CI tests Python 3.11/3.12/3.13 and checks wheel contents and `dit --version`; wheels no longer ship `__pycache__`/`.pyc` or the removed `console.html`, and `.gitignore` is fixed
+- [x] dependency and packaging updates: Python >= 3.11, `matplotlib>=3.10`, `plotext<6`; runtime `argparse`/`httpx` removed; `[test]` extra lists `pytest`, `httpx`, and `setuptools`
+- [x] version metadata, documentation, citations CSV, and QR assets updated
 
 
 ## what's new in v0.7.0

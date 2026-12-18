@@ -7,7 +7,7 @@ description: "DuIvyTools (dit) 命令行 MD 分析与绘图指南。只要用户
 
 > **Target: DuIvyTools v0.8.x**
 >
-> DIT 的 CLI 只有一个全局参数解析器，但派发前会按命令校验参数：传入不属于该命令的 flag 会打印 `Error -> <command> does not accept <flag>.` 并 **exit 2**，不再静默忽略。长选项必须写全名（argparse `allow_abbrev=False`，如 `--columns` 不能缩写）。退出码：成功 `0`；命令级错误（`Error ->`）`1`；用法/参数值错误 `2`。`dit <command> -h` 仍是判断某个 flag 是否属于该命令的第一手依据。
+> DIT 的 CLI 只有一个全局参数解析器，但派发前会按命令校验参数：传入不属于该命令的 flag 会打印 `Error -> <command> does not accept <flag>.` 并 **exit 2**，不再静默忽略；粘连短选项（如 `-c1`、`-lfoo`）按 argparse 规则识别并同样校验。长选项必须写全名（argparse `allow_abbrev=False`，如 `--columns` 不能缩写）。`-eg` 只属于绘图命令和 `show_style`，其它命令传 `-eg` 会 exit 2。退出码：成功 `0`；命令级运行期错误（`Error ->`）`1`；用法/参数错误 `2`（未知命令、不接受的选项、未知选项、`invalid choice`、取值不合法如 `-c abc`/`--x_precision -1`、`--version`/`-V` 带多余参数），exit 2 可能输出 `Error -> ...` 或 argparse `error: ...`。`dit <command> -h` 仍是判断某个 flag 是否属于该命令的第一手依据（help 已按新行为修正）。
 
 本技能解决六件事：识别输入、把目标映射到命令、构造最小命令、选对输出/引擎、发现失败或参数被拒绝、在需要时读对参考文件。
 
@@ -47,7 +47,7 @@ help 与 skill/文档冲突时，以 help 为准。不要通过阅读 DIT 源码
 
 先运行 `dit --version`（或 `dit` / `dit -h`）看版本和命令清单。技能目标是 **v0.8.x**；如果实际版本更旧：
 
-- `dit --version` / `dit -V` 可能不存在；传入不属于该命令的 flag 可能仍被静默忽略，命令级错误也可能仍以 0 退出；`dssp -o` 可能按首个点截断文件名；
+- `dit --version` / `dit -V` 可能不存在；传入不属于该命令的 flag（包括非绘图命令的 `-eg`）可能仍被静默忽略或接受，命令级错误也可能仍以 0 退出；`dssp -o` 可能按首个点截断文件名；
 - `dat_show` / `dat_matrix` / `agr_show`、`dit web`、`-eg term`、plotly HTML 可能不存在或行为不同，不要假设它们可用；
 - 不要用 `dito` 代替：v0.7.0 起不再提供旧版 `dito` 入口，v0.8.x 同样没有；
 - 对普通命令，以已安装版本的 `dit <command> -h` 为准，并明确告诉用户版本不匹配；需要 v0.8 功能时先安装或升级。
@@ -213,25 +213,25 @@ DIT 的索引很容易错，先复述再写命令：
 1. **读 help。** `dit <command> -h`；全局参数用 `dit -h`；Web 用 `dit web --help`。不要凭记忆写 flag。
 2. **确认输入。** 文件存在、后缀匹配、不是空文件；`.dat` 先看头几行判断 series/table/matrix/covar/dssp。
 3. **确认语义。** 第 0 列是什么？列号是 0-based 还是用户口语的 1-based？单位是什么？`-b` 要的是行号还是时间？
-4. **确认命令能选列。** 只有 help 里有 `-c, --columns` 的命令才选列。`xvg_show` 的 help 没有 `-c`；传了会在派发前被拒绝并 exit 2，并提示改用 `xvg_compare`。
+4. **确认命令能选列。** 只有 help 里有 `-c, --columns` 的命令才选列。`xvg_show` 的 help 没有 `-c`；传了（含粘连写法 `-c1`）会在派发前被拒绝并 exit 2，并提示改用 `xvg_compare`。
 5. **先写最小命令。** 不加装饰参数，先验证命令、文件、列号能跑通，再加标签/引擎/输出。
 6. **决定输出去向。** 自动化用 `-ns -o`；终端人看用 `-eg term`；分享交互图用 `-eg plotly -ns -o figure.html`；不想记参数用 `dit web`。
 
 ## 执行后验证
 
-DIT 的退出码分三类：成功 `0`；命令级 `self.error()`（如文件不存在、列越界、引擎不支持）打印 `Error -> ...` 后 **exit 1**；用法/参数值错误（该命令不接受的 flag、未知选项、`invalid choice`）由 argparse 或派发前校验拒绝，**exit 2**。
+DIT 的退出码分三类：成功 `0`；命令级运行期错误（如文件不存在、列越界、引擎不支持）打印 `Error -> ...` 后 **exit 1**；用法/参数错误 **exit 2**，包括未知命令、该命令不接受的 flag（含 `-c1`/`-lfoo` 这类粘连短写法）、未知选项、`invalid choice`、参数取值不合法（如 `-c abc`、`--x_precision -1`）、`--version`/`-V` 带多余参数。exit 2 的输出可能是 `Error -> ...`（派发前拒绝或 `Parameters` 校验），也可能是 argparse 的 `error: ...`。`-eg` 只属于绘图命令和 `show_style`，其它命令传 `-eg` 会被拒绝并 exit 2。
 
 运行后依次检查：
 
-1. **退出码。** `0` 成功；`1` 是命令级错误（stderr 有 `Error ->`）；`2` 是用法/参数值错误（该命令不接受的 flag、未知选项、`invalid choice`），重读 help。
+1. **退出码。** `0` 成功；`1` 是命令级运行期错误（stderr 有 `Error ->`）；`2` 是用法/参数错误（未知命令、该命令不接受的 flag（含 `-c1`）、未知选项、`invalid choice`、取值不合法如 `-c abc`/`--x_precision -1`、`--version`/`-V` 带多余参数），stderr 可能是 `Error -> ...` 或 argparse 的 `error: ...`，重读 help。
 2. **stderr。** 失败时搜索 `Error ->` 和 `CRITICAL ->`（通常伴随退出码 1）。成功时通常有 `Info -> ... successfully`。`Warning ->` 也要读：`only the first ... used`、`ignored`、`failed to pair ...` 仍是警告，往往表示输入/参数被部分忽略或图例错位，不要当成成功。
 3. **输出文件。** 如果写了 `-o`，确认文件存在且非空；如果看到 “already in current directory, save to ...”，用改名后的路径。
-4. **参数是否被接受。** 传入不属于该命令的 flag 会在派发前被拒绝并 exit 2；命令成功但结果不符时，回到 `dit <command> -h` 对照列号、行号与单位语义。
+4. **参数是否被接受。** 传入不属于该命令的 flag（包括非绘图命令的 `-eg`、粘连短写法 `-c1`）会在派发前被拒绝并 exit 2；命令成功但结果不符时，回到 `dit <command> -h` 对照列号、行号与单位语义。
 5. **图是否可信。** 轴标签和单位是否被换算改对？列数/图例数是否匹配？矩阵是否被误当曲线？离散 DSSP 是否被做了差值？
 
 出现以下任一情况，停止并重新查 help，不要“再试一个参数”：
 
-- 退出码 2、`does not accept`、`invalid choice`、`unrecognized arguments`；
+- 退出码 2：`does not accept`、`invalid choice`、`unrecognized arguments`，或 `Parameters` 取值校验的 `Error -> ...`（如 `-c abc`、`--x_precision -1`）；
 - 退出码 1 且命令级 `Error ->`，例如 `is a matrix; use dat_matrix`、`is not a matrix; use dat_show`，以及选列越界/选第 0 列的错误；
 - stderr 出现 `only the first ... used`、`ignored`、`failed to pair ...`，说明输入/参数被部分忽略；
 - 输出文件不存在、为空，或实际文件名被时间戳改名；

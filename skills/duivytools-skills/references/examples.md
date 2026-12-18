@@ -467,7 +467,7 @@ Get-ChildItem md*_rmsd.xvg | ForEach-Object {
 
 - 每次只给一个 `-o`；`xvg_show` 多文件会出多张图，共用 `-o` 会被改名。
 - 输出已存在时 DIT 不覆盖；脚本要接受时间戳改名，或先让用户清理。
-- 检查每个文件的退出码和 stderr：命令级错误（`Error ->`）退出码为 1；用法/参数值错误为 2。
+- 检查每个文件的退出码和 stderr：命令级运行期错误（`Error ->`）退出码为 1；用法/参数错误为 2（可能输出 `Error -> ...` 或 argparse `error: ...`）。
 
 ---
 
@@ -550,13 +550,13 @@ dit xvg_show -f Tests/fixtures/xvg/rmsd.xvg -eg plotext
 ## 运行后验证
 
 ```bash
-# 1. 看退出码（0 成功；1 命令级错误；2 用法/参数值错误）
+# 1. 看退出码（0 成功；1 命令级运行期错误；2 用法/参数错误）
 dit xvg_compare -f a.xvg b.xvg -c 1 1 -ns -o compare.png
 echo "exit=$?"
 
 # 2. 看 stderr
 #    命令级错误：Error -> ... / CRITICAL -> ...（退出码 1）
-#    用法错误：does not accept / invalid choice / unrecognized arguments（退出码 2）
+#    用法/参数错误：does not accept / invalid choice / unrecognized arguments / Error -> ...（退出码 2）
 
 # 3. 看输出是否真的生成、是否被改名
 ls -l compare.png compare_*.png 2>/dev/null
@@ -565,9 +565,9 @@ ls -l compare.png compare_*.png 2>/dev/null
 DIT 的退出码约定：
 
 - 退出码 0 + 没有 `Error ->` / `CRITICAL ->` = 成功。
-- 退出码 1 + stderr 有 `Error ->` / `CRITICAL ->` = 命令级失败（例如文件不存在、列越界、引擎不支持、矩阵/序列用错命令），按错误提示修正后重跑。
-- 退出码 2 + `does not accept` / `invalid choice` / `unrecognized arguments` = 用法/参数值错误（例如给 `xvg_show` 传 `-c`、写 `-m imshow`、把长选项写成缩写），重读 `dit <command> -h`。
+- 退出码 1 + stderr 有 `Error ->` / `CRITICAL ->` = 命令级运行期失败（例如文件不存在、列越界、引擎不支持、矩阵/序列用错命令），按错误提示修正后重跑。
+- 退出码 2 = 用法/参数错误，stderr 可能是 `Error -> ...`（派发前拒绝或 `Parameters` 校验，例如给 `xvg_show` 传 `-c` 或 `-c1`、未知命令、`-c abc`、`--x_precision -1`、非绘图命令传 `-eg`）或 argparse 的 `error: ...`（例如 `-m imshow` 的 `invalid choice`、未知选项、长选项缩写），重读 `dit <command> -h`。
 - 退出码 0 + stderr 有 `only the first ... used` / `ignored` / `failed to pair ...` = 输入或参数被部分忽略，修正后重跑（这些仍是警告，不改变退出码）。
 - 退出码 0 + 没报错 + 输出文件不存在 = 检查 `-ns`/`-o`/引擎组合（例如 plotext 不能存文件、plotly 只写 HTML、gnuplot `-ns` 只写脚本）。
 
-如果结果和请求不符，先检查 flag 是否在该命令的 help 里；不属于该命令的 flag 会在派发前被拒绝并 exit 2。命令成功但结果不符时，检查列号、行号与单位语义，不要靠“再试一次”猜。
+如果结果和请求不符，先检查 flag 是否在该命令的 help 里；不属于该命令的 flag（含粘连短写法，以及非绘图命令的 `-eg`）会在派发前被拒绝并 exit 2。命令成功但结果不符时，检查列号、行号与单位语义，不要靠“再试一次”猜。

@@ -10,10 +10,10 @@ Welcome to DuIvyTools documentation! DuIvyTools (DIT) is a command-line based to
 
 Compared to v0.7.0, v0.8.0 includes the following updates and improvements:
 
-1. Clear exit-code contract: success exits `0`, command-level errors (missing files, out-of-range columns, unsupported engines) exit `1` with `Error -> ...` on `stderr`, and usage errors exit `2`.
-2. Per-command option validation: each command accepts only the options it actually reads; unknown or irrelevant options (for example `xvg_show -c 1`) fail with a usage error that points to the right usage instead of being silently ignored.
+1. Clear exit-code contract: success exits `0`; command-level runtime errors (missing files, out-of-range columns, unsupported engines, and similar) exit `1` with `Error -> ...` on `stderr`; usage/parameter errors exit `2`, including unknown commands, options a command does not accept (including attached short forms such as `-c1`), unknown options, `invalid choice`, extra arguments after `--version`/`-V`, and parameter validation errors such as `-c abc` and `--x_precision -1`. An exit status of `2` may print `Error -> ...` (pre-dispatch rejection or parameter validation) or argparse's `error: ...`.
+2. Per-command option validation: each command accepts only the options it actually reads, so parent-only options no longer leak into commands such as `xvg_box_compare` and `xvg_show_distribution`; `-eg` is available only to plotting commands and `show_style`; unknown or irrelevant options fail with a usage error that points to the right usage, and pre-dispatch rejection precedes value conversion instead of being silently ignored.
 3. Added `dit --version` / `dit -V`, which prints the current version.
-4. `dssp -o` preserves dots in file names: `-o run.1.xpm` produces `run.1.xpm`, `run.1_sc.xvg`, and `run.1_residue.xvg`.
+4. `dssp -o` preserves dots in file names: `-o run.1.xpm` produces `run.1.xpm`, `run.1_sc.xvg`, and `run.1_residue.xvg`; when outputs collide, all three files share one timestamped `<base>_<timestamp>` base name.
 5. Updated runtime requirements to Python >=3.11, matplotlib>=3.10, and plotext<6.
 6. The wheel no longer ships `.pyc` caches or deleted legacy templates; package data is listed explicitly.
 7. Added a CI workflow that runs the test suite on Python 3.11/3.12/3.13 and verifies wheel contents and `dit --version`.
@@ -170,6 +170,25 @@ Use `dit -h` to see all parameters, and `dit <command> -h` for specific command 
 Type `dit -h` to view all parameters:
 
 ```bash
+$ dit -h
+usage: dit [-h] [-f INPUT [INPUT ...]] [-o OUTPUT] [-ns]
+           [-c COLUMNS [COLUMNS ...]] [-l LEGENDS [LEGENDS ...]] [-b BEGIN]
+           [-e END] [-dt DT] [-x XLABEL] [-y YLABEL] [-z ZLABEL] [-t TITLE]
+           [-xmin XMIN] [-xmax XMAX] [-ymin YMIN] [-ymax YMAX] [-zmin ZMIN]
+           [-zmax ZMAX] [--x_precision X_PRECISION]
+           [--y_precision Y_PRECISION] [--z_precision Z_PRECISION]
+           [-xs XSHRINK] [-ys YSHRINK] [-zs ZSHRINK] [-xp XPLUS] [-yp YPLUS]
+           [-zp ZPLUS] [--x_numticks X_NUMTICKS] [--y_numticks Y_NUMTICKS]
+           [--z_numticks Z_NUMTICKS] [-smv [{,CI,origin}]] [-ws WINDOWSIZE]
+           [-cf CONFIDENCE] [--alpha ALPHA] [-csv CSV]
+           [-eg {matplotlib,term,plotext,plotly,gnuplot}] [-cmap COLORMAP]
+           [--colorbar_location {None,left,top,bottom,right}]
+           [--legend_location {inside,outside}] [--legend_ncol LEGEND_NCOL]
+           [-m {withoutScatter,pcolormesh,3d,contour,AllAtoms,pdf,cdf}]
+           [-al ADDITIONAL_LIST [ADDITIONAL_LIST ...]] [-ip INTERPOLATION]
+           [-ipf INTERPOLATION_FOLD]
+           cmd
+
 DuIvyTools: A Simple MD Analysis Tool
 
 positional arguments:
@@ -237,7 +256,7 @@ options:
                         specify the ztick number for visualization
   -smv [{,CI,origin}], --showMV [{,CI,origin}]
                         whether to show moving averages of data, default is
-                        no; if '-smv' is set, the original data will be shown as
+                        no; if -smv is set, the original data will be shown as
                         background; 'CI' for showing the moving averages with
                         confidence interval
   -ws WINDOWSIZE, --windowsize WINDOWSIZE
@@ -249,8 +268,8 @@ options:
   --alpha ALPHA         the alpha of figure items
   -csv CSV, --csv CSV   store data into csv file
   -eg {matplotlib,term,plotext,plotly,gnuplot}, --engine {matplotlib,term,plotext,plotly,gnuplot}
-                        specify the engine for plotting: 'matplotlib',
-                        'term' (inline terminal image), 'plotext', 'plotly',
+                        specify the engine for plotting: 'matplotlib', 'term'
+                        (inline terminal image), 'plotext', 'plotly',
                         'gnuplot'
   -cmap COLORMAP, --colormap COLORMAP
                         specify the colormap applied for figures, available
@@ -261,10 +280,10 @@ options:
                         'right'], available for 'matplotlib'
   --legend_location {inside,outside}
                         the location of legend box, ['inside', 'outside'],
-        available for 'matplotlib' and 'gnuplot'
+                        available for 'matplotlib' and 'gnuplot'
   --legend_ncol LEGEND_NCOL
-        the number of columns of legend, default to 1,
-        available for 'matplotlib'
+                        the number of columns of legend, default to 1,
+                        available for 'matplotlib'
   -m {withoutScatter,pcolormesh,3d,contour,AllAtoms,pdf,cdf}, --mode {withoutScatter,pcolormesh,3d,contour,AllAtoms,pdf,cdf}
                         additional parameter: 'withoutScatter' will NOT show
                         scatter plot for 'xvg_box_compare'; for 'xpm_show'
@@ -274,12 +293,12 @@ options:
                         'AllAtoms' were used for 'find_center' command; 'cdf'
                         and 'pdf' are for 'xvg_show_distribution' command;
   -al ADDITIONAL_LIST [ADDITIONAL_LIST ...], --additional_list ADDITIONAL_LIST [ADDITIONAL_LIST ...]
-        additional parameters. Used to set xtitles for
-        'xvg_ave_bar'
+                        additional parameters. Used to set xtitles for
+                        'xvg_ave_bar'
   -ip INTERPOLATION, --interpolation INTERPOLATION
-        specify the interpolation method, default to None
+                        specify the interpolation method, default to None
   -ipf INTERPOLATION_FOLD, --interpolation_fold INTERPOLATION_FOLD
-        specify the interpolation fold, default to 10
+                        specify the interpolation fold, default to 10
 ```
 
 ### Parameter Details
@@ -320,7 +339,7 @@ options:
 
 `-csv`: Export data to CSV file.
 
-`-eg`: Specify the plotting engine. DIT provides five: matplotlib (default), term (inline terminal image), plotly, gnuplot, and plotext. Gnuplot must be installed separately and available as `gnuplot` on the command line.
+`-eg`: Specify the plotting engine. DIT provides five: matplotlib (default), term (inline terminal image), plotly, gnuplot, and plotext. Gnuplot must be installed separately and available as `gnuplot` on the command line. This option belongs only to plotting commands and `show_style`; any other command rejects `-eg` with exit code 2.
 
 `-eg term` reuses the matplotlib drawing classes and renders the figure inline in the current terminal. It supports Kitty graphics, iTerm2 OSC 1337 inline images, and Sixel, detected from the terminal's own identity variables: Kitty/WezTerm/Ghostty use Kitty; iTerm2/Warp use the iTerm2 protocol; Windows Terminal 1.22+, foot, mlterm, yaft, and contour use Sixel; a terminal is also treated as Sixel-capable when `TERM` contains `sixel`. A plain `TERM=xterm` is not assumed to support Sixel. Detection sets no `DIT_*` variable and requires no user configuration. With `-o`, term saves the file first and then displays it; with `-ns` it does not display, and `-ns -o` only writes the file. If stdout is not a TTY or no supported protocol is detected, DIT reports an explicit error and suggests another engine or `-o`; there is no ANSI fallback. The iTerm2 and Warp encoders follow the protocol specification and pass protocol-level tests, but have not been verified on real iTerm2/Warp installations. Windows Terminal support currently only does basic cursor handling.
 
@@ -347,12 +366,16 @@ options:
 | Exit code | Meaning |
 | --- | --- |
 | `0` | The command succeeded |
-| `1` | Command-level error, such as a missing input file, an out-of-range column, or an unsupported plotting engine; `stderr` still reports `Error -> ...` |
-| `2` | Usage error, such as an option the command does not accept, an invalid choice, or an unknown option |
+| `1` | Command-level runtime error, such as a missing input file, an out-of-range column, or an unsupported plotting engine; `stderr` reports `Error -> ...` |
+| `2` | Usage/parameter error: unknown command, an option the command does not accept, an unknown option, `invalid choice`, invalid parameter values (such as `-c abc` or `--x_precision -1`), extra arguments after `--version`/`-V`, etc. |
 
-Since v0.8.0, each command accepts only the options it actually reads instead of silently ignoring extra arguments. For example, `xvg_show -c 1` fails with a usage error that suggests `xvg_compare`; use `dit <command> -h` to see the options a command accepts.
+Exit code `2` can come with two kinds of output: pre-dispatch rejection or `Parameters` value validation prints `Error -> ...` (for example an unknown command, `dit xvg_show -c 1`, `dit xvg_compare -f a.xvg -c abc`), while argparse-level errors print `... error: ...` (for example an invalid choice for `-m imshow`, an unknown option, or usage errors from `dit web`/`dit skills`). Pre-dispatch option rejection precedes value conversion: for example `dit xvg_show -c abc` reports the unsupported `--columns` (exit 2) rather than a column parsing error.
 
-`dit --version` or `dit -V` prints the current version, for example `dit 0.8.0`.
+Since v0.8.0, each command accepts only the options it actually reads instead of silently ignoring extra arguments. For example, `xvg_show -c 1` fails with a usage error that suggests `xvg_compare`; attached short-option values (such as `-c1` or `-lfoo`) are recognized by argparse rules and validated like the space-separated forms, so `dit xvg_show -f a.xvg -c1` also exits 2. Long options must be spelled out in full (`allow_abbrev=False`, so `--columns` cannot be abbreviated). `-eg` belongs only to plotting commands and `show_style`; any other command rejects `-eg` with exit code 2. Use `dit <command> -h` to see the options a command accepts; `dit <command> -h`, `dit <command> --help`, and `dit <command> help` print the command help even with extra arguments, while asking for help on an unknown command still exits 2.
+
+`dit web` and `dit skills` follow the same exit-code contract: their argparse usage errors exit `2` (with the `dit web: error:` / `dit skills: error:` prefix), and command-level runtime errors exit `1` with `Error -> ...` on `stderr` (for example `dit web` with missing dependencies or a failed `dit skills install`).
+
+`dit --version` or `dit -V` prints the current version, for example `dit 0.8.0`; extra arguments exit 2.
 
 
 
@@ -559,7 +582,7 @@ dit xvg_rama -f rama.xvg
 
 ### xpm_show
 
-Visualize xpm files with five plotting engines (matplotlib, term, plotly, gnuplot, and plotext) and several modes. Matplotlib and term support four modes (imshow, pcolormesh, 3d, contour); plotly and gnuplot support three (pcolormesh, 3d, contour); plotext has no mode choice and can only draw small matrices.
+Visualize xpm files with five plotting engines (matplotlib, term, plotly, gnuplot, and plotext) and several modes. Matplotlib and term support four modes (`imshow` as the default when `-m` is omitted, plus `pcolormesh`, `3d`, and `contour`); plotly supports three (`pcolormesh` default, `3d`, and `contour`); gnuplot supports three (`imshow` default, `3d`, and `contour`, and an explicit `-m pcolormesh` is drawn as `imshow`); plotext has no mode choice and can only draw small matrices. For matplotlib and term, `-m` accepts only `pcolormesh`, `3d`, and `contour`, and `-m imshow` is rejected by argparse as an invalid choice with exit code 2.
 
 For **Discrete** type xpm files, matplotlib's imshow and plotly/gnuplot's pcolormesh use original xpm colors. For **Continuous** type, colormap is applied. Colormap can be set via command line or style files.
 
@@ -801,7 +824,7 @@ dit dccm_ascii -f covar.dat -o dccm.xpm
 
 ### dssp
 
-Read the dat file from GROMACS 2023's `dssp` command and convert it to the DSSP outputs from GROMACS 2022 and earlier versions: one `.xpm` file and two `.xvg` files (`<base>_sc.xvg` records the number of residues per secondary structure along time; `<base>_residue.xvg` records frame counts per residue and secondary structure). `-o` sets the output file name: DIT uses its extension-stripped name as `<base>` and preserves other dots in the name, so `-o run.1.xpm` produces `run.1.xpm`, `run.1_sc.xvg`, and `run.1_residue.xvg`; without `-o`, `<base>` is `dit_dssp_gmx2023`.
+Read the dat file from GROMACS 2023's `dssp` command and convert it to the DSSP outputs from GROMACS 2022 and earlier versions: one `.xpm` file and two `.xvg` files (`<base>_sc.xvg` records the number of residues per secondary structure along time; `<base>_residue.xvg` records frame counts per residue and secondary structure). `-o` sets the output file name: DIT uses its extension-stripped name as `<base>` and preserves other dots in the name, so `-o run.1.xpm` produces `run.1.xpm`, `run.1_sc.xvg`, and `run.1_residue.xvg`; without `-o`, `<base>` is `dit_dssp_gmx2023`. If any of the three outputs already exists, DIT uses one shared `<base>_<timestamp>` base name for all three files (appending a counter if a collision remains) instead of renaming only some of them.
 
 ```bash
 dit dssp -f dssp.dat -o dssp.xpm

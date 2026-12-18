@@ -16,6 +16,7 @@ real command or one of the special entries (``web``, ``skills``).
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -26,7 +27,8 @@ if SRC_PATH not in sys.path:
     sys.path.insert(0, SRC_PATH)
 
 from DIT import DIT
-from cli_schema import COMMAND_FLAGS
+from cli_schema import COMMAND_FLAGS, format_command_index
+from version import __version__
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 README = REPO_ROOT / "README.md"
@@ -42,6 +44,20 @@ DATA_DOCS_DIR = Path(SRC_PATH) / "data" / "docs"
 SPECIAL_ENTRIES = {"web", "skills"}
 #: Headings under ``## 绘图样式`` / ``## Plotting Styles`` that are not commands.
 STYLE_HEADINGS = {"matplotlib", "plotly", "gnuplot", "plotext", "term"}
+AGENT_SKILLS_LINE = "skills : install the bundled agent skill into ./.agents/skills"
+#: Ordinary English words that can follow ``dit`` in prose (e.g. "dit is").
+_MENTION_STOPWORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "been", "being", "but", "by",
+    "can", "could", "did", "do", "does", "done", "for", "from", "had", "has",
+    "have", "he", "her", "here", "him", "his", "how", "i", "if", "in", "into",
+    "is", "it", "its", "may", "might", "more", "most", "must", "no", "not",
+    "of", "on", "one", "only", "or", "other", "our", "out", "over", "same",
+    "she", "should", "so", "some", "such", "than", "that", "the", "their",
+    "them", "then", "there", "these", "they", "this", "those", "through", "to",
+    "too", "under", "until", "up", "very", "was", "we", "were", "what", "when",
+    "where", "which", "while", "who", "whom", "why", "will", "with", "would",
+    "you", "your",
+}
 
 
 def _commands():
@@ -78,7 +94,44 @@ def _h3_command_headings(text):
 def _dit_mentions(text):
     """Return ``dit <name>`` mentions, ignoring Markdown fence delimiter lines."""
     lines = [line for line in text.splitlines() if not re.match(r"^\s*```", line)]
-    return set(re.findall(r"\bdit\s+([a-zA-Z][a-zA-Z0-9_]*)", "\n".join(lines)))
+    mentions = set(re.findall(r"\bdit\s+([a-zA-Z][a-zA-Z0-9_]*)", "\n".join(lines)))
+    return mentions - _MENTION_STOPWORDS
+
+
+def _normalized_block(text):
+    """Strip trailing whitespace per line and surrounding blank lines."""
+    lines = [line.rstrip() for line in text.splitlines()]
+    while lines and not lines[0]:
+        lines.pop(0)
+    while lines and not lines[-1]:
+        lines.pop()
+    return "\n".join(lines)
+
+
+def _command_index_block(text):
+    """Extract the printed command index block (from XVG: through Agent/skills)."""
+    match = re.search(
+        r"All commands are shown below:\s*\n(.*?)You can type `dit <command> -h`",
+        text,
+        re.S,
+    )
+    assert match, "missing 'All commands are shown below:' command index block"
+    return _normalized_block(match.group(1))
+
+
+def _expected_command_index_block():
+    return _normalized_block(
+        format_command_index() + f"\nAgent:\n    {AGENT_SKILLS_LINE}"
+    )
+
+
+def _fenced_block_after(text, prompt):
+    """Extract the body of the first bash block whose first line is ``prompt``."""
+    match = re.search(
+        r"```bash\n" + re.escape(prompt) + r"\n(.*?)\n```", text, re.S
+    )
+    assert match, f"missing fenced block starting with {prompt!r}"
+    return match.group(1)
 
 
 def test_command_sources_agree():
@@ -96,6 +149,60 @@ def test_readme_command_list_covers_all_commands():
     assert not unexpected, (
         f"README.md command list has unexpected entries: {sorted(unexpected)}"
     )
+
+
+def test_command_index_blocks_match_cli_output():
+    """README and both manuals must match the printed command index line by line."""
+    expected = _expected_command_index_block()
+    for path in (README, *DOCS):
+        actual = _command_index_block(_read(path))
+        assert actual == expected, (
+            f"{path.relative_to(REPO_ROOT)} command index differs from "
+            "format_command_index() + Agent/skills line"
+        )
+
+
+def test_documentation_titles_carry_current_version():
+    """Manual titles, README what's-new, and CHANGELOG name the current version."""
+    for path in DOCS:
+        assert f"v{__version__}" in _read(path).splitlines()[0], (
+            f"{path.relative_to(REPO_ROOT)} title does not mention v{__version__}"
+        )
+    assert f"what's new in v{__version__}" in _read(README)
+    assert f"## [{__version__}]" in _read(REPO_ROOT / "CHANGELOG.md")
+
+
+def test_docs_xpm_show_help_excerpt_matches_command_docstring():
+    """The pasted ``$ dit xpm_show -h`` output must match the command help."""
+    excerpt = _fenced_block_after(_read(DOCS[0]), "$ dit xpm_show -h")
+    expected = "====== command: xpm_show ======\n" + DIT().classes["xpm_show"].__doc__
+    assert _normalized_block(excerpt) == _normalized_block(expected)
+
+
+def test_docs_dit_help_excerpt_matches_actual_output():
+    """Both manuals' ``$ dit -h`` excerpt must match the real CLI help text."""
+    env = dict(os.environ, COLUMNS="80")
+    proc = subprocess.run(
+        [sys.executable, str(Path(SRC_PATH) / "DIT.py"), "-h"],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    actual = " ".join(proc.stdout.split())
+    assert actual.startswith("usage: dit ")
+    for path in DOCS:
+        excerpt = _fenced_block_after(_read(path), "$ dit -h")
+        assert " ".join(excerpt.split()) == actual, (
+            f"{path.relative_to(REPO_ROOT)} $ dit -h excerpt drifted from "
+            "`COLUMNS=80 python DIT.py -h`"
+        )
+
+
+def test_dit_mentions_ignore_ordinary_words():
+    """Prose such as 'dit is' is not mistaken for a command mention."""
+    assert _dit_mentions("This dit is a tool; run dit xvg_show.") == {"xvg_show"}
 
 
 def test_docs_command_sections_cover_all_commands():

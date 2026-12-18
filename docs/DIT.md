@@ -10,10 +10,10 @@
 
 相较于v0.7.0，v0.8.0中有如下更新和改进：
 
-1. 统一退出码约定：成功为`0`，命令级错误（如文件缺失、列越界、引擎不支持）为`1`并在`stderr`输出`Error -> ...`，用法错误为`2`。
-2. 逐命令校验选项：每个命令只接受它实际读取的参数，传入未知或多余的选项（如`xvg_show -c 1`）会报用法错误并提示正确用法，不再静默忽略。
+1. 统一退出码约定：成功为`0`；命令级运行期错误（如文件缺失、列越界、引擎不支持等）为`1`并在`stderr`输出`Error -> ...`；用法/参数错误为`2`，包括未知命令、命令不接受的选项（含`-c1`这类粘连短写法）、未知选项、`invalid choice`、`--version`/`-V`带多余参数，以及`-c abc`、`--x_precision -1`等参数取值校验错误。退出码为`2`时可能输出`Error -> ...`（派发前拒绝或参数校验）或 argparse 的`error: ...`。
+2. 逐命令校验选项：每个命令只接受它实际读取的参数，父类专属选项（如`xvg_box_compare`、`xvg_show_distribution`不读取的选项）不再残留接受；`-eg`只在绘图命令和`show_style`可用；传入未知或多余的选项会报用法错误并提示正确用法，且派发前的选项拒绝先于取值转换，不再静默忽略。
 3. 新增`dit --version` / `dit -V`，输出当前版本。
-4. `dssp -o`保留文件名中的点，例如`-o run.1.xpm`会生成`run.1.xpm`、`run.1_sc.xvg`和`run.1_residue.xvg`。
+4. `dssp -o`保留文件名中的点，例如`-o run.1.xpm`会生成`run.1.xpm`、`run.1_sc.xvg`和`run.1_residue.xvg`；输出名冲突时三个文件统一使用同一`<base>_<timestamp>`基名。
 5. 运行环境要求更新为Python >=3.11、matplotlib>=3.10、plotext<6。
 6. wheel不再包含`.pyc`缓存文件和已删除的旧模板，包内容由显式列表控制。
 7. 新增CI工作流，在Python 3.11/3.12/3.13上运行测试，并校验wheel内容与`dit --version`。
@@ -168,6 +168,25 @@ Have a good day !
 输入`dit -h`可以查看DIT中的全部参数：
 
 ```bash
+$ dit -h
+usage: dit [-h] [-f INPUT [INPUT ...]] [-o OUTPUT] [-ns]
+           [-c COLUMNS [COLUMNS ...]] [-l LEGENDS [LEGENDS ...]] [-b BEGIN]
+           [-e END] [-dt DT] [-x XLABEL] [-y YLABEL] [-z ZLABEL] [-t TITLE]
+           [-xmin XMIN] [-xmax XMAX] [-ymin YMIN] [-ymax YMAX] [-zmin ZMIN]
+           [-zmax ZMAX] [--x_precision X_PRECISION]
+           [--y_precision Y_PRECISION] [--z_precision Z_PRECISION]
+           [-xs XSHRINK] [-ys YSHRINK] [-zs ZSHRINK] [-xp XPLUS] [-yp YPLUS]
+           [-zp ZPLUS] [--x_numticks X_NUMTICKS] [--y_numticks Y_NUMTICKS]
+           [--z_numticks Z_NUMTICKS] [-smv [{,CI,origin}]] [-ws WINDOWSIZE]
+           [-cf CONFIDENCE] [--alpha ALPHA] [-csv CSV]
+           [-eg {matplotlib,term,plotext,plotly,gnuplot}] [-cmap COLORMAP]
+           [--colorbar_location {None,left,top,bottom,right}]
+           [--legend_location {inside,outside}] [--legend_ncol LEGEND_NCOL]
+           [-m {withoutScatter,pcolormesh,3d,contour,AllAtoms,pdf,cdf}]
+           [-al ADDITIONAL_LIST [ADDITIONAL_LIST ...]] [-ip INTERPOLATION]
+           [-ipf INTERPOLATION_FOLD]
+           cmd
+
 DuIvyTools: A Simple MD Analysis Tool
 
 positional arguments:
@@ -235,7 +254,7 @@ options:
                         specify the ztick number for visualization
   -smv [{,CI,origin}], --showMV [{,CI,origin}]
                         whether to show moving averages of data, default is
-                        no; if '-smv' is set, the original data will be shown as
+                        no; if -smv is set, the original data will be shown as
                         background; 'CI' for showing the moving averages with
                         confidence interval
   -ws WINDOWSIZE, --windowsize WINDOWSIZE
@@ -247,8 +266,8 @@ options:
   --alpha ALPHA         the alpha of figure items
   -csv CSV, --csv CSV   store data into csv file
   -eg {matplotlib,term,plotext,plotly,gnuplot}, --engine {matplotlib,term,plotext,plotly,gnuplot}
-                        specify the engine for plotting: 'matplotlib',
-                        'term' (inline terminal image), 'plotext', 'plotly',
+                        specify the engine for plotting: 'matplotlib', 'term'
+                        (inline terminal image), 'plotext', 'plotly',
                         'gnuplot'
   -cmap COLORMAP, --colormap COLORMAP
                         specify the colormap applied for figures, available
@@ -318,7 +337,7 @@ options:
 
 `-csv` 对于已经有绘图的命令，此参数可用于将一些数据导出成csv文件；如`xvg_compare`命令搭配这个参数可以将xvg数据转换成csv数据。
 
-`-eg` 用于指定绘图引擎，目前DIT支持五种绘图引擎：matplotlib、term、plotly、gnuplot（需要自行安装并添加环境变量，保证在命令行中`gnuplot`可以调用），以及plotext（用于直接在命令行中绘制简单的字符图形）。默认的绘图引擎是matplotlib。
+`-eg` 用于指定绘图引擎，目前DIT支持五种绘图引擎：matplotlib、term、plotly、gnuplot（需要自行安装并添加环境变量，保证在命令行中`gnuplot`可以调用），以及plotext（用于直接在命令行中绘制简单的字符图形）。默认的绘图引擎是matplotlib。该参数只属于绘图命令和`show_style`；其它命令传入`-eg`会被拒绝并 exit 2。
 
 `-eg term` 是终端内联图像引擎：它复用 matplotlib 的绘图类，把图像直接显示在当前终端中，支持 Kitty graphics、iTerm2 OSC 1337 inline image 和 Sixel 三种协议，并按终端身份变量自动探测（Kitty/WezTerm/Ghostty 使用 Kitty；iTerm2/Warp 使用 iTerm2；Windows Terminal 1.22+、foot、mlterm、yaft、contour 使用 Sixel；xterm 等只有在 `TERM` 含 `sixel` 时才自动识别，普通 `TERM=xterm` 不会被当作一定支持 Sixel，其中 Windows Terminal 目前只做基础光标处理）。探测和显示**不新增任何 `DIT_*` 环境变量，也不需要用户设置环境变量**；终端不支持图形协议时会明确报错，并提示改用 `-eg matplotlib/plotly/plotext/gnuplot` 或 `-o` 保存文件。
 
@@ -347,12 +366,16 @@ options:
 | 退出码 | 含义 |
 | --- | --- |
 | `0` | 命令成功完成 |
-| `1` | 命令级错误，如输入文件不存在、列越界、绘图引擎不支持等；`stderr` 仍输出 `Error -> ...` |
-| `2` | 用法错误，如向命令传入它不接受的选项、选项取值不合法或使用未知选项 |
+| `1` | 命令级运行期错误，如输入文件不存在、列越界、绘图引擎不支持等；`stderr` 输出 `Error -> ...` |
+| `2` | 用法/参数错误：未知命令、命令不接受的选项、未知选项、`invalid choice`、参数取值不合法（如 `-c abc`、`--x_precision -1`）、`--version`/`-V` 带多余参数等 |
 
-自 v0.8.0 起，每个命令只接受它实际读取的选项，不再静默忽略多余参数。例如 `xvg_show -c 1` 会报用法错误并提示改用 `xvg_compare`；可用 `dit <command> -h` 查看该命令接受的参数。
+退出码 `2` 可能来自两种输出：派发前拒绝或 `Parameters` 的参数取值校验会输出 `Error -> ...`（例如未知命令、`dit xvg_show -c 1`、`dit xvg_compare -f a.xvg -c abc`）；argparse 层的错误输出 `... error: ...`（例如 `-m imshow` 的 `invalid choice`、未知选项、`dit web`/`dit skills` 的用法错误）。派发前的选项拒绝先于取值转换，例如 `dit xvg_show -c abc` 会报告不支持 `--columns`（exit 2），而不是列解析错误。
 
-`dit --version` 或 `dit -V` 输出当前版本，例如 `dit 0.8.0`。
+自 v0.8.0 起，每个命令只接受它实际读取的选项，不再静默忽略多余参数。例如 `xvg_show -c 1` 会报用法错误并提示改用 `xvg_compare`；短选项粘连写法（如 `-c1`、`-lfoo`）按 argparse 规则识别，并与空格写法一样接受校验，例如 `dit xvg_show -f a.xvg -c1` 同样 exit 2。长选项必须写全名（`allow_abbrev=False`，如 `--columns` 不能缩写）。`-eg` 只属于绘图命令和 `show_style`，其它命令传入 `-eg` 会被拒绝并 exit 2。可用 `dit <command> -h` 查看该命令接受的参数；`dit <command> -h`、`dit <command> --help` 或 `dit <command> help` 即使带多余参数也会打印命令帮助，而对未知命令请求帮助仍为 exit 2。
+
+`dit web` 和 `dit skills` 遵循相同的退出码约定：它们的 argparse 用法错误为 `2`（前缀为 `dit web: error:` / `dit skills: error:`），命令级运行期错误为 `1` 并在 `stderr` 输出 `Error -> ...`（如 `dit web` 缺少依赖、`dit skills install` 安装失败）。
+
+`dit --version` 或 `dit -V` 输出当前版本，例如 `dit 0.8.0`；带多余参数则 exit 2。
 
 
 
@@ -365,7 +388,7 @@ $ dit xpm_show -h
 ====== command: xpm_show ======
 
     Visualize the xpm file.
-    DIT support 5 plot engines (matplotlib, term, plotly, gnuplot, and plotext) and several modes to plot xpm into figures. 4 modes for matplotlib and term (imshow which is default, pcolormesh, 3d, and contour), and 3 modes for plotly and gnuplot (pcolormesh which is default, 3d, and contour). Plotext only support plotting simple and small size xpm in gray.
+    DIT supports 5 plot engines (matplotlib, term, plotly, gnuplot, and plotext) and several modes to plot xpm into figures. 4 modes are supported for matplotlib and term (imshow which is default, pcolormesh, 3d, and contour), 3 modes for plotly (pcolormesh which is default, 3d, and contour), and 3 modes for gnuplot (imshow which is default, 3d, and contour; when `-m pcolormesh` is given for gnuplot, it is drawn as imshow). Plotext only supports plotting simple and small size xpm in gray.
     Modes imshow and pcolormesh mainly show the matrix of xpm. For `Continuous` type xpms, matplotlib, plotly and gnuplot will NOT use its original colors, and the colormaps of each engine will be used. For matploblib and plotly, you can set colormaps by `-cmap`. For `Discrete` type of xpms, only pcolormesh of matploblib will NOT use its original colors. But you can set colors by mplstyle file or other style files.For the methods using its original colors, you can set colors by directly modifing the xpm file.
     Mode 3d mainly plot a 3d figure for `Continuous` xpm. Mode contour plot a contour figure for `Continuous` xpm. Also, you can set colormaps by `-cmap`.
     You can perform INTERPOLATION to data by specifing `-ip`.
@@ -413,7 +436,7 @@ $ dit xpm_show -h
         -zmax, --zmax (optional)
                 specify the max value of colorbar to show
         -m, --mode (optional)
-                specify the mode of visualization: imshow, pcolormesh, 3d, contour
+                specify the mode of visualization: pcolormesh, 3d, contour. imshow is the default mode for matplotlib and term when -m is omitted, and is not a valid value for -m
         -eg, --engine (optional)
                 specify the plot engine: matplotlib (default), term (inline terminal image), plotly, gnuplot, plotext
         -cmap, --colormap (optional)
@@ -461,6 +484,7 @@ $ dit xpm_show -h
         dit xpm_show -f DSSP.xpm -eg gnuplot --legend_location outside
         dit xpm_show -f FEL.xpm -eg gnuplot -m 3d -ip cubic
         dit xpm_show -f FEL.xpm -eg gnuplot -m contour -ns -o contour.png
+
 ```
 
 因而下文的介绍都是极其简略的，某些命令在之前版本的DIT中也存在，可以相互参考。
@@ -683,7 +707,7 @@ dit xvg_rama -f rama.xvg
 
 ### xpm_show
 
-此命令支持五种绘图引擎(matplotlib, term, plotly, gnuplot, plotext)，也有四种绘图模式(imshow, pcolormesh, 3d, contour)。四种模式matplotlib和term都支持，plotly和gnuplot支持pcolormesh、3d和contour；plotext就没有模式可以选择了，也只能绘制尺寸较小的图片。
+此命令支持五种绘图引擎(matplotlib, term, plotly, gnuplot, plotext)，也有四种绘图模式(imshow, pcolormesh, 3d, contour)。matplotlib和term支持四种模式（`imshow`为省略`-m`时的默认模式，另有`pcolormesh`、`3d`、`contour`）；plotly支持三种（`pcolormesh`为默认模式，另有`3d`、`contour`）；gnuplot支持三种（`imshow`为默认模式，另有`3d`、`contour`，显式指定`-m pcolormesh`时实际按`imshow`绘制）；plotext就没有模式可以选择了，也只能绘制尺寸较小的图片。对于matplotlib和term，`-m`只接受`pcolormesh`、`3d`和`contour`，不能写成`-m imshow`（会被argparse以invalid choice拒绝，exit 2）。
 
 对于**Discrete**类型的xpm文件，matplotlib的imshow，以及plotly和gnuplot的pcolormesh模式都是使用xpm本身的颜色进行绘图。对于**Continuous**类型的xpm文件，则是都调用colormap进行着色。colormap可以在命令行里进行设置，也可以通过各自绘图引擎的格式控制进行设置。
 
@@ -928,7 +952,7 @@ dit dccm_ascii -f covar.dat -o dccm.xpm
 
 ### dssp
 
-该命令和DIT v0.4.8中的`dssp`命令完全不同，该命令读取GROMACS2023的`dssp`命令生成的dat文件，并处理成GROMACS2022及更老版本中常见的DSSP输出：一个`.xpm`文件和两个`.xvg`文件（`<base>_sc.xvg`记录各二级结构随时间的残基数，`<base>_residue.xvg`记录各残基在各二级结构中的帧数统计）。`-o`用于指定输出文件名，DIT会去掉其扩展名作为`<base>`并保留文件名中的其它点，例如`-o run.1.xpm`会生成`run.1.xpm`、`run.1_sc.xvg`和`run.1_residue.xvg`；不指定`-o`时`<base>`为`dit_dssp_gmx2023`。
+该命令和DIT v0.4.8中的`dssp`命令完全不同，该命令读取GROMACS2023的`dssp`命令生成的dat文件，并处理成GROMACS2022及更老版本中常见的DSSP输出：一个`.xpm`文件和两个`.xvg`文件（`<base>_sc.xvg`记录各二级结构随时间的残基数，`<base>_residue.xvg`记录各残基在各二级结构中的帧数统计）。`-o`用于指定输出文件名，DIT会去掉其扩展名作为`<base>`并保留文件名中的其它点，例如`-o run.1.xpm`会生成`run.1.xpm`、`run.1_sc.xvg`和`run.1_residue.xvg`；不指定`-o`时`<base>`为`dit_dssp_gmx2023`。如果三个输出中任一已存在，DIT会统一使用`<base>_<timestamp>`作为三个输出的共同基名（冲突仍存在时再追加计数），不会只给个别文件改名。
 
 ```bash
 dit dssp -f dssp.dat -o dssp.xpm

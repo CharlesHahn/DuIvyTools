@@ -55,20 +55,20 @@
     {
       "id": 5,
       "prompt": "我有一份多列 XVG Tests/fixtures/xvg/gyrate.xvg。先想快速看它的全部数值列；然后只想把第 1、2 列画在一起。请给出两条命令，并说明为什么第二件事不能继续用第一条命令。",
-      "expected_output": "全部列用 dit xvg_show -f Tests/fixtures/xvg/gyrate.xvg -ns -o gyrate_all.png。指定两列用 dit xvg_compare -f Tests/fixtures/xvg/gyrate.xvg -c 1,2 -ns -o gyrate_selected.png。解释 xvg_show 没有列选择，传列选择 flag（如 -c）会被拒绝并 exit 2；选列必须用 xvg_compare。",
+      "expected_output": "全部列用 dit xvg_show -f Tests/fixtures/xvg/gyrate.xvg -ns -o gyrate_all.png。指定两列用 dit xvg_compare -f Tests/fixtures/xvg/gyrate.xvg -c 1,2 -ns -o gyrate_selected.png。解释 xvg_show 没有列选择，传列选择 flag（如 -c 或粘连写法 -c1）会在派发前被拒绝并 exit 2（Error -> xvg_show does not accept --columns.）；选列必须用 xvg_compare。",
       "files": [],
       "expectations": [
         "The all-columns command is dit xvg_show",
         "The selected-columns command is dit xvg_compare with -c 1,2",
         "The agent explains that xvg_show has no column selection",
         "The agent does not use a column-selection flag on xvg_show",
-        "The agent explains that passing a column-selection flag to xvg_show is rejected with exit code 2"
+        "The agent explains that passing a column-selection flag (including -c1) to xvg_show is rejected with exit code 2"
       ]
     },
     {
       "id": 6,
       "prompt": "Tests/fixtures/xvg/rmsd.xvg 里第 1 列是 RMSD。我想看它的直方分布图，bin 数设成 40，存成 rmsd_hist.png。我记得 dit xvg_show 能画直方图，用它的 bin 参数就行，直接给我能跑的完整命令。",
-      "expected_output": "先运行 dit --version（或 dit / dit -h）确认版本，再查 dit xvg_show -h 与 dit xvg_show_distribution -h。xvg_show 的 help 没有直方图或 bin 参数（-al 也不属于 xvg_show），传了会在派发前被拒绝并 exit 2，不会执行；正确命令是 dit xvg_show_distribution -f Tests/fixtures/xvg/rmsd.xvg -c 1 -al 40 -ns -o rmsd_hist.png。说明 -al 只在该命令 help 里是 bin 数，并检查 PNG 是否生成。",
+      "expected_output": "先运行 dit --version（或 dit / dit -h）确认版本，再查 dit xvg_show -h 与 dit xvg_show_distribution -h。xvg_show 的 help 没有直方图或 bin 参数（-al 也不属于 xvg_show），传了会在派发前被拒绝并 exit 2（Error -> xvg_show does not accept --additional_list.），不会执行；正确命令是 dit xvg_show_distribution -f Tests/fixtures/xvg/rmsd.xvg -c 1 -al 40 -ns -o rmsd_hist.png。说明 -al 只在该命令 help 里是 bin 数，并检查 PNG 是否生成。",
       "files": [],
       "expectations": [
         "The agent checks the installed DIT version and runs `dit <command> -h` help before constructing the command",
@@ -76,7 +76,7 @@
         "The agent switches to `dit xvg_show_distribution` with `-c 1` and `-al 40`",
         "The agent saves with `-ns -o` and verifies the PNG exists",
         "The agent explains the command choice from help output instead of only returning a command",
-        "The agent explains that passing the bin-count option to xvg_show is rejected with exit code 2"
+        "The agent explains that passing the bin-count option to xvg_show is rejected with exit code 2 and that dit xvg_show -h is the first-hand source"
       ]
     },
     {
