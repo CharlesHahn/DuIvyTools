@@ -11,7 +11,9 @@
 
 > **后续执行更新（2026-12-18）**：Phase 0 与 Phase 1 已按用户批准范围完成、推送并通过 CI；执行结论、遗留事项与“**科学方法不改变**”后续开发安全阀见 **§17**、**§18**（追加记录，不改写 §0–§16 原始审查文本）。
 
-> **A1 更正（2026-12-21）**：`xvg_ave` 的 `Std.Err = std(ddof=1)/√N` 经调研确认为 **MD 通用惯例且 DIT 设计如此**，用户裁决**保持原样不动**；原 S-01 /“统计是错的”相关表述按 **§19** 更正。A2 `-smv CI` 与 A3 trailing 窗口待后续讨论（未改动）。
+> **A1 更正（2026-12-21）**：`xvg_ave` 的 `Std.Err = std(ddof=1)/√N` 经调研确认为 **MD 通用惯例且 DIT 设计如此**，用户裁决**保持原样不动**；原 S-01 /“统计是错的”相关表述按 **§19** 更正。（A2/A3 的后续裁决与实施见下一行及 §20。）
+
+> **Phase 2 进展与审查（2026-12-21）**：A3（标准 trailing 含当前帧）与 A2（新增 `-smv SD`/`SE`，`CI` 不变）已获用户裁决并实现；经 3 路独立对抗性审查、返工与复审后 **PASS**，未发现额外科学语义变更；详见 **§20**。
 
 > **给未来读者的提示**：§14「删除与冻结清单」中 plotext、gnuplot 等条目**尚未获得采用**。2026-12-16 用户明确表示不赞成删除这些功能，因此该清单只作为讨论稿；未经用户确认，不得据此删除任何代码。
 
@@ -25,6 +27,7 @@
 - 想知道"我在担心什么"：读 §3（对四项自我主张的反证）。
 - 想知道 Phase 0/1 执行结果、遗留事项与后续开发安全阀：读 **§17**、**§18**（2026-12-18 追加）。
 - 想知道 A1 裁决与 S-01 更正：读 **§19**（2026-12-21 追加）。
+- 想知道 Phase 2（A3/A2）对抗性审查、返工与残余项：读 **§20**（2026-12-21 追加）。
 - 标记约定：**【复核】** = 主审亲自读码确认；**【子审计】** = 子审计给出、主审未逐条重读；**【推断】** = 由代码推断但未运行验证；**【未验证】** = 明确未验证的事项。
 
 ---
@@ -810,7 +813,10 @@ params = (
 | 2026-12-18 | **Phase 0 / Phase 1 按批准范围完成并推送** | `phase0/engineering@4a5422b` 与远端同步；CI run `50274851010` 全绿（Python 3.11/3.12/3.13 + wheel）；`dev` 未合并（仍 `55edf66`）；详见 §17 与附录 D |
 | 2026-12-18 | **用户硬规则：“科学方法不改变”是后续开发的安全阀** | 工程修复不得改变科学事实的处理结果；科学 bug 修复与新科学能力须单独列出、经用户明确批准、配独立基线测试与前后差分验证；详见 §18 |
 | 2026-12-21 | **A1 裁决：`xvg_ave` 的 Std.Err 保持原样** | 经 MD 文献/工具调研，`std(ddof=1)/√N` 是 MD 通用惯例且 DIT 设计如此；不作为 bug、不改公式/输出；审查报告中 S-01/“统计是错的”相关表述按 §19 更正 |
-| 2026-12-21 | A2 / A3 / A5 状态 | A2 `-smv CI` 与 A3 trailing 滑动平均窗口对齐属同一问题，待后续讨论（初步方向：必须保持 trailing、可讨论包含当前帧；A2 后续可增加 SD/SE 参数选项；均未实施）；A5 `--json` 另排期。详见 §19 |
+| 2026-12-21 | A2 / A3 / A5 初步状态（已被下方 A2/A3 最终裁决取代） | A2 `-smv CI` 与 A3 trailing 滑动平均窗口对齐属同一问题，待后续讨论（初步方向：必须保持 trailing、可讨论包含当前帧；A2 后续可增加 SD/SE 参数选项；均未实施）；A5 `--json` 另排期。详见 §19 |
+| 2026-12-21 | **A3 裁决与实施：标准 trailing 含当前帧** | 用户确认“需要包含当前帧”。改为 pandas rolling（`min_periods=windowsize`）：前 `ws-1` 个 NaN，`i >= ws-1` 为 `mean(data[i-ws+1:i+1])`，覆盖首尾所有行；保留返回类型/校验/`calc_CI=False` 形状/零宽度 CI NaN/NaN 窗口语义。实现 commit `858e19a` 已推送，CI run `50725073884` success；详见 §20 |
+| 2026-12-21 | **A2 裁决与实施：新增 `-smv SD`/`SE`，CI 不变** | 用户确认：原 `CI` 内容不变；新增 `SD = mean ± 1×std(ddof=1)`、`SE = mean ± 1×std/√ws` 带；SD/SE 只画带不叠 origin；零宽度 SD/SE `high=low=mean`，CI 保持 NaN；CSV 沿用 `mvave,high,low`；仅 `xvg_compare`/`dat_show`/`agr_show` 生效；Web `showMV` choices 与文档/命令 docstring 同步；详见 §20 |
+| 2026-12-21 | **Phase 2（A3/A2）对抗性审查与返工完成** | 3 路独立对抗性审查（科学语义/旧新差分/契约文档测试）+ 主审复核；发现数值精度、Web 依赖、文档同步问题并返工修复；终审 **PASS**，除 A3/A2 批准语义外无额外科学语义变化；详见 §20 |
 
 ---
 
@@ -929,7 +935,7 @@ params = (
 ### 17.5 下一步（对应 §13 路线图）
 
 - **发布决策（待用户）**：将 `phase0/engineering` 合并至 `dev`（会触发 RTD 更新为 0.8.0 文档）、打 `v0.8.0` tag、按需发布 PyPI。
-- **Phase 2（科学能力，10–15 人日，须逐项遵守 §18）**：A1 已裁决保持原样（§19）；A2 `-smv CI` 与 A3 trailing 滑动平均窗口对齐待后续讨论；既有科学 bug 修复（`-c -1` 及 S-03～S-10 等）、新能力 `xvg_fes`/`xvg_rep`/`panel`/`--stamp`、渲染层 E-01～E-09 修正。
+- **Phase 2（科学能力，10–15 人日，须逐项遵守 §18）**：A1 已裁决保持原样（§19）；A3（标准 trailing 含当前帧）与 A2（新增 `-smv SD`/`SE`，`CI` 不变）已获裁决并实施（§20）；既有科学 bug 修复（`-c -1` 及 S-03～S-10 等）、新能力 `xvg_fes`/`xvg_rep`/`panel`/`--stamp`、渲染层 E-01～E-09 修正。
 - **Phase 3（agent 原生，5–8 人日）**：JSON Schema、`dit mcp`、`--manifest`、`--dry-run`、batch recipe，并并入 C-10 `--json`。
 - **其他待议**：C-03 输出策略；§14 删除/冻结/合并清单（均未采用，plotext/gnuplot 等保留）。
 
@@ -1012,17 +1018,75 @@ params = (
   - 因此该公式属于“通用惯例 + 明确假设/方法学边界”，不是实现错误；是否另加可选误差方法属于后续增强，须另行讨论与批准。
 - **调研局限**：未找到对 MD 论文 naive SEM 使用比例的系统性统计；部分论文全文付费/抓取截断，证据以官方文档、可提取原文与检索索引原文为准，未确认项未当作已确认结论。
 
-### 19.3 当前状态与后续（本次不实施任何代码/默认变更）
+### 19.3 当前状态与后续（A2/A3 的后续裁决与实施见 §20）
 
 | 项 | 状态 |
 |---|---|
 | **A1** `xvg_ave` Average / Std.Dev / Std.Err | **已裁决保持原样**；不修改代码、输出、公式或默认语义；`Tests/test_science_baseline.py` 继续锁定 `std(ddof=1)/√N` 数值 |
-| **A2** `-smv CI` | 待与用户讨论；初步方向是后续可增加 SD/SE 参数选项（尚未设计、未实施，默认不变） |
-| **A3** 滑动平均窗口 | 与 A2 属同一问题；**必须保持 trailing**；可讨论“是否包含当前帧”（当前实现 `data[i-ws:i]` 不包含当前帧；可能为原设计，存在修改可能性但**先不着急**，未实施） |
+| **A2** `-smv CI` / 新增 `SD`/`SE` | **已裁决（2026-12-21）并实现**：原 `CI` 内容不变；新增 `SD = mean ± 1×std(ddof=1)`、`SE = mean ± 1×std/√ws` 带；SD/SE 只画带不叠 origin；零宽度 SD/SE `high=low=mean`、CI 保持 NaN；CSV 沿用 `mvave,high,low`；仅 `xvg_compare`/`dat_show`/`agr_show`；Web/文档/命令 docstring 同步；详见 §20 |
+| **A3** 滑动平均窗口 | **已裁决（2026-12-21）并实施**：**保持 trailing，但包含当前帧**；标准 trailing 窗口为 `data[i-ws+1:i+1]`（`i >= ws-1`），前 `ws-1` 个 NaN，覆盖首尾所有行；均值用 pandas rolling（线性复杂度），标准差用 numpy 分块滑窗精确计算（A2 返工修正 pandas rolling std 近常量数值失真，见 §20）；实现 commit `858e19a` 已推送，CI run `50725073884` success；详见 §20 |
 | **A4** 相邻边界项 | 本轮未裁决，保持现状 |
 | **A5** `--json` | 另排期 |
 
-> 本节仅更正审查文档，未修改 DIT 代码、测试、手册或技能；后续任何科学行为变更仍须按 §18 安全阀逐项批准。
+> 2026-12-21：A2/A3 已获用户明确批准并实施（详见 §20）；A1 保持原样；A4 未裁决、A5 另排期。后续任何科学行为变更仍须按 §18 安全阀逐项批准。
+
+---
+
+## §20 Phase 2 对抗性审查记录（2026-12-21）：A3 与 A2
+
+### 20.1 审查范围与方法
+
+- **基线**：`4a5422b`（Phase 0/1 完成态）；A3 commit `858e19a`（已推送，CI run `50725073884` success）；A2 + 命令 docstring + 配套同步在当前工作树（相对 `4a5422b` 共 **27 个修改文件**，全部为 `M`，无新增/删除/重命名/未跟踪文件；`git diff --check` 干净）。
+- **3 路独立只读对抗性审查** + 主审独立复核：
+  1. 科学语义/边界审查（公式、首尾窗、NaN/常数/ws 边界、无额外科学语义、测试有效性）；
+  2. 旧树 `4a5422b` vs 当前工作树差分与范围冻结审查（AST/函数级对比、行为矩阵、帮助/解析器/Web 差分）；
+  3. CLI/Web/文档/技能/测试契约审查。
+
+### 20.2 批准的科学语义变化（仅此两项）
+
+1. **A3**：三 parser（XVG/DAT/AGR）`calc_mvave` 从旧 trailing `data[i-ws:i]`（不含当前帧、漏最后一行）改为**标准 trailing 含当前帧**：`i < ws-1` 为 NaN（`ws-1` 个），`i >= ws-1` 为 `data[i-ws+1:i+1]` 的均值，覆盖首尾所有行；保留返回类型/校验/`calc_CI=False` 形状/零宽度 CI NaN/NaN 窗口语义。
+2. **A2**：`-smv` 新增 `SD`、`SE` 两个 choice；`SD = mean ± 1×std(ddof=1)`、`SE = mean ± 1×std(ddof=1)/√ws`（同一 trailing 窗口）；SD/SE 只画带不叠 origin；零宽度 SD/SE `high=low=mean`，CI 保持 NaN；CSV 仍为 `mvave,high,low`（xvg_compare 宽表 / dat/agr 长表）；`-cf` 仅 CI；仅 `xvg_compare`/`dat_show`/`agr_show`；Web `showMV` choices/help/依赖与文档/命令 docstring 同步。
+
+**无额外科学语义变更证据**：函数级 AST 对比确认仅三 parser 的 `calc_mvave`（+pandas import）、三 command 的 `showMV` 分支/CSV 与 docstring、`utils.py`/`web/core.py` 的 `showMV` choices/help、`web/app.py` 的 `showMV` 依赖常量变化；`XVG.calc_ave`、`xvg_ave`、`xvg_ave_bar`、列选择/`-c`、解析器其它定义、合并/差值、Visualizer、`cli_schema`、`setup.py` 等与 `4a5422b` 一致；A1 裁决项完全未动。
+
+### 20.3 审查发现、返工与复核
+
+| # | 严重度 | 发现（含证据） | 返工修复 | 复核 |
+|---|---|---|---|---|
+| F1 | High（科学数值） | `pandas rolling.std(ddof=1)` 在近常量窗口数值失真：`grace_multi.agr` set1 `ws=50` 窗口 `data[157:207]` 全为 `0.0137`，pandas 给 `std=2.985e-9`（独立 `np.std(ddof=1)=3.50e-18`），导致 SD/SE 伪宽度 ~6e-9、CI 端点与旧版相对差 ~6e-8，违反批准的“零宽度 SD/SE `high=low=mean`” | 均值保留 pandas rolling（O(N)）；标准差改用 numpy `sliding_window_view(...).std(axis=1, ddof=1)` 逐窗精确计算，并按 `chunk=max(1, 1_000_000//windowsize)` 分块归约以限制内存；SD/SE/CI 由 numpy 数组计算，CI 零宽度 NaN mask 不变；新增 AGR 近常量回归测试 | **PASS**：修复后 row=206 SD `high-low=6.94e-18`、SE `high-low=0`，CI 与独立 numpy 差 ≤1e-12；全窗扫描最大差 ≤1.07e-14；分块后临时内存上界约 8MB（n=12000/ws=6000 增量 276MB→~8MB、n=100000/ws=1000 764MB→~8-21MB），OOM 风险关闭；回归测试通过 |
+| F2 | Medium（Web 交互） | `web/app.py` 的 `MODE_DEPENDENCIES["xvg_compare"]` 未含 SD/SE（仍 `windowsize=("origin","CI")`、`alpha=("CI",)`）；Web UI 选 SD/SE 时 `windowsize`/`alpha` 字段被禁用并静默丢弃，短文件可能因默认 ws=50 失败；两处 Web 测试仍锁定旧值 | 更新为 `windowsize=("origin","CI","SD","SE")`、`alpha=("CI","SD","SE")`、`confidence=("CI",)`；同步 `Tests/web/test_web_ui_percmd.py`、`Tests/web/test_web_routes.py` | **PASS**：SD/SE 时仅 confidence 禁用；Web 路由/UI/依赖测试通过 |
+| F3 | Medium/Low（文档/技能） | ① `skills/.../commands-reference.md` 把 `xvg_compare --csv` 误写为长表 `legend,x,y`/`legend,x,mvave,high,low`（本次编辑把错误扩展到 SD/SE），实际为宽表；② plotext 限制只写 CI，未涵盖 SD/SE；③ `data/docs/agr_show.json` csv.effect 缺 `-smv` 列；④ `SKILL.md:166` plotext 限制未含 SD/SE；⑤ 命令 docstring 中 `-smv` 背景句与 `--alpha` 措辞不够准确 | 按实测格式修正 xvg_compare CSV 宽表说明（单输入 `xlabel,<legend>...`；CI/SD/SE `xlabel,mvave_<legend>,high_<legend>,low_<legend>`；origin 同理；多输入每个序列前置 `xlabel`）；plotext 限制/引擎表改 CI/SD/SE 带；补全 `agr_show.json`（并补 `dat_show.json` 的 origin 说明）；`SKILL.md` 同步；三命令 docstring 修正 `-smv` 背景与 `--alpha` | **PASS**：文档/技能/JSON/docstring 复核通过，`test_doc_consistency` 3.12/3.13 通过 |
+| F4 | Low（测试稳健性） | 近常量回归测试断言 `0.0 < std < 1e-12` 锁定浮点求和伪影（数学常数值的 numpy std 因均值舍入为 3.5e-18；若平台返回精确 0 会误报） | 改为 `0.0 <= std < 1e-12` | **PASS** |
+
+### 20.4 差分与最终验证结论
+
+- **范围**：27 个修改文件（原 23 个 A2 文件 + `web/app.py`、`skills/duivytools-skills/SKILL.md`、`Tests/web/test_web_ui_percmd.py`、`Tests/web/test_web_routes.py`），全部为 A3/A2 及配套；无新增/删除/重命名/未跟踪；`git diff 4a5422b --check` 干净。
+- **行为差分（旧 `4a5422b` vs 当前）**：
+  - 非 `showMV` 路径（`xvg_show`、distribution、scatter、stack、`xvg_ave`、`ave_bar`、`rama`、`energy_compute`、`combine`、`xpm_*`、无 smv 的 dat/agr/dat_show/dat_matrix、`dssp`、`find_center`、`ndx_*`、`dccm_ascii`、`mdp_gen`、`show_style`、错误路径等）exit/stdout/stderr/文本/PNG 一致；
+  - `xvg_compare`/`dat_show`/`agr_show` 无 `-smv` 一致；`-smv origin/CI` 仅按 A3 新窗口前移，CI 公式/零宽度/CSV 结构不变；`-smv SD/SE` 旧版 exit 2、新版 exit 0 并生成预期 PNG/CSV；`-cf` 仅 CI；
+  - 51 组 parser 配置（ws=1..上限、NaN、CI/SD/SE、band 变体）与独立 numpy 公式最大绝对差 ≤1.07e-14；`calc_ave` 与旧版完全一致；
+  - 帮助 39 例：仅 `-smv` choices/help/相关命令 docstring 差异；其余 24 命令 help、version、未知命令一致。
+- **测试**：
+  - 全量 3.12 `python3 -m pytest -q --ignore=Tests/browser`：**2832 passed, 1 failed**；唯一失败为本机既有 gnuplot 6 环境项 `Tests/visualizer/test_gnuplot.py::TestGnuplotExecution::test_run_file_creates_output`（非 Phase 2 引入；CI 环境通过）；
+  - 目标/Web/文档套件 2234 passed；3.12/3.13 目标（science_baseline/doc_consistency/web_core/web_ui_percmd/web_routes 等）均 **1476 passed**；近常量回归 1 passed；
+  - `git diff --check` 干净。
+- **安全阀结论**：**PASS**——除 A3/A2 已批准的科学语义外，没有额外科学语义/数值/解析/绘图数据改动；A1 未动；所有差异可归因于批准的 A3/A2、pandas/numpy 实现浮点尾差（≤1e-14）或既有非确定性（Plotly UUID、box 随机抖动）。
+- **三路复审结论**：科学语义/边界复审 PASS；旧新差分/范围复审 PASS；契约/Web/文档/测试复审在分块 std 修复后 PASS。
+
+### 20.5 残余项（非阻塞；预存或实现边界）
+
+- **非有限 `inf` 输入**：pandas rolling.mean 对含 `inf` 的窗口返回 NaN，旧 numpy `mean([inf])` 返回 `inf`；有限数据完全一致，属批准 pandas 均值实现的边界行为（未新增处理）。
+- **Web 预存**：`alpha` 依赖列表仍不含 `origin`（即 `origin` 模式背景也使用 alpha，基线即如此；本次仅补 SD/SE）。
+- **帮助预存措辞**：`utils.py`/`web/core.py` 全局 `-smv` help 首句仍写“if -smv is set, the original data will be shown as background”（对 CI/SD/SE 不精确；命令 docstring 与两本手册已澄清；未改以最小化 CLI help/摘录变化）。
+- **文档预存**：`data/docs/params-c.json` 的 “Only xvg_compare … / Other commands ignore it” 通用文案、`xvg_compare.json` csv 泛述为基线既有；本轮未改。
+- **边界预存**：`-cf` 对 SD/SE 的越界值仍由通用校验报错（`-smv SD -cf 2` exit 1）；“仅对 CI 生效”指有效值下的带宽语义，校验未变。
+- **`ws=1`**：numpy `std(ddof=1)` 会产生 RuntimeWarning（旧 `np.std` 同样），返回 NaN 语义正确。
+- **本地 gnuplot 失败**：既有测试环境问题，与 Phase 2 无关。
+
+### 20.6 当前提交/推送状态
+
+- **A3**：`858e19a` 已推送 `origin/phase0/engineering`，CI run `50725073884` success。
+- **A2 + 命令 docstring + 配套同步**：当前 `phase0/engineering` 工作树 27 个未提交修改文件（未 commit/push，待用户确认）；`docs/adversarial-review` 分支的本报告（含 §20）单独提交推送。
 
 ---
 
