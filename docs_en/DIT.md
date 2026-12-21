@@ -311,11 +311,11 @@ options:
 
 `-ns`: Don't show figure. For Gnuplot engine, outputs the gnuplot script.
 
-`-c`: Select data columns, commonly used for xvg operations. Format: `-c 1-7,10 0,1,4` selects columns 1-6 and 10 from the first file group, and columns 0, 1, 4 from the second. **Note: indexing starts from 0.** Range is left-inclusive, right-exclusive.
+`-c`: Select data columns, commonly used for xvg operations. Format: `-c 1-7,10 0,1,4` selects columns 1-6 and 10 from the first file group, and columns 0, 1, 4 from the second. **Note: indexing starts from 0.** Range is left-inclusive, right-exclusive. In XVG column-selecting commands, column indexes follow Python indexing and support negative indexes: `-c -1` selects the last column (intentional design). `dat_show` rejects negative indexes and column 0; `agr_show` dataset indexes start from 1.
 
 `-l`: Specify legends for plots. Set to `""` to hide legend. Supports LaTeX syntax like `-l "$nm^2$" "$\Delta G_{energy}$"`.
 
-`-b`, `-e`, `-dt`: Specify which rows to process. Example: `-b 100 -e 201 -dt 2` processes even rows from 100 to 200 inclusive. Row indexing starts from 0.
+`-b`, `-e`, `-dt`: Specify which rows to process. Example: `-b 100 -e 201 -dt 2` processes even rows from 100 to 200 inclusive. Row indexing starts from 0. These parameters follow Python slice semantics `[begin:end:dt]`: negative values support reverse or from-the-end slicing (intentional design); a warning for negative values is only informational, not an error; `-dt 0` is invalid.
 
 `-x`, `-y`, `-z`: Specify X, Y, and Z axis labels. Set to `""` to hide. Supports LaTeX syntax.
 
@@ -431,7 +431,7 @@ dit xvg_compare -f energy.xvg -c 1,3 -l "LJ(SR)" "Coulomb(SR)" -xs 0.001 -x "Tim
 
 ### xvg_ave
 
-Calculate average, standard deviation, and standard error for each column in xvg data.
+Calculate average, standard deviation, and standard error for each column in xvg data. Includes column 0 (the time/index X column); numeric columns without a title are skipped; a window containing NaN or a single data point yields nan (normal mathematical behavior, not an error).
 
 ```bash
 $ dit xvg_ave -f rmsd.xvg -b 1000 -e 2001
@@ -567,6 +567,8 @@ dit xvg_ave_bar -f bar_0_0.xvg,bar_0_1.xvg bar_1_0.xvg,bar_1_1.xvg -c 1,2 -l MD_
 ![dit_xvg_ave_bar_matplotlib](../docs/static/dit_xvg_ave_bar_matplotlib.png)
 
 `-al` sets X-axis labels, `-csv` exports calculated data.
+
+The error bars / final errors are the standard error across replica means: `std(replica means, ddof=1) / sqrt(number of replicas)`, not the frame-level standard error; a single replica gives nan.
 
 
 
