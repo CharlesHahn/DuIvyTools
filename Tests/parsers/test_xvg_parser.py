@@ -260,6 +260,41 @@ class TestXVGCalcMvave:
         with pytest.raises(SystemExit):
             xvg.calc_mvave(50, 0.95, 100)
 
+    @pytest.mark.parametrize("band", ["SD", "SE"])
+    def test_xvg_calc_mvave_sd_and_se(self, sample_xvg_file, band):
+        """Test the standard deviation and standard error bands."""
+        xvg = XVG(sample_xvg_file)
+        ws = 50
+        mvaves, highs, lows = xvg.calc_mvave(ws, 0.95, 1, band=band)
+        data = xvg.data_columns[1]
+
+        assert len(highs) == len(lows) == xvg.row_num
+        assert np.isnan(highs[: ws - 1]).all()
+        assert np.isnan(lows[: ws - 1]).all()
+        for index in (ws - 1, xvg.row_num - 1):
+            window = np.asarray(data[index - ws + 1 : index + 1], dtype=float)
+            mean = float(np.mean(window))
+            std = float(np.std(window, ddof=1))
+            width = std if band == "SD" else std / np.sqrt(ws)
+            assert mvaves[index] == pytest.approx(mean, rel=1e-12)
+            assert highs[index] == pytest.approx(mean + width, rel=1e-12)
+            assert lows[index] == pytest.approx(mean - width, rel=1e-12)
+
+    def test_xvg_calc_mvave_default_band_is_ci(self, sample_xvg_file):
+        """Default band keeps the confidence interval behaviour."""
+        xvg = XVG(sample_xvg_file)
+        default = xvg.calc_mvave(50, 0.95, 1)
+        explicit = xvg.calc_mvave(50, 0.95, 1, band="CI")
+        assert default[0] == pytest.approx(explicit[0], nan_ok=True)
+        assert default[1] == pytest.approx(explicit[1], nan_ok=True)
+        assert default[2] == pytest.approx(explicit[2], nan_ok=True)
+
+    def test_xvg_calc_mvave_invalid_band(self, sample_xvg_file):
+        """Test error with an unknown band."""
+        xvg = XVG(sample_xvg_file)
+        with pytest.raises(SystemExit):
+            xvg.calc_mvave(50, 0.95, 1, band="median")
+
 
 class TestXVGCalcAve:
     """Test cases for XVG.calc_ave method."""

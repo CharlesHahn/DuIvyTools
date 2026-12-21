@@ -212,6 +212,20 @@ class TestParameters:
             parm = Parameters()
             assert parm.showMV == 'CI'
 
+    @pytest.mark.parametrize("band", ["SD", "SE"])
+    def test_parameters_showMV_sd_se(self, band):
+        """Test showMV SD/SE flags."""
+        with patch('sys.argv', ['dit', 'xvg_show', '-smv', band]):
+            parm = Parameters()
+            assert parm.showMV == band
+
+    def test_parameters_showMV_invalid_choice(self):
+        """Test showMV rejects unknown values with argparse exit code 2."""
+        with patch('sys.argv', ['dit', 'xvg_show', '-smv', 'sd']):
+            with pytest.raises(SystemExit) as caught:
+                Parameters()
+        assert caught.value.code == 2
+
     def test_parameters_legend_location(self):
         """Test legend_location parameter."""
         with patch('sys.argv', ['dit', 'xvg_show', '--legend_location', 'outside']):

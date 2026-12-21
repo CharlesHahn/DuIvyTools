@@ -17,6 +17,7 @@ Tests for:
 
 import os
 import sys
+import numpy as np
 import pytest
 from unittest.mock import patch, MagicMock
 
@@ -35,6 +36,7 @@ from Commands.xvgCommands import (
     xvg_show_distribution,
     xvg_show_scatter,
 )
+from FileParser.xvgParser import XVG
 
 
 # ============================================================================
@@ -464,6 +466,95 @@ class TestXvgCompare:
         content = csv_file.read_text()
         # origin mode should have mvave and origin columns
         assert "mvave_" in content or "origin_" in content
+
+    @pytest.mark.parametrize("band", ["SD", "SE"])
+    @patch('Commands.xvgCommands.LineMatplotlib')
+    def test_xvg_compare_with_sd_se_band(self, mock_line, sample_xvg_file, band, monkeypatch):
+        """Test xvg_compare with SD/SE bands: band is forwarded and high/low are drawn."""
+        mock_line.return_value = MagicMock()
+        calls = []
+        real_calc = XVG.calc_mvave
+
+        def spy(self, *args, **kwargs):
+            calls.append((args, kwargs))
+            return real_calc(self, *args, **kwargs)
+
+        monkeypatch.setattr(XVG, "calc_mvave", spy)
+        parm = MockParameters(
+            input=[sample_xvg_file],
+            columns=[[1]],
+            showMV=band,
+            windowsize=50,
+            noshow=True
+        )
+        xvg_compare(parm)()
+
+        assert calls and calls[0][1]["band"] == band
+        kwargs = mock_line.call_args.kwargs
+        assert len(kwargs["highs"]) == len(kwargs["lows"]) == 1
+        assert len(kwargs["highs"][0]) == len(kwargs["data_list"][0])
+        assert kwargs["origins"] == []
+        data = np.asarray(XVG(sample_xvg_file).data_columns[1], dtype=float)
+        window = data[:50]
+        std = float(np.std(window, ddof=1))
+        width = std if band == "SD" else std / np.sqrt(50)
+        assert kwargs["data_list"][0][49] == pytest.approx(float(np.mean(window)), rel=1e-12)
+        assert kwargs["highs"][0][49] == pytest.approx(float(np.mean(window)) + width, rel=1e-12)
+        assert kwargs["lows"][0][49] == pytest.approx(float(np.mean(window)) - width, rel=1e-12)
+
+    @pytest.mark.parametrize("band", ["SD", "SE"])
+    @patch('Commands.xvgCommands.LineMatplotlib')
+    def test_xvg_compare_single_file_sd_se_csv(self, mock_line, sample_xvg_file, band, tmp_path):
+        """Test xvg_compare CSV output in SD/SE mode for one input file."""
+        mock_line.return_value = MagicMock()
+        csv_file = tmp_path / f"compare_{band}.csv"
+        parm = MockParameters(
+            input=[sample_xvg_file],
+            columns=[[1]],
+            showMV=band,
+            windowsize=50,
+            csv=str(csv_file),
+            noshow=True
+        )
+        xvg_compare(parm)()
+
+        assert csv_file.exists()
+        lines = csv_file.read_text().splitlines()
+        header = lines[0].split(",")
+        assert header[0].startswith("Time")
+        assert header[1].startswith("mvave_")
+        assert header[2].startswith("high_")
+        assert header[3].startswith("low_")
+        last = lines[-1].split(",")
+        assert len(last) == 4
+        assert float(last[2]) > float(last[3])
+
+    @pytest.mark.parametrize("band", ["SD", "SE"])
+    @patch('Commands.xvgCommands.LineMatplotlib')
+    def test_xvg_compare_multi_files_sd_se_csv(self, mock_line, sample_xvg_files, band, tmp_path):
+        """Test xvg_compare CSV output in SD/SE mode for multiple input files."""
+        mock_line.return_value = MagicMock()
+        csv_file = tmp_path / f"compare_multi_{band}.csv"
+        parm = MockParameters(
+            input=sample_xvg_files,
+            columns=[[1], [1]],
+            showMV=band,
+            windowsize=50,
+            csv=str(csv_file),
+            noshow=True
+        )
+        xvg_compare(parm)()
+
+        assert csv_file.exists()
+        lines = csv_file.read_text().splitlines()
+        header = lines[0]
+        assert "mvave_" in header and "high_" in header and "low_" in header
+        assert header.count("mvave_") == 2
+        last = lines[-1].split(",")
+        assert len(last) == 9
+        assert last[-1] == ""
+        assert float(last[2]) > float(last[3])
+        assert float(last[6]) > float(last[7])
 
 
 # ============================================================================

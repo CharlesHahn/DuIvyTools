@@ -214,6 +214,7 @@ class AGR(log):
         confidence: float,
         index: int,
         calc_CI: bool = True,
+        band: str = "CI",
     ) -> Tuple[List, List, List]:
         """calculate the moving average of the selected set
 
@@ -222,6 +223,7 @@ class AGR(log):
             confidence (float): the confidence to calculate interval
             index (int): the index of the set to calculate, starts from 1
             calc_CI (bool): whether calculate the confidence interval or not
+            band (str): the band type to calculate, 'CI', 'SD' or 'SE'
 
         Returns:
             Tuple[List]: moving averages, high values and low values of interval
@@ -233,6 +235,8 @@ class AGR(log):
             self.error("windowsize value is not proper")
         if confidence <= 0 or confidence >= 1:
             self.error("confidence value is not proper, it should be in (0,1)")
+        if band not in ("CI", "SD", "SE"):
+            self.error("band value is not proper, it should be 'CI', 'SD' or 'SE'")
         column_data = self.sets[index - 1].y
         s = pd.Series(column_data, dtype="float64")
         roll = s.rolling(windowsize, min_periods=windowsize)  # default trailing, includes current frame
@@ -242,10 +246,34 @@ class AGR(log):
         highs = [np.nan] * windowsize
         lows = [np.nan] * windowsize
         if calc_CI:
-            std_s = roll.std(ddof=1)
-            ste = std_s / np.sqrt(windowsize)
-            q1 = stats.norm.ppf((1.0 - confidence) / 2.0)
-            q2 = stats.norm.ppf((1.0 + confidence) / 2.0)
-            highs = (mean_s + q2 * ste).mask(ste == 0.0).tolist()
-            lows = (mean_s + q1 * ste).mask(ste == 0.0).tolist()
+            arr = s.to_numpy(dtype=np.float64)
+            std_arr = np.full(arr.size, np.nan, dtype=np.float64)
+            if arr.size >= windowsize:
+                view = np.lib.stride_tricks.sliding_window_view(arr, windowsize)
+                chunk = max(1, 1_000_000 // windowsize)
+                count = arr.size - windowsize + 1
+                for start in range(0, count, chunk):
+                    stop = min(start + chunk, count)
+                    std_arr[windowsize - 1 + start : windowsize - 1 + stop] = (
+                        view[start:stop].std(axis=1, ddof=1)
+                    )
+            mean_arr = mean_s.to_numpy()
+            if band == "SD":
+                high_arr = mean_arr + std_arr
+                low_arr = mean_arr - std_arr
+            elif band == "SE":
+                ste_arr = std_arr / np.sqrt(windowsize)
+                high_arr = mean_arr + ste_arr
+                low_arr = mean_arr - ste_arr
+            else:  # "CI"
+                ste_arr = std_arr / np.sqrt(windowsize)
+                q1 = stats.norm.ppf((1.0 - confidence) / 2.0)
+                q2 = stats.norm.ppf((1.0 + confidence) / 2.0)
+                high_arr = mean_arr + q2 * ste_arr
+                low_arr = mean_arr + q1 * ste_arr
+                zero = ste_arr == 0.0
+                high_arr[zero] = np.nan
+                low_arr[zero] = np.nan
+            highs = high_arr.tolist()
+            lows = low_arr.tolist()
         return mvaves, highs, lows

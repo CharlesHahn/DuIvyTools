@@ -182,7 +182,7 @@ class xvg_show(Command):
 class xvg_compare(Command):
     """
     Compare the data columns of different xvg files.
-    Moving averages with original data or confidence intervals could be calculated and presented by `-smv`.
+    Moving averages with original data or bands (confidence interval, standard deviation, or standard error) could be calculated and presented by `-smv`.
     `-csv` allows users to dump data into csv file, by which users could convert any xvg files into csv files.
 
     :Parameters:
@@ -203,7 +203,7 @@ class xvg_compare(Command):
         -t, --title (optional)
                 specify the title of figure
         -eg, --engine (optional)
-                specify the plot engine: matplotlib (default), term (inline terminal image), plotly, gnuplot, plotext (unable to show confidence interval)
+                specify the plot engine: matplotlib (default), term (inline terminal image), plotly, gnuplot, plotext (unable to show confidence interval or SD/SE bands)
         -b, --begin (optional)
                 specify the begin index of data to present
         -e, --end (optional)
@@ -211,11 +211,11 @@ class xvg_compare(Command):
         -dt, --dt (optional)
                 specify the index step of data to present
         -smv, --showMV (optional)
-                show the moving averages with original data or confidence intervals; default is no; if -smv is set, the original data will be shown as background; 'CI' for showing the moving averages with confidence interval
+                show the moving averages with original data or bands; default is no; if -smv is given without a value or '-smv origin' is given, the original data will be shown as background; 'CI' for showing the moving averages with confidence interval; 'SD' for showing the moving averages with +/-1 standard deviation band (ddof=1); 'SE' for showing the moving averages with +/-1 standard error band (standard deviation divided by the square root of windowsize); SD and SE draw bands only without the original data as background
         -ws, --windowsize (optional)
                 set the windowsize of calculating moving averages, default to 50
         -cf, --confidence (optional)
-                set the confidence of calculating confidence intervals, default to 0.95
+                set the confidence of calculating confidence intervals, default to 0.95; only effective for 'CI', not for 'SD' or 'SE'
         -xs, --xshrink (optional)
                 specify the shrink fold number of X values
         -ys, --yshrink (optional)
@@ -233,7 +233,7 @@ class xvg_compare(Command):
         -ymax, --ymax (optional)
                 specify the ymax value of figure canvas
         --alpha (optional)
-                set the opacity of confidence intervals, default to 0.4
+                set the opacity of moving-average bands or original data background, default to 0.4
         --legend_location (optional)
                 specify the location of legends, inside or outside
         --legend_ncol (optional)
@@ -304,10 +304,13 @@ class xvg_compare(Command):
             xvg = xvgs[id]
             for column_index in column_indexs:
                 xvg.check_column_index(column_index)
-                if self.parm.showMV == "CI":
+                if self.parm.showMV in ("CI", "SD", "SE"):
                     ## NOTE yshrink and yplus are used to the results of moving averagesand confidence intervals
                     aves, highs, lows = xvg.calc_mvave(
-                        self.parm.windowsize, self.parm.confidence, column_index
+                        self.parm.windowsize,
+                        self.parm.confidence,
+                        column_index,
+                        band=self.parm.showMV,
                     )
                     highs_list.append(
                         [
@@ -405,7 +408,7 @@ class xvg_compare(Command):
     def dump2csv_1_input(self, kwargs):
         """dump data into csv with only ONE input xvg"""
         ## merge xvg2csv and xvg_mvave functions here
-        if self.parm.showMV == "CI":
+        if self.parm.showMV in ("CI", "SD", "SE"):
             with open(self.parm.csv, "w") as fo:
                 fo.write(f"""{kwargs["xlabel"].strip("$")}""")
                 for leg in kwargs["legends"]:
@@ -449,7 +452,7 @@ class xvg_compare(Command):
     def dump2csv(self, kwargs):
         """dump data into csv with MORE THAN ONE input xvgs"""
         ## merge xvg2csv and xvg_mvave functions here
-        if self.parm.showMV == "CI":
+        if self.parm.showMV in ("CI", "SD", "SE"):
             with open(self.parm.csv, "w") as fo:
                 for leg in kwargs["legends"]:
                     fo.write(f"""{kwargs["xlabel"].strip("$")},""")

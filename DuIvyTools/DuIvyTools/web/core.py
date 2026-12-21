@@ -651,8 +651,10 @@ _FLAG_SPECS: tuple[ParamSpec, ...] = (
     _flag("showMV", "-smv", "--showMV", "choice",
           "whether to show moving averages of data, default is no; if -smv is"
           " set, the original data will be shown as background; 'CI' for showing"
-          " the moving averages with confidence interval",
-          choices=("origin", "CI"), nargs="?", default=""),
+          " the moving averages with confidence interval; 'SD' for showing the"
+          " moving averages with standard deviation band; 'SE' for showing the"
+          " moving averages with standard error band",
+          choices=("origin", "CI", "SD", "SE"), nargs="?", default=""),
     _flag("windowsize", "-ws", "--windowsize", "int",
           "window size for moving average calculation, default to 50", default=50),
     _flag("confidence", "-cf", "--confidence", "float",
@@ -854,7 +856,8 @@ _COMMAND_SPECS: tuple[CommandSpec, ...] = (
                 "showMV",
                 tier="data",
                 help="draw a moving average: 'origin' draws it over the raw data,"
-                " 'CI' adds the confidence interval",
+                " 'CI' adds the confidence interval, 'SD' adds a standard"
+                " deviation band, 'SE' adds a standard error band",
             ),
             _P("windowsize"),
             _P("confidence"),

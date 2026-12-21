@@ -85,8 +85,8 @@
         "zh": "画出所选列的移动平均。"
       },
       "accepts": {
-        "en": "origin draws the moving average over the raw data as background; CI adds the confidence interval bands.",
-        "zh": "origin 把移动平均叠在原始数据上作背景；CI 还会画出置信区间。"
+        "en": "origin draws the moving average over the raw data as background; CI adds the confidence interval bands; SD and SE add ±1 standard deviation or ±1 standard error bands without the raw data background.",
+        "zh": "origin 把移动平均叠在原始数据上作背景；CI 还会画出置信区间；SD 与 SE 画出 ±1 标准差或 ±1 标准误的带，不叠加原始数据背景。"
       },
       "blank": {
         "en": "No moving average: the raw columns are drawn.",
@@ -99,8 +99,8 @@
         "zh": "把画出的数据另存为长表 csv。"
       },
       "effect": {
-        "en": "The table columns are legend,x,y; with -smv CI they become legend,x,mvave,high,low.",
-        "zh": "表的列为 legend,x,y；用 -smv CI 时变成 legend,x,mvave,high,low。"
+        "en": "The table columns are legend,x,y; with -smv CI, SD, or SE they are legend,x,mvave,high,low, and with -smv origin they are legend,x,mvave,origin.",
+        "zh": "表的列为 legend,x,y；用 -smv CI、SD 或 SE 时为 legend,x,mvave,high,low，用 -smv origin 时为 legend,x,mvave,origin。"
       }
     }
   }

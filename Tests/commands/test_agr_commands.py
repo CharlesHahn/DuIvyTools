@@ -9,6 +9,7 @@ import os
 import sys
 
 import matplotlib
+import numpy as np
 
 matplotlib.use("Agg")
 
@@ -24,6 +25,7 @@ if SRC_PATH not in sys.path:
 
 import Commands.amberHelpers as amberHelpers
 from Commands.agrCommands import agr_show
+from FileParser.agrParser import AGR
 
 FIXTURE_DIR = os.path.realpath(
     os.path.join(os.path.dirname(__file__), "..", "fixtures", "amber", "cpptraj")
@@ -249,6 +251,69 @@ class TestAgrShow:
         assert output.exists()
         kwargs = captured[0]
         assert len(kwargs["highs"][0]) == len(kwargs["data_list"][0])
+
+    @pytest.mark.parametrize("band", ["SD", "SE"])
+    def test_moving_average_sd_se(self, tmp_path, monkeypatch, band):
+        """Test the moving averages with SD/SE bands."""
+        captured = capture_visualizer(monkeypatch, amberHelpers, "LineMatplotlib")
+        calls = []
+        real_calc = AGR.calc_mvave
+
+        def spy(self, *args, **kwargs):
+            calls.append((args, kwargs))
+            return real_calc(self, *args, **kwargs)
+
+        monkeypatch.setattr(AGR, "calc_mvave", spy)
+        output = tmp_path / f"grace_single_{band}.png"
+        parm = MockParameters(
+            input=[fixture_path("grace_single.agr")],
+            columns=[[1]],
+            showMV=band,
+            windowsize=10,
+            confidence=0.95,
+            output=str(output),
+            noshow=True,
+        )
+        agr_show(parm)()
+
+        assert output.exists()
+        assert calls and calls[0][1]["band"] == band
+        assert calls[0][1]["calc_CI"] is True
+        kwargs = captured[0]
+        assert len(kwargs["highs"]) == len(kwargs["lows"]) == 1
+        assert len(kwargs["highs"][0]) == len(kwargs["data_list"][0])
+        assert kwargs["origins"] == []
+        data = np.asarray(AGR(fixture_path("grace_single.agr")).sets[0].y, dtype=float)
+        window = data[:10]
+        std = float(np.std(window, ddof=1))
+        width = std if band == "SD" else std / np.sqrt(10)
+        assert kwargs["data_list"][0][9] == pytest.approx(float(np.mean(window)), rel=1e-12)
+        assert kwargs["highs"][0][9] == pytest.approx(float(np.mean(window)) + width, rel=1e-12)
+        assert kwargs["lows"][0][9] == pytest.approx(float(np.mean(window)) - width, rel=1e-12)
+
+    @pytest.mark.parametrize("band", ["SD", "SE"])
+    def test_moving_average_sd_se_csv(self, tmp_path, monkeypatch, band):
+        """Test long-format CSV output in SD/SE mode."""
+        capture_visualizer(monkeypatch, amberHelpers, "LineMatplotlib")
+        csv_file = tmp_path / f"grace_single_{band}.csv"
+        parm = MockParameters(
+            input=[fixture_path("grace_single.agr")],
+            columns=[[1]],
+            showMV=band,
+            windowsize=10,
+            csv=str(csv_file),
+            output=str(tmp_path / f"grace_single_{band}_csv.png"),
+            noshow=True,
+        )
+        agr_show(parm)()
+
+        assert csv_file.exists()
+        lines = csv_file.read_text().splitlines()
+        assert lines[0] == "legend,x,mvave,high,low"
+        assert len(lines) == 1 + 50
+        last = lines[-1].split(",")
+        assert len(last) == 5
+        assert float(last[3]) >= float(last[2]) >= float(last[4])
 
     @pytest.mark.parametrize("set_index", [0, 5])
     def test_invalid_set_index(self, set_index):

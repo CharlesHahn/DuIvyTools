@@ -492,8 +492,8 @@
         {
           "param": "showMV",
           "note": {
-            "en": "The band is drawn only when showMV is CI.",
-            "zh": "只有 showMV 选 CI 时才画置信带。"
+            "en": "Confidence shapes the band only when showMV is CI; SD and SE bands ignore it.",
+            "zh": "只有 showMV 选 CI 时，置信度才决定带宽；SD 与 SE 的带不受它影响。"
           }
         }
       ]
@@ -542,20 +542,20 @@
         "zh": "不只画原始数据，再画一条移动平均线。"
       },
       "accepts": {
-        "en": "origin or CI. origin draws the moving average over the raw data. CI draws the moving average with a confidence band. Empty means off.",
-        "zh": "填 origin 或 CI。origin 在原始数据上叠移动平均；CI 画移动平均并加置信带。留空表示关闭。"
+        "en": "origin, CI, SD, or SE. origin draws the moving average over the raw data. CI draws the moving average with a confidence band; SD or SE draws it with a ±1 standard deviation or ±1 standard error band. Empty means off.",
+        "zh": "填 origin、CI、SD 或 SE。origin 在原始数据上叠移动平均；CI 画移动平均并加置信带；SD 或 SE 画移动平均并加 ±1 标准差或 ±1 标准误的带。留空表示关闭。"
       },
       "blank": {
         "en": "Off: the figure shows the raw data only.",
         "zh": "留空关闭，只画原始数据。"
       },
       "effect": {
-        "en": "origin adds a smooth line over a light raw line. CI replaces the raw line with a smooth line and a shaded band.",
-        "zh": "origin 在变淡的原始线上面加一条平滑线；CI 用平滑线加阴影带替掉原始线。"
+        "en": "origin adds a smooth line over a light raw line. CI, SD, and SE replace the raw line with a smooth line and a shaded band.",
+        "zh": "origin 在变淡的原始线上面加一条平滑线；CI、SD、SE 用平滑线加阴影带替掉原始线。"
       },
       "pitfall": {
-        "en": "Only xvg_compare has it. CI does not draw the raw data as background, and it needs windowsize and confidence. Other commands ignore it.",
-        "zh": "只有 xvg_compare 有。选 CI 时不会把原始数据画成背景；它还要配合 windowsize 和 confidence。其他命令会忽略它。"
+        "en": "Only xvg_compare has it. CI, SD, and SE do not draw the raw data as background; CI uses confidence and windowsize while SD and SE use only windowsize. Other commands ignore it.",
+        "zh": "只有 xvg_compare 有。选 CI、SD、SE 时不会把原始数据画成背景；CI 需要配合 confidence 和 windowsize，SD 与 SE 只用 windowsize。其他命令会忽略它。"
       },
       "relates": [
         {
@@ -568,8 +568,8 @@
         {
           "param": "confidence",
           "note": {
-            "en": "Confidence only matters when CI is selected.",
-            "zh": "只有选 CI 时，置信度才有用。"
+            "en": "Confidence only matters when CI is selected; SD and SE bands ignore it.",
+            "zh": "只有选 CI 时，置信度才有用；SD 与 SE 的带不受它影响。"
           }
         }
       ]

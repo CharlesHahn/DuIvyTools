@@ -31,12 +31,12 @@ class agr_show(Command):
     several datasets. Each dataset is one line in the figure. The dataset index
     starts from 1, so `-c 1,3` selects the first and the third datasets.
 
-    Moving averages with confidence intervals could be presented by `-smv`, and data
+    Moving averages with original data or bands could be presented by `-smv`, and data
     could be dumped into a long-format csv file by `--csv`, whose columns are
     `legend,x,y`. If the selected datasets carry y errors, one more column `yerror`
     is appended, and the header becomes `legend,x,y,yerror`; the yerror cell is empty
-    for a dataset without y error. For `-smv CI`, the csv columns are
-    `legend,x,mvave,high,low`, and for `-smv origin` they are
+    for a dataset without y error. For `-smv CI`, `-smv SD`, or `-smv SE`, the csv
+    columns are `legend,x,mvave,high,low`, and for `-smv origin` they are
     `legend,x,mvave,origin`.
 
     :Parameters:
@@ -68,13 +68,19 @@ class agr_show(Command):
         -dt, --dt (optional)
                 specify the index step of data to present
         -smv, --showMV (optional)
-                show the moving averages with original data or confidence intervals;
-                default is no; if -smv is set, the original data will be shown as
-                background; 'CI' for showing the moving averages with confidence interval
+                show the moving averages with original data or bands; default is no;
+                if -smv is given without a value or '-smv origin' is given, the
+                original data will be shown as background; 'CI' for showing the
+                moving averages with confidence interval; 'SD' for showing the
+                moving averages with +/-1 standard deviation band (ddof=1); 'SE' for
+                showing the moving averages with +/-1 standard error band (standard
+                deviation divided by the square root of windowsize); SD and SE draw
+                bands only without the original data as background
         -ws, --windowsize (optional)
                 set the windowsize of calculating moving averages, default to 50
         -cf, --confidence (optional)
-                set the confidence of calculating confidence intervals, default to 0.95
+                set the confidence of calculating confidence intervals, default to 0.95;
+                only effective for 'CI', not for 'SD' or 'SE'
         -xs, --xshrink (optional)
                 specify the shrink fold number of X values
         -ys, --yshrink (optional)
@@ -92,7 +98,7 @@ class agr_show(Command):
         -ymax, --ymax (optional)
                 specify the ymax value of figure canvas
         --alpha (optional)
-                set the opacity of original data or confidence intervals, default to 0.4
+                set the opacity of moving-average bands or original data background, default to 0.4
         --legend_location (optional)
                 specify the location of legends, inside or outside
         --legend_ncol (optional)
@@ -169,7 +175,7 @@ class agr_show(Command):
         for agr, set_indexs in zip(agrs, selected):
             for set_index in set_indexs:
                 one_set = agr.sets[set_index - 1]
-                if self.parm.showMV == "CI":
+                if self.parm.showMV in ("CI", "SD", "SE"):
                     ## NOTE yshrink and yplus are used to the results of moving
                     ## averages and confidence intervals
                     aves, highs, lows = agr.calc_mvave(
@@ -177,6 +183,7 @@ class agr_show(Command):
                         self.parm.confidence,
                         set_index,
                         calc_CI=True,
+                        band=self.parm.showMV,
                     )
                     highs_list.append(
                         slice_scale(
@@ -286,8 +293,9 @@ class agr_show(Command):
 
         Each line of the csv file is one point of one dataset. The columns of the
         csv file are `legend,x,y`; when the selected datasets carry y errors, they
-        are `legend,x,y,yerror`. For `-smv CI` they are `legend,x,mvave,high,low`,
-        and for `-smv origin` they are `legend,x,mvave,origin`.
+        are `legend,x,y,yerror`. For `-smv CI`, `-smv SD`, or `-smv SE` they are
+        `legend,x,mvave,high,low`, and for `-smv origin` they are
+        `legend,x,mvave,origin`.
 
         Args:
             agrs (List[AGR]): the parsed agr files
@@ -305,7 +313,7 @@ class agr_show(Command):
                     has_yerror = True
                 yerrors.append(yerror)
 
-        if self.parm.showMV == "CI":
+        if self.parm.showMV in ("CI", "SD", "SE"):
             with open(self.parm.csv, "w") as fo:
                 fo.write("legend,x,mvave,high,low\n")
                 for c, legend in enumerate(kwargs["legends"]):

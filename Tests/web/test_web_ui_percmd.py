@@ -218,9 +218,9 @@ def test_xvg_compare_publishes_its_show_mv_dependencies(pages):
 
     assert policy["param_modes"] == {}
     dependencies = policy["mode_dependencies"]
-    assert dependencies["windowsize"] == ["origin", "CI"]
+    assert dependencies["windowsize"] == ["origin", "CI", "SD", "SE"]
     assert dependencies["confidence"] == ["CI"]
-    assert dependencies["alpha"] == ["CI"]
+    assert dependencies["alpha"] == ["CI", "SD", "SE"]
 
 
 def test_xvg_show_distribution_uses_its_default_mode_for_the_bin_field(pages):

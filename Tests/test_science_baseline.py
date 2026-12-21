@@ -351,6 +351,54 @@ class TestXVGStatistics:
         with pytest.raises(SystemExit):
             gyrate_xvg.calc_mvave(0, 0.95, 1, calc_CI=False)
 
+    @pytest.mark.parametrize("band", ["SD", "SE"])
+    def test_calc_mvave_sd_and_se_bands(self, gyrate_xvg, band):
+        """Lock XVG.calc_mvave SD/SE: mean ± std(ddof=1), or mean ± std(ddof=1)/sqrt(ws), on the same trailing window."""
+        ws = 20
+        column_index = 1
+        mvaves, highs, lows = gyrate_xvg.calc_mvave(
+            ws, 0.95, column_index, calc_CI=True, band=band
+        )
+        data = gyrate_xvg.data_columns[column_index]
+
+        assert len(mvaves) == len(highs) == len(lows) == gyrate_xvg.row_num
+        assert np.isnan(mvaves[: ws - 1]).all()
+        assert np.isnan(highs[: ws - 1]).all()
+        assert np.isnan(lows[: ws - 1]).all()
+        for index in (ws - 1, ws, 100, 2000, gyrate_xvg.row_num - 1):
+            window = np.asarray(
+                data[index - ws + 1 : index + 1], dtype=float
+            )
+            mean = float(np.mean(window))
+            std = float(np.std(window, ddof=1))
+            width = std if band == "SD" else std / np.sqrt(ws)
+            assert mvaves[index] == pytest.approx(mean, rel=1e-12)
+            assert highs[index] == pytest.approx(mean + width, rel=1e-12)
+            assert lows[index] == pytest.approx(mean - width, rel=1e-12)
+
+    def test_calc_mvave_zero_width_sd_se_vs_ci(self):
+        """SD/SE keep high=low=mean when std==0, while CI stays NaN."""
+        lines = [f"{i} 5.0" for i in range(40)]
+        xvg = XVG(lines, is_file=False)
+        ws = 10
+        for band in ("SD", "SE"):
+            mvaves, highs, lows = xvg.calc_mvave(ws, 0.95, 1, band=band)
+            assert np.isnan(mvaves[: ws - 1]).all()
+            assert np.isnan(highs[: ws - 1]).all()
+            assert np.isnan(lows[: ws - 1]).all()
+            assert np.allclose(mvaves[ws - 1 :], 5.0)
+            assert np.allclose(highs[ws - 1 :], 5.0)
+            assert np.allclose(lows[ws - 1 :], 5.0)
+        mv_ci, ci_highs, ci_lows = xvg.calc_mvave(ws, 0.95, 1)
+        assert np.allclose(mv_ci[ws - 1 :], 5.0)
+        assert np.isnan(ci_highs[ws - 1 :]).all()
+        assert np.isnan(ci_lows[ws - 1 :]).all()
+
+    def test_calc_mvave_invalid_band(self, gyrate_xvg):
+        """An unknown band name exits with an error."""
+        with pytest.raises(SystemExit):
+            gyrate_xvg.calc_mvave(20, 0.95, 1, band="median")
+
 
 # ============================================================================
 # 2. Column selection and XVG commands
@@ -865,6 +913,49 @@ class TestDATBaseline:
         with pytest.raises(SystemExit):
             dat.calc_mvave(107, 0.95, 1, calc_CI=False)
 
+    @pytest.mark.parametrize("band", ["SD", "SE"])
+    def test_dat_calc_mvave_sd_and_se_bands(self, standard_1d_dat, band):
+        """Lock DAT SD/SE: mean ± std(ddof=1), or mean ± std(ddof=1)/sqrt(ws), on the trailing window."""
+        dat = standard_1d_dat
+        ws = 50
+        mvaves, highs, lows = dat.calc_mvave(ws, 0.95, 1, band=band)
+        data = dat.data_columns[1]
+
+        assert len(mvaves) == len(highs) == len(lows) == 213
+        assert np.isnan(mvaves[: ws - 1]).all()
+        assert np.isnan(highs[: ws - 1]).all()
+        assert np.isnan(lows[: ws - 1]).all()
+        for index in (ws - 1, ws, 100, 212):
+            window = np.asarray(data[index - ws + 1 : index + 1], dtype=float)
+            mean = float(np.mean(window))
+            std = float(np.std(window, ddof=1))
+            width = std if band == "SD" else std / np.sqrt(ws)
+            assert mvaves[index] == pytest.approx(mean, rel=1e-12)
+            assert highs[index] == pytest.approx(mean + width, rel=1e-12)
+            assert lows[index] == pytest.approx(mean - width, rel=1e-12)
+
+    def test_dat_calc_mvave_zero_width_sd_se_vs_ci(self, standard_1d_dat):
+        """DAT SD/SE keep high=low=mean when std==0, while CI stays NaN."""
+        dat = standard_1d_dat
+        ws = 50
+        index = 208
+        data = dat.data_columns[1]
+        window = np.asarray(data[index - ws + 1 : index + 1], dtype=float)
+        assert float(np.std(window, ddof=1)) == 0.0
+        mean = float(np.mean(window))
+        for band in ("SD", "SE"):
+            mvaves, highs, lows = dat.calc_mvave(ws, 0.95, 1, band=band)
+            assert mvaves[index] == pytest.approx(mean, rel=1e-12)
+            assert highs[index] == pytest.approx(mean, rel=1e-12)
+            assert lows[index] == pytest.approx(mean, rel=1e-12)
+        _, ci_highs, ci_lows = dat.calc_mvave(ws, 0.95, 1)
+        assert np.isnan(ci_highs[index]) and np.isnan(ci_lows[index])
+
+    def test_dat_calc_mvave_invalid_band(self, standard_1d_dat):
+        """An unknown band name exits with an error."""
+        with pytest.raises(SystemExit):
+            standard_1d_dat.calc_mvave(50, 0.95, 1, band="median")
+
 
 # ============================================================================
 # 5. AGR parsing and 1-based set selection
@@ -911,6 +1002,34 @@ class TestAGRBaseline:
         assert [len(one_set.x) for one_set in multi.sets] == [566, 59, 335]
         assert [one_set.x[-1] for one_set in multi.sets] == [566.0, 59.0, 335.0]
         assert [one_set.y[-1] for one_set in multi.sets] == [0.0023, 0.0435, 0.0085]
+
+    def test_agr_calc_mvave_near_constant_window_uses_exact_std(self):
+        """Lock stable std: near-constant windows must not inherit pandas online-std drift."""
+        agr = AGR(fixture_path("amber", "cpptraj", "grace_multi.agr"))
+        ws = 50
+        row = 206
+        window = np.asarray(agr.sets[0].y[row - ws + 1 : row + 1], dtype=float)
+        assert np.all(window == 0.0137)
+        mean = float(np.mean(window))
+        std = float(np.std(window, ddof=1))
+        assert 0.0 <= std < 1e-12
+
+        for band in ("SD", "SE"):
+            mvaves, highs, lows = agr.calc_mvave(ws, 0.95, 1, band=band)
+            width = std if band == "SD" else std / np.sqrt(ws)
+            assert abs(mvaves[row] - mean) <= 1e-12
+            assert abs(highs[row] - (mean + width)) <= 1e-12
+            assert abs(lows[row] - (mean - width)) <= 1e-12
+            assert abs(highs[row] - mean) <= 1e-12
+            assert abs(lows[row] - mean) <= 1e-12
+            assert highs[row] - lows[row] <= 2e-12
+
+        q1 = float(norm.ppf((1.0 - 0.95) / 2.0))
+        q2 = float(norm.ppf((1.0 + 0.95) / 2.0))
+        ste = std / np.sqrt(ws)
+        _, ci_highs, ci_lows = agr.calc_mvave(ws, 0.95, 1)
+        assert abs(ci_highs[row] - (mean + q2 * ste)) <= 1e-12
+        assert abs(ci_lows[row] - (mean + q1 * ste)) <= 1e-12
 
     def test_agr_selection_is_one_based(self, monkeypatch, tmp_path):
         """Lock AGR selection: check_column_index and agr_show treat set index 1 as the first set (0 invalid)."""

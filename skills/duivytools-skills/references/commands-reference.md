@@ -211,23 +211,23 @@ dit xvg_compare -f rmsd.xvg gyrate.xvg -c 1 1
 
 - `-c`：单文件可 `-c 1,3`；多文件每组一个，如 `-c 1 1,2`。
 - `-l`：总数应等于所有选中列数。
-- `-smv [CI|origin]`：滑动平均；`-ws` 窗口（默认 50）；`-cf` 置信度（默认 0.95）。
+- `-smv [CI|SD|SE|origin]`：滑动平均；`CI` 画置信带（不变），`SD` 画 ±1×标准差带，`SE` 画 ±1×标准误带，`SD`/`SE` 均不叠加 origin 原始数据背景；`-ws` 窗口（默认 50）；`-cf` 置信度（仅对 CI 生效，默认 0.95）。
 - `-b/-e/-dt`、`-xs/-xp`、`-ys/-yp`、`-xmin/...`。
-- `--csv data.csv`：导出选中数据的长表。
-- `-eg`：五引擎；plotext 不能显示 CI。
+- `--csv data.csv`：导出选中数据的宽表。
+- `-eg`：五引擎；plotext 不能显示 CI/SD/SE 带。
 
 **输出/引擎限制**：
 
 - 多文件叠加在同一张图；这是它和 `xvg_show` 的核心分工。
-- `-eg plotext` 可用但不显示置信区间；需要 CI 时换 matplotlib/plotly/gnuplot/term。
-- `--csv` 的列：普通模式 `legend,x,y`；`-smv CI` 为 `legend,x,mvave,high,low`；`-smv origin` 为 `legend,x,mvave,origin`。
+- `-eg plotext` 可用但不显示 CI/SD/SE 带；需要区间带时换 matplotlib/plotly/gnuplot/term。
+- `--csv` 输出**宽表**（不是 `legend,x,y` 长表）。首列名为该 xvg 的 x 轴标签（记作 `xlabel`，如 `Time (ps)`），`<legend>` 为 DIT 图例名（形如 `Rg - gyrate.xvg`）：单输入普通模式为 `xlabel,<legend>...`；`-smv CI`/`SD`/`SE` 为 `xlabel,mvave_<legend>,high_<legend>,low_<legend>`；`-smv origin` 为 `xlabel,mvave_<legend>,origin_<legend>`。多输入时每个序列各自前置一列 `xlabel`。
 - plotly 只写 `.html`。
 
 **常见错误/易混点**：
 
 - 多文件只写一组 `-c 1,3` 会报 `columns must contain N list`。
 - 单文件写多组 `-c 1 3` 也会报组数不匹配；单文件多列应写 `-c 1,3`。
-- `-smv` 不带值是 `origin`；要置信区间写 `-smv CI`。
+- `-smv` 不带值是 `origin`；要置信区间写 `-smv CI`，要标准差带/标准误带写 `-smv SD`/`-smv SE`。
 
 **示例**：
 
@@ -802,9 +802,9 @@ dit dat_show -f rmsd.dat
 **常用参数**：
 
 - `-c 1,2` 选列；`-l` 图例。
-- `-smv [CI|origin]`、`-ws`、`-cf`。
+- `-smv [CI|SD|SE|origin]`（`SD` 画 ±1×标准差带，`SE` 画 ±1×标准误带，均不叠加 origin 背景）、`-ws`、`-cf`（仅对 CI 生效）。
 - `-b/-e/-dt` 行范围；`-xs/-xp`、`-ys/-yp`。
-- `--csv`：长表 `legend,x,y`；`-smv CI` 为 `legend,x,mvave,high,low`；`-smv origin` 为 `legend,x,mvave,origin`。
+- `--csv`：长表 `legend,x,y`；`-smv CI`、`-smv SD`、`-smv SE` 为 `legend,x,mvave,high,low`；`-smv origin` 为 `legend,x,mvave,origin`。
 - `-eg`：五引擎均可用。
 
 **输出/引擎限制**：
@@ -900,7 +900,7 @@ dit agr_show -f ac.agr
 
 - `-c`：数据集索引，从 **1** 开始；每个文件一组；默认全部。
 - `-l`：图例数量应等于选中数据集数。
-- `-smv [CI|origin]`、`-ws`、`-cf`。
+- `-smv [CI|SD|SE|origin]`（`SD` 画 ±1×标准差带，`SE` 画 ±1×标准误带，均不叠加 origin 背景）、`-ws`、`-cf`（仅对 CI 生效）。
 - `-b/-e/-dt`、`-xs/-xp`、`-ys/-yp`。
 - `--csv`：长表 `legend,x,y`；带 y 误差的数据集会多一列 `yerror`。
 - `-eg`：五引擎均可用。
@@ -1339,7 +1339,7 @@ dit web --host 0.0.0.0 --token mytoken
 | dat_matrix | 是 | 是 | 是 | 是 | 否 |
 | xvg_box_compare | 是 | 是 | 是 | 是 | 否 |
 | xvg_rama | 是 | 是 | 是 | 否 | 否 |
-| 置信区间（-smv CI） | 是 | 是 | 是 | 是 | 否 |
+| 区间带（-smv CI/SD/SE） | 是 | 是 | 是 | 是 | 否 |
 | 插值（-ip） | 是 | 是 | 是 | 是 | 否 |
 
 ## Colormap 参考

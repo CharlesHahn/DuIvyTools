@@ -179,8 +179,8 @@ usage: dit [-h] [-f INPUT [INPUT ...]] [-o OUTPUT] [-ns]
            [--y_precision Y_PRECISION] [--z_precision Z_PRECISION]
            [-xs XSHRINK] [-ys YSHRINK] [-zs ZSHRINK] [-xp XPLUS] [-yp YPLUS]
            [-zp ZPLUS] [--x_numticks X_NUMTICKS] [--y_numticks Y_NUMTICKS]
-           [--z_numticks Z_NUMTICKS] [-smv [{,CI,origin}]] [-ws WINDOWSIZE]
-           [-cf CONFIDENCE] [--alpha ALPHA] [-csv CSV]
+           [--z_numticks Z_NUMTICKS] [-smv [{,CI,SD,SE,origin}]]
+           [-ws WINDOWSIZE] [-cf CONFIDENCE] [--alpha ALPHA] [-csv CSV]
            [-eg {matplotlib,term,plotext,plotly,gnuplot}] [-cmap COLORMAP]
            [--colorbar_location {None,left,top,bottom,right}]
            [--legend_location {inside,outside}] [--legend_ncol LEGEND_NCOL]
@@ -254,11 +254,13 @@ options:
                         specify the ytick number for visualization
   --z_numticks Z_NUMTICKS
                         specify the ztick number for visualization
-  -smv [{,CI,origin}], --showMV [{,CI,origin}]
+  -smv [{,CI,SD,SE,origin}], --showMV [{,CI,SD,SE,origin}]
                         whether to show moving averages of data, default is
                         no; if -smv is set, the original data will be shown as
                         background; 'CI' for showing the moving averages with
-                        confidence interval
+                        confidence interval; 'SD' for showing the moving
+                        averages with standard deviation band; 'SE' for
+                        showing the moving averages with standard error band
   -ws WINDOWSIZE, --windowsize WINDOWSIZE
                         window size for moving average calculation, default to
                         50
@@ -329,11 +331,11 @@ options:
 
 `--x_numticks`, `--y_numticks`, `--z_numticks`: Set the number of tick labels (matplotlib only).
 
-`-smv`: Show moving average. Default shows moving average with original data as background. `-smv CI` shows confidence interval as background.
+`-smv`: Show moving average. Default shows moving average with original data as background. `-smv CI` shows confidence interval as background; `-smv SD` shows a ±1×standard deviation (sample standard deviation, ddof=1) band as background; `-smv SE` shows a ±1×standard error (standard deviation divided by the square root of the window size) band as background. `-smv CI`, `-smv SD`, and `-smv SE` draw only the moving average and its band, without the original data as background; the `-smv SD` and `-smv SE` bands are not affected by `-cf`.
 
 `-ws`: Window size for moving average calculation (default: 50).
 
-`-cf`: Confidence level for interval calculation (default: 0.95).
+`-cf`: Confidence level for `-smv CI` interval calculation (default: 0.95); it has no effect on `-smv SD` or `-smv SE`.
 
 `--alpha`: Set transparency of figure elements.
 
@@ -699,7 +701,7 @@ DIT does not support cpptraj `write noxcol` (the first column is not a known X c
 
 When column 0 is not numeric (for example the acceptor and donor string columns of a hydrogen-bond average table), DIT uses 1-based row numbers as X values and labels the X axis `Index` by default. Matrix `.dat` files cannot be drawn with this command; use `dat_matrix` instead.
 
-`-smv` shows moving averages (`-smv CI` adds the confidence interval, `-smv origin` adds the original data). The other parameters, such as `-b`, `-e`, `-dt`, `-xs`, `-ys`, `-xp`, `-yp`, and `-l`, behave as in `xvg_compare`.
+`-smv` shows moving averages (`-smv CI` adds the confidence interval, `-smv SD` adds a ±1×standard deviation band, `-smv SE` adds a ±1×standard error band, and `-smv origin` adds the original data). `-smv CI`, `-smv SD`, and `-smv SE` do not draw the original data as background. The other parameters, such as `-b`, `-e`, `-dt`, `-xs`, `-ys`, `-xp`, `-yp`, and `-l`, behave as in `xvg_compare`.
 
 ```bash
 dit dat_show -f rmsd.dat
@@ -709,7 +711,7 @@ dit dat_show -f rmsd.dat dist.dat -c 1 1 -l RMSD Dist
 dit dat_show -f rmsd.dat -c 1 -smv CI -ws 50 -cf 0.90
 ```
 
-`--csv` exports the plotted data in **long format**. By default the header is `legend,x,y`, with one row per data point; with `-smv CI` it is `legend,x,mvave,high,low`, and with `-smv origin` it is `legend,x,mvave,origin`.
+`--csv` exports the plotted data in **long format**. By default the header is `legend,x,y`, with one row per data point; with `-smv CI`, `-smv SD`, or `-smv SE` it is `legend,x,mvave,high,low`, and with `-smv origin` it is `legend,x,mvave,origin`.
 
 ```bash
 dit dat_show -f rmsd.dat --csv rmsd.csv
@@ -748,7 +750,7 @@ Read a cpptraj Grace file (`.agr` or `.xmgr`) and plot its datasets as lines. A 
 
 Use `-c` per input file, for example `-c 1,3`; each file is one group, and groups are separated by spaces (two files: `-c 1 1`). Without `-c`, every dataset in each file is drawn. The legend defaults to the dataset legend in the Grace file, or `set N` when it has none; when several files are given, the file name is appended to the legend.
 
-`-smv` shows moving averages (`-smv CI` also shows the confidence interval, `-smv origin` also shows the original data). The other parameters, such as `-b`, `-e`, `-dt`, `-xs`, `-ys`, `-xp`, `-yp`, and `-l`, behave as in `dat_show`.
+`-smv` shows moving averages (`-smv CI` also shows the confidence interval, `-smv SD` also shows a ±1×standard deviation band, `-smv SE` also shows a ±1×standard error band, and `-smv origin` also shows the original data; `-smv CI`, `-smv SD`, and `-smv SE` do not draw the original data as background). The other parameters, such as `-b`, `-e`, `-dt`, `-xs`, `-ys`, `-xp`, `-yp`, and `-l`, behave as in `dat_show`.
 
 ```bash
 dit agr_show -f ac.agr
@@ -758,7 +760,7 @@ dit agr_show -f ac.agr ac2.agr -c 1 1 -l ACF1 ACF2
 dit agr_show -f ac.agr -c 1 -smv CI -ws 10 -cf 0.90
 ```
 
-`--csv` exports the plotted data in **long format**. By default the header is `legend,x,y`; if a selected dataset carries yerror, the header is `legend,x,y,yerror`, with that column left empty for datasets without yerror. With `-smv CI` it is `legend,x,mvave,high,low`, and with `-smv origin` it is `legend,x,mvave,origin`.
+`--csv` exports the plotted data in **long format**. By default the header is `legend,x,y`; if a selected dataset carries yerror, the header is `legend,x,y,yerror`, with that column left empty for datasets without yerror. With `-smv CI`, `-smv SD`, or `-smv SE` it is `legend,x,mvave,high,low`, and with `-smv origin` it is `legend,x,mvave,origin`.
 
 ```bash
 dit agr_show -f ac.agr --csv ac.csv

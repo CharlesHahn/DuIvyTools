@@ -1116,6 +1116,14 @@ class TestValidate:
         )
         assert errors == []
 
+    @pytest.mark.parametrize("value", ["CI", "SD", "SE"])
+    def test_showMV_band_choices_are_accepted(self, value):
+        errors = core.validate(
+            core.COMMANDS["xvg_compare"],
+            {**FORM_SAMPLES["xvg_compare"], "showMV": value},
+        )
+        assert errors == []
+
     def test_xpm_show_rejects_imshow_mode(self):
         """`imshow` is reachable only by leaving `-m` unset, it is not a choice."""
         errors = core.validate(

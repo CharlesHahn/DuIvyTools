@@ -177,8 +177,8 @@ usage: dit [-h] [-f INPUT [INPUT ...]] [-o OUTPUT] [-ns]
            [--y_precision Y_PRECISION] [--z_precision Z_PRECISION]
            [-xs XSHRINK] [-ys YSHRINK] [-zs ZSHRINK] [-xp XPLUS] [-yp YPLUS]
            [-zp ZPLUS] [--x_numticks X_NUMTICKS] [--y_numticks Y_NUMTICKS]
-           [--z_numticks Z_NUMTICKS] [-smv [{,CI,origin}]] [-ws WINDOWSIZE]
-           [-cf CONFIDENCE] [--alpha ALPHA] [-csv CSV]
+           [--z_numticks Z_NUMTICKS] [-smv [{,CI,SD,SE,origin}]]
+           [-ws WINDOWSIZE] [-cf CONFIDENCE] [--alpha ALPHA] [-csv CSV]
            [-eg {matplotlib,term,plotext,plotly,gnuplot}] [-cmap COLORMAP]
            [--colorbar_location {None,left,top,bottom,right}]
            [--legend_location {inside,outside}] [--legend_ncol LEGEND_NCOL]
@@ -252,11 +252,13 @@ options:
                         specify the ytick number for visualization
   --z_numticks Z_NUMTICKS
                         specify the ztick number for visualization
-  -smv [{,CI,origin}], --showMV [{,CI,origin}]
+  -smv [{,CI,SD,SE,origin}], --showMV [{,CI,SD,SE,origin}]
                         whether to show moving averages of data, default is
                         no; if -smv is set, the original data will be shown as
                         background; 'CI' for showing the moving averages with
-                        confidence interval
+                        confidence interval; 'SD' for showing the moving
+                        averages with standard deviation band; 'SE' for
+                        showing the moving averages with standard error band
   -ws WINDOWSIZE, --windowsize WINDOWSIZE
                         window size for moving average calculation, default to
                         50
@@ -327,11 +329,11 @@ options:
 
 `--x_numticks`, `--y_numticks`, `--z_numticks`  用于设置坐标轴刻度标签的数量，对matplotlib绘图引擎有效；至于plotly和gnuplot，则只对X和Y轴有重复数据的矩阵图绘制有效。
 
-`-smv`用于指定是否显示滑动平均值，以及显示的背景。如果`-smv`不加参数，则默认显示滑动平均值并以原始数据作为背景，等同于`-smv origin`；如果`-smv CI`则显示置信区间作为背景。
+`-smv`用于指定是否显示滑动平均值，以及显示的背景。如果`-smv`不加参数，则默认显示滑动平均值并以原始数据作为背景，等同于`-smv origin`；如果`-smv CI`则显示置信区间作为背景；如果`-smv SD`则显示±1×标准差（窗口内样本标准差，ddof=1）的带作为背景；如果`-smv SE`则显示±1×标准误（标准差除以窗口大小的平方根）的带作为背景。`-smv CI`、`-smv SD`、`-smv SE`都只画滑动平均与对应的带，不叠加原始数据背景；`-smv SD`与`-smv SE`的带不受`-cf`影响。
 
 `-ws`参数用于指定计算滑动平均值时的窗口大小，默认是50。
 
-`-cf`参数用于设置置信区间的可信度。
+`-cf`参数用于设置`-smv CI`置信区间的可信度，对`-smv SD`与`-smv SE`无效。
 
 `--alpha` 通常用于指定绘图的透明度。
 
@@ -825,7 +827,7 @@ DIT暂不支持cpptraj `write noxcol`（首列不是已知的X列）、pairwise 
 
 当`.dat`文件的第0列不是数值列时（如氢键平均表中的acceptor、donor等字符串列），DIT将使用从1开始的行号作为X值，此时X轴的默认标签为`Index`。矩阵类型的`.dat`文件不能使用此命令绘制，请使用`dat_matrix`。
 
-`-smv`参数可以展示移动平均，`-smv CI`会同时展示置信区间，`-smv origin`会同时展示原始数据。其余参数如`-b`、`-e`、`-dt`、`-xs`、`-ys`、`-xp`、`-yp`、`-l`等与`xvg_compare`一致。
+`-smv`参数可以展示移动平均，`-smv CI`会同时展示置信区间，`-smv SD`会同时展示±1×标准差的带，`-smv SE`会同时展示±1×标准误的带，`-smv origin`会同时展示原始数据；`-smv CI`、`-smv SD`、`-smv SE`只画滑动平均与对应的带，不叠加原始数据背景。其余参数如`-b`、`-e`、`-dt`、`-xs`、`-ys`、`-xp`、`-yp`、`-l`等与`xvg_compare`一致。
 
 ```bash
 dit dat_show -f rmsd.dat
@@ -835,7 +837,7 @@ dit dat_show -f rmsd.dat dist.dat -c 1 1 -l RMSD Dist
 dit dat_show -f rmsd.dat -c 1 -smv CI -ws 50 -cf 0.90
 ```
 
-`--csv`可以将展示的数据以**长格式**导出为csv文件。默认情况下csv的表头为`legend,x,y`，每行是一个数据点；`-smv CI`时表头为`legend,x,mvave,high,low`，`-smv origin`时表头为`legend,x,mvave,origin`。
+`--csv`可以将展示的数据以**长格式**导出为csv文件。默认情况下csv的表头为`legend,x,y`，每行是一个数据点；`-smv CI`、`-smv SD`、`-smv SE`时表头为`legend,x,mvave,high,low`，`-smv origin`时表头为`legend,x,mvave,origin`。
 
 ```bash
 dit dat_show -f rmsd.dat --csv rmsd.csv
@@ -874,7 +876,7 @@ dit dat_matrix -f rmsd.dat --csv matrix.csv
 
 可以用`-c`为每个输入文件分别指定要展示的数据集，写法如`-c 1,3`；每个文件对应一组，组之间用空格分隔（如两个文件：`-c 1 1`）。如果不指定`-c`，则展示每个文件中的所有数据集。数据集的图例默认取其Grace文件中的legend，若没有legend则使用`set N`；当输入多个文件时，图例后面会追加文件名。
 
-`-smv`参数可以展示移动平均（`-smv CI`同时展示置信区间，`-smv origin`同时展示原始数据），其余参数如`-b`、`-e`、`-dt`、`-xs`、`-ys`、`-xp`、`-yp`、`-l`等与`dat_show`一致。
+`-smv`参数可以展示移动平均（`-smv CI`同时展示置信区间，`-smv SD`同时展示±1×标准差的带，`-smv SE`同时展示±1×标准误的带，`-smv origin`同时展示原始数据；`-smv CI`、`-smv SD`、`-smv SE`不叠加原始数据背景），其余参数如`-b`、`-e`、`-dt`、`-xs`、`-ys`、`-xp`、`-yp`、`-l`等与`dat_show`一致。
 
 ```bash
 dit agr_show -f ac.agr
@@ -884,7 +886,7 @@ dit agr_show -f ac.agr ac2.agr -c 1 1 -l ACF1 ACF2
 dit agr_show -f ac.agr -c 1 -smv CI -ws 10 -cf 0.90
 ```
 
-`--csv`可以将展示的数据以**长格式**导出为csv文件。默认情况下csv的表头为`legend,x,y`；如果所选数据集带有yerror，则表头为`legend,x,y,yerror`，没有yerror的数据集该列留空。`-smv CI`时表头为`legend,x,mvave,high,low`，`-smv origin`时表头为`legend,x,mvave,origin`。
+`--csv`可以将展示的数据以**长格式**导出为csv文件。默认情况下csv的表头为`legend,x,y`；如果所选数据集带有yerror，则表头为`legend,x,y,yerror`，没有yerror的数据集该列留空。`-smv CI`、`-smv SD`、`-smv SE`时表头为`legend,x,mvave,high,low`，`-smv origin`时表头为`legend,x,mvave,origin`。
 
 ```bash
 dit agr_show -f ac.agr --csv ac.csv

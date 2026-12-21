@@ -207,9 +207,9 @@ TITLE_PLACEHOLDERS: dict[str, str] = {
 #: an empty mode for the histogram) and keeps the frozen contract in one place.
 MODE_DEPENDENCIES: dict[str, dict[str, tuple[str, ...]]] = {
     "xvg_compare": {
-        "windowsize": ("origin", "CI"),
+        "windowsize": ("origin", "CI", "SD", "SE"),
         "confidence": ("CI",),
-        "alpha": ("CI",),
+        "alpha": ("CI", "SD", "SE"),
     },
     "xvg_show_distribution": {"additional_list": ("",)},
     "xpm_show": {"interpolation_fold": ("pcolormesh", "3d", "contour")},

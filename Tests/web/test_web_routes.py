@@ -3914,9 +3914,9 @@ def test_the_page_context_exposes_param_modes_and_mode_dependencies(
     }
     assert context["mode_dependencies"] == {
         "xvg_compare": {
-            "windowsize": ["origin", "CI"],
+            "windowsize": ["origin", "CI", "SD", "SE"],
             "confidence": ["CI"],
-            "alpha": ["CI"],
+            "alpha": ["CI", "SD", "SE"],
         },
         "xvg_show_distribution": {"additional_list": [""]},
         "xpm_show": {

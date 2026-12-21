@@ -11,6 +11,7 @@ import sys
 from unittest.mock import MagicMock
 
 import matplotlib
+import numpy as np
 
 matplotlib.use("Agg")
 
@@ -26,6 +27,7 @@ if SRC_PATH not in sys.path:
 import Commands.amberHelpers as amberHelpers
 import Commands.datCommands as datCommands
 from Commands.datCommands import dat_matrix, dat_show
+from FileParser.datParser import DAT
 
 FIXTURE_DIR = os.path.realpath(
     os.path.join(os.path.dirname(__file__), "..", "fixtures", "amber", "cpptraj")
@@ -312,6 +314,67 @@ class TestDatShow:
         kwargs = captured[0]
         assert len(kwargs["origins"]) == 1
         assert len(kwargs["origins"][0]) == len(kwargs["data_list"][0])
+
+    @pytest.mark.parametrize("band", ["SD", "SE"])
+    def test_moving_average_sd_se(self, tmp_path, monkeypatch, band):
+        """Test the moving averages with SD/SE bands."""
+        captured = capture_visualizer(monkeypatch, amberHelpers, "LineMatplotlib")
+        calls = []
+        real_calc = DAT.calc_mvave
+
+        def spy(self, *args, **kwargs):
+            calls.append((args, kwargs))
+            return real_calc(self, *args, **kwargs)
+
+        monkeypatch.setattr(DAT, "calc_mvave", spy)
+        output = tmp_path / f"standard_1d_{band}.png"
+        parm = MockParameters(
+            input=[fixture_path("standard_1d.dat")],
+            columns=[[1]],
+            showMV=band,
+            windowsize=20,
+            output=str(output),
+            noshow=True,
+        )
+        dat_show(parm)()
+
+        assert output.exists()
+        assert calls and calls[0][1]["band"] == band
+        kwargs = captured[0]
+        assert len(kwargs["highs"]) == len(kwargs["lows"]) == 1
+        assert len(kwargs["highs"][0]) == len(kwargs["data_list"][0])
+        assert kwargs["origins"] == []
+        data = np.asarray(DAT(fixture_path("standard_1d.dat")).data_columns[1], dtype=float)
+        window = data[:20]
+        std = float(np.std(window, ddof=1))
+        width = std if band == "SD" else std / np.sqrt(20)
+        assert kwargs["data_list"][0][19] == pytest.approx(float(np.mean(window)), rel=1e-12)
+        assert kwargs["highs"][0][19] == pytest.approx(float(np.mean(window)) + width, rel=1e-12)
+        assert kwargs["lows"][0][19] == pytest.approx(float(np.mean(window)) - width, rel=1e-12)
+
+    @pytest.mark.parametrize("band", ["SD", "SE"])
+    def test_moving_average_sd_se_csv(self, tmp_path, monkeypatch, band):
+        """Test long-format CSV output in SD/SE mode."""
+        capture_visualizer(monkeypatch, amberHelpers, "LineMatplotlib")
+        csv_file = tmp_path / f"standard_1d_{band}.csv"
+        parm = MockParameters(
+            input=[fixture_path("standard_1d.dat")],
+            columns=[[1]],
+            showMV=band,
+            windowsize=20,
+            csv=str(csv_file),
+            output=str(tmp_path / f"standard_1d_{band}_csv.png"),
+            noshow=True,
+        )
+        dat_show(parm)()
+
+        assert csv_file.exists()
+        lines = csv_file.read_text().splitlines()
+        assert lines[0] == "legend,x,mvave,high,low"
+        assert len(lines) == 1 + 213
+        last = lines[-1].split(",")
+        assert len(last) == 5
+        assert float(last[3]) >= float(last[2]) >= float(last[4])
 
     def test_wrong_number_of_legends(self):
         """Test that the number of legends must pair to the selected columns."""

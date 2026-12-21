@@ -163,7 +163,7 @@ DIT 的索引很容易错，先复述再写命令：
 | 静态图片 | `-ns -o figure.png` | 默认 matplotlib；支持 png/pdf/svg/eps 等 |
 | 终端内联 | `-eg term`，不要加 `-ns` | 终端需支持 Kitty/iTerm2/Sixel；不支持会报错，没有 ANSI 回退 |
 | 自包含交互 HTML | `-eg plotly -ns -o figure.html` | plotly 只写 `.html`；`.png` 会报错；HTML 内嵌 plotly.js |
-| 终端字符画 | `-eg plotext` | 不能保存文件；`-o` 无效；不支持 CI、箱线图、`dat_matrix` |
+| 终端字符画 | `-eg plotext` | 不能保存文件；`-o` 无效；不支持 CI/SD/SE 带、箱线图、`dat_matrix` |
 | gnuplot 出图 | `-eg gnuplot -o figure.png` | 需要系统安装 `gnuplot`；加 `-ns` 只会写 `DIT_gnuplot_script_<timestamp>.gnu`，不会生成图片 |
 | Web 工作台 | `dit web [--no-browser]` | 只有 matplotlib/plotly；长驻服务，启动后不要等它结束，告知用户 URL |
 

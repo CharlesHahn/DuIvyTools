@@ -527,6 +527,41 @@ class TestDATCalcMvave:
         with pytest.raises(SystemExit):
             dat.calc_mvave(50, 1.0, 1)
 
+    @pytest.mark.parametrize("band", ["SD", "SE"])
+    def test_calc_mvave_sd_and_se(self, band):
+        """Test the standard deviation and standard error bands."""
+        dat = DAT(fixture_path("standard_1d.dat"))
+        ws = 50
+        mvaves, highs, lows = dat.calc_mvave(ws, 0.95, 1, band=band)
+        data = dat.data_columns[1]
+
+        assert len(highs) == len(lows) == 213
+        assert np.isnan(highs[: ws - 1]).all()
+        assert np.isnan(lows[: ws - 1]).all()
+        for index in (ws - 1, 212):
+            window = np.asarray(data[index - ws + 1 : index + 1], dtype=float)
+            mean = float(np.mean(window))
+            std = float(np.std(window, ddof=1))
+            width = std if band == "SD" else std / np.sqrt(ws)
+            assert mvaves[index] == pytest.approx(mean, rel=1e-12)
+            assert highs[index] == pytest.approx(mean + width, rel=1e-12)
+            assert lows[index] == pytest.approx(mean - width, rel=1e-12)
+
+    def test_calc_mvave_default_band_is_ci(self):
+        """Default band keeps the confidence interval behaviour."""
+        dat = DAT(fixture_path("standard_1d.dat"))
+        default = dat.calc_mvave(50, 0.95, 1)
+        explicit = dat.calc_mvave(50, 0.95, 1, band="CI")
+        assert default[0] == pytest.approx(explicit[0], nan_ok=True)
+        assert default[1] == pytest.approx(explicit[1], nan_ok=True)
+        assert default[2] == pytest.approx(explicit[2], nan_ok=True)
+
+    def test_calc_mvave_invalid_band(self):
+        """Test error with an unknown band."""
+        dat = DAT(fixture_path("standard_1d.dat"))
+        with pytest.raises(SystemExit):
+            dat.calc_mvave(50, 0.95, 1, band="median")
+
     def test_matrix_rejected(self):
         """Test error when calculating moving averages on a matrix."""
         dat = DAT(fixture_path("matrix_2d.dat"))
