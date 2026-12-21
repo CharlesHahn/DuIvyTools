@@ -465,15 +465,14 @@ class TestDATCalcMvave:
         assert len(mvaves) == 213
         assert len(highs) == 213
         assert len(lows) == 213
-        assert np.isnan(mvaves[0])
-        assert np.isnan(mvaves[49])
-        assert not np.isnan(mvaves[50])
-        assert np.isclose(mvaves[50], np.mean(dat.data_columns[1][0:50]))
-        for i in range(50, 213):
-            window_data = np.array(dat.data_columns[1][i - 50 : i])
+        assert np.isnan(mvaves[:49]).all()
+        assert not np.isnan(mvaves[49])
+        assert np.isclose(mvaves[49], np.mean(dat.data_columns[1][0:50]))
+        for i in range(49, 213):
+            window_data = np.array(dat.data_columns[1][i - 49 : i + 1])
             if np.std(window_data, ddof=1) == 0:
                 ## same behaviour as XVG.calc_mvave: a zero-width interval
-                ## comes back as nan from scipy.stats.norm.interval
+                ## (std == 0) must still be nan
                 assert np.isnan(lows[i]) and np.isnan(highs[i])
                 continue
             assert lows[i] <= mvaves[i] <= highs[i]
@@ -487,7 +486,7 @@ class TestDATCalcMvave:
         assert len(mvaves) == 19
         assert len(highs) == 19
         assert len(lows) == 19
-        assert np.isclose(mvaves[5], np.mean(dat.data_columns[0][0:5]))
+        assert np.isclose(mvaves[4], np.mean(dat.data_columns[0][0:5]))
 
     def test_calc_mvave_no_ci(self):
         """calc_CI=False keeps highs/lows at the initial nan prefix."""

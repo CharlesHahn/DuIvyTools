@@ -203,11 +203,11 @@ class TestXVGCalcMvave:
         mvaves, highs, lows = xvg.calc_mvave(50, 0.95, 1)
         
         assert len(mvaves) == xvg.row_num
-        # First windowsize values should be NaN
+        # First windowsize - 1 values should be NaN
         assert np.isnan(mvaves[0])
-        assert np.isnan(mvaves[49])
-        # Later values should be numbers
-        assert not np.isnan(mvaves[50])
+        assert np.isnan(mvaves[48])
+        # Later values should be numbers (index 49 includes the current frame)
+        assert not np.isnan(mvaves[49])
 
     def test_xvg_calc_mvave_ci(self, sample_xvg_file):
         """Test moving average with confidence interval."""
@@ -216,7 +216,7 @@ class TestXVGCalcMvave:
         mvaves, highs, lows = xvg.calc_mvave(50, 0.95, 1, calc_CI=True)
         
         # Check that highs > lows for non-NaN values
-        for i in range(50, len(mvaves)):
+        for i in range(49, len(mvaves)):
             assert highs[i] > lows[i]
             assert highs[i] > mvaves[i]
             assert lows[i] < mvaves[i]

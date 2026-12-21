@@ -112,8 +112,15 @@ class MockParameters:
 
 
 def manual_mvave_ci(column, index, window_size, confidence):
-    """Recompute trailing moving average and normal interval by hand."""
-    window = np.asarray(column[index - window_size : index], dtype=float)
+    """Recompute trailing moving average and normal interval by hand.
+
+    The standard trailing window includes the current frame, so index must be
+    at least window_size - 1 and the window is
+    column[index - window_size + 1 : index + 1].
+    """
+    window = np.asarray(
+        column[index - window_size + 1 : index + 1], dtype=float
+    )
     mean = float(np.mean(window))
     std = float(np.std(window, ddof=1))
     ste = std / np.sqrt(window_size)
@@ -294,7 +301,7 @@ class TestXVGStatistics:
         assert ste3 == pytest.approx(float(np.std(strided, ddof=1)) / np.sqrt(len(strided)), rel=1e-12)
 
     def test_calc_mvave_trailing_windows_and_normal_ci(self, gyrate_xvg):
-        """Lock XVG.calc_mvave: trailing window (data[i-ws:i]), NaN prefix, ws <= row/2, normal CI."""
+        """Lock XVG.calc_mvave: trailing window including current frame (data[i-ws+1:i+1]), NaN prefix, ws <= row/2, normal CI."""
         ws = 20
         confidence = 0.95
         column_index = 1
@@ -304,39 +311,41 @@ class TestXVGStatistics:
         data = gyrate_xvg.data_columns[column_index]
 
         assert len(mvaves) == len(highs) == len(lows) == gyrate_xvg.row_num
-        assert np.isnan(mvaves[:ws]).all()
-        assert np.isnan(highs[:ws]).all()
-        assert np.isnan(lows[:ws]).all()
-        assert not np.isnan(mvaves[ws])
+        assert np.isnan(mvaves[: ws - 1]).all()
+        assert np.isnan(highs[: ws - 1]).all()
+        assert np.isnan(lows[: ws - 1]).all()
+        assert not np.isnan(mvaves[ws - 1])
 
-        # trailing window: mvaves[i] = mean(data[i-ws:i]), excluding data[i]
-        assert mvaves[ws] == pytest.approx(float(np.mean(data[0:ws])), rel=1e-12)
-        assert mvaves[ws] == pytest.approx(3.724919, rel=1e-12)
-        assert mvaves[ws + 1] == pytest.approx(float(np.mean(data[1 : ws + 1])), rel=1e-12)
-        assert mvaves[ws + 1] == pytest.approx(3.7250555, rel=1e-12)
-        # the last row is still a trailing window ending before the last sample:
-        # mvaves[-1] = mean(data[-ws-1:-1])
-        assert mvaves[-1] == pytest.approx(float(np.mean(data[-ws - 1 : -1])), rel=1e-12)
-        assert mvaves[-1] == pytest.approx(3.7551945000000004, rel=1e-12)
+        # trailing window includes the current frame:
+        # mvaves[i] = mean(data[i-ws+1:i+1])
+        assert mvaves[ws - 1] == pytest.approx(float(np.mean(data[0:ws])), rel=1e-12)
+        assert mvaves[ws - 1] == pytest.approx(3.724919, rel=1e-12)
+        assert mvaves[ws] == pytest.approx(float(np.mean(data[1 : ws + 1])), rel=1e-12)
+        assert mvaves[ws] == pytest.approx(3.7250555, rel=1e-12)
+        # the last row is the trailing window ending at the last sample:
+        # mvaves[-1] = mean(data[-ws:])
+        assert mvaves[-1] == pytest.approx(float(np.mean(data[-ws:])), rel=1e-12)
+        assert mvaves[-1] == pytest.approx(3.7572125000000005, rel=1e-12)
 
         # normal interval ave +/- z * std(ddof=1)/sqrt(ws)
         z = float(norm.ppf(0.5 + confidence / 2.0))
-        for index in (ws, ws + 1, 100, 2000, gyrate_xvg.row_num - 1):
+        for index in (ws - 1, ws, 100, 2000, gyrate_xvg.row_num - 1):
             mean, high, low = manual_mvave_ci(data, index, ws, confidence)
-            window = np.asarray(data[index - ws : index], dtype=float)
+            window = np.asarray(data[index - ws + 1 : index + 1], dtype=float)
             ste = float(np.std(window, ddof=1)) / np.sqrt(ws)
             assert mvaves[index] == pytest.approx(mean, rel=1e-12)
             assert highs[index] == pytest.approx(high, rel=1e-12)
             assert lows[index] == pytest.approx(low, rel=1e-12)
             assert highs[index] - lows[index] == pytest.approx(2 * z * ste, rel=1e-12)
-        assert highs[ws] == pytest.approx(3.730874133900687, rel=1e-12)
-        assert lows[ws] == pytest.approx(3.7189638660993127, rel=1e-12)
+        assert highs[ws - 1] == pytest.approx(3.730874133900687, rel=1e-12)
+        assert lows[ws - 1] == pytest.approx(3.7189638660993127, rel=1e-12)
 
         # window size constraint: ws <= int(row_num / 2)
         assert int(gyrate_xvg.row_num / 2) == 2000
         mv_edge, _, _ = gyrate_xvg.calc_mvave(2000, 0.95, 1, calc_CI=False)
         assert len(mv_edge) == gyrate_xvg.row_num
-        assert np.isnan(mv_edge[:2000]).all()
+        assert np.isnan(mv_edge[:1999]).all()
+        assert not np.isnan(mv_edge[1999])
         with pytest.raises(SystemExit):
             gyrate_xvg.calc_mvave(2001, 0.95, 1, calc_CI=False)
         with pytest.raises(SystemExit):
@@ -822,36 +831,37 @@ class TestDATBaseline:
         data = dat.data_columns[1]
 
         assert len(mvaves) == len(highs) == len(lows) == 213
-        assert np.isnan(mvaves[:ws]).all()
-        assert np.isnan(highs[:ws]).all()
-        assert np.isnan(lows[:ws]).all()
-        assert mvaves[ws] == pytest.approx(float(np.mean(data[0:ws])), rel=1e-12)
-        assert mvaves[ws] == pytest.approx(6.463417999999999, rel=1e-12)
-        assert mvaves[ws + 1] == pytest.approx(float(np.mean(data[1 : ws + 1])), rel=1e-12)
-        # trailing window at the last row still excludes the last sample
-        assert mvaves[-1] == pytest.approx(float(np.mean(data[-ws - 1 : -1])), rel=1e-12)
-        assert mvaves[-1] == pytest.approx(0.0, abs=1e-12)
+        assert np.isnan(mvaves[: ws - 1]).all()
+        assert np.isnan(highs[: ws - 1]).all()
+        assert np.isnan(lows[: ws - 1]).all()
+        assert mvaves[ws - 1] == pytest.approx(float(np.mean(data[0:ws])), rel=1e-12)
+        assert mvaves[ws - 1] == pytest.approx(6.463417999999999, rel=1e-12)
+        assert mvaves[ws] == pytest.approx(float(np.mean(data[1 : ws + 1])), rel=1e-12)
+        # trailing window at the last row includes the last sample
+        assert mvaves[-1] == pytest.approx(float(np.mean(data[-ws:])), rel=1e-12)
+        assert mvaves[-1] == pytest.approx(0.080324, rel=1e-12)
 
         z = float(norm.ppf(0.5 + confidence / 2.0))
-        for index in (ws, ws + 1, 100, 212):
+        for index in (ws - 1, ws, 100, 212):
             mean, high, low = manual_mvave_ci(data, index, ws, confidence)
-            window = np.asarray(data[index - ws : index], dtype=float)
+            window = np.asarray(data[index - ws + 1 : index + 1], dtype=float)
             ste = float(np.std(window, ddof=1)) / np.sqrt(ws)
             assert mvaves[index] == pytest.approx(mean, rel=1e-12)
             if ste == 0:
-                ## a zero-width normal interval comes back as nan from scipy.stats.norm.interval
+                ## a zero-width interval (std == 0) must still be nan
                 assert np.isnan(highs[index]) and np.isnan(lows[index])
             else:
                 assert highs[index] == pytest.approx(high, rel=1e-12)
                 assert lows[index] == pytest.approx(low, rel=1e-12)
                 assert highs[index] - lows[index] == pytest.approx(2 * z * ste, rel=1e-12)
-        assert highs[ws] == pytest.approx(6.873322454899449, rel=1e-12)
-        assert lows[ws] == pytest.approx(6.053513545100549, rel=1e-12)
+        assert highs[ws - 1] == pytest.approx(6.873322454899449, rel=1e-12)
+        assert lows[ws - 1] == pytest.approx(6.053513545100549, rel=1e-12)
 
         # ws <= int(row_num / 2): 106 allowed, 107 rejected
         mv_edge, _, _ = dat.calc_mvave(106, 0.95, 1, calc_CI=False)
         assert len(mv_edge) == 213
-        assert np.isnan(mv_edge[:106]).all()
+        assert np.isnan(mv_edge[:105]).all()
+        assert not np.isnan(mv_edge[105])
         with pytest.raises(SystemExit):
             dat.calc_mvave(107, 0.95, 1, calc_CI=False)
 

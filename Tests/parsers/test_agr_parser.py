@@ -288,11 +288,10 @@ class TestAGRCalcMvave:
         assert len(mvaves) == 50
         assert len(highs) == 50
         assert len(lows) == 50
-        assert np.isnan(mvaves[0])
-        assert np.isnan(mvaves[4])
-        assert not np.isnan(mvaves[5])
-        assert np.isclose(mvaves[5], np.mean(agr.sets[0].y[0:5]))
-        for i in range(5, 50):
+        assert np.isnan(mvaves[:4]).all()
+        assert not np.isnan(mvaves[4])
+        assert np.isclose(mvaves[4], np.mean(agr.sets[0].y[0:5]))
+        for i in range(4, 50):
             assert lows[i] <= mvaves[i] <= highs[i]
 
     def test_calc_mvave_no_ci(self):
@@ -315,8 +314,8 @@ class TestAGRCalcMvave:
         mvaves_first, _, _ = agr.calc_mvave(5, 0.95, 1)
         mvaves_second, _, _ = agr.calc_mvave(5, 0.95, 2)
 
-        assert np.isclose(mvaves_second[5], np.mean(agr.sets[1].y[0:5]))
-        assert not np.isclose(mvaves_first[5], mvaves_second[5])
+        assert np.isclose(mvaves_second[4], np.mean(agr.sets[1].y[0:5]))
+        assert not np.isclose(mvaves_first[4], mvaves_second[4])
 
     def test_invalid_index(self):
         """Test error with an out-of-range set index."""

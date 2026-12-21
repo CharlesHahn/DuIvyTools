@@ -10,6 +10,7 @@ import sys
 from typing import List, Optional, Tuple, Union
 
 import numpy as np
+import pandas as pd
 import scipy.stats as stats
 
 base = os.path.dirname(os.path.realpath(os.path.join(__file__, "..")))
@@ -328,17 +329,18 @@ class DAT(log):
         if column not in self.numeric_columns:
             self.error(f"column {column} of {self.datfile} is not a numeric column")
         column_data = self.data_columns[self.numeric_columns.index(column)]
-        mvaves = [np.nan for _ in range(windowsize)]
-        highs = [np.nan for _ in range(windowsize)]
-        lows = [np.nan for _ in range(windowsize)]
-        for i in range(windowsize, self.row_num):
-            window_data = np.array(column_data[i - windowsize : i])
-            ave = np.mean(window_data)
-            mvaves.append(ave)
-            if calc_CI:
-                std = np.std(window_data, ddof=1)
-                ste = std / np.sqrt(windowsize)
-                interval = stats.norm.interval(confidence, ave, ste)
-                lows.append(interval[0])
-                highs.append(interval[1])
+        s = pd.Series(column_data, dtype="float64")
+        roll = s.rolling(windowsize, min_periods=windowsize)  # default trailing, includes current frame
+        mean_s = roll.mean()
+        mvaves = mean_s.tolist()
+
+        highs = [np.nan] * windowsize
+        lows = [np.nan] * windowsize
+        if calc_CI:
+            std_s = roll.std(ddof=1)
+            ste = std_s / np.sqrt(windowsize)
+            q1 = stats.norm.ppf((1.0 - confidence) / 2.0)
+            q2 = stats.norm.ppf((1.0 + confidence) / 2.0)
+            highs = (mean_s + q2 * ste).mask(ste == 0.0).tolist()
+            lows = (mean_s + q1 * ste).mask(ste == 0.0).tolist()
         return mvaves, highs, lows
