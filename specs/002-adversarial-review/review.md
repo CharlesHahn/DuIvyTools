@@ -1086,7 +1086,7 @@ params = (
 ### 20.6 当前提交/推送状态
 
 - **A3**：`858e19a` 已推送 `origin/phase0/engineering`，CI run `50725073884` success。
-- **A2 + 命令 docstring + 配套同步**：当前 `phase0/engineering` 工作树 27 个未提交修改文件（未 commit/push，待用户确认）；`docs/adversarial-review` 分支的本报告（含 §20）单独提交推送。
+- **A2 + 命令 docstring + 配套同步**：`e856f3c`（`feat(smv): add SD/SE bands and keep CI unchanged`，27 个文件）已推送 `origin/phase0/engineering`，与远端同步、工作树干净；CI run `50765227320` **全绿**（`tests (3.11)`、`tests (3.12)`、`tests (3.13)`、`wheel` 均 success）；`dev` 仍为 `55edf66` 未动。`docs/adversarial-review` 分支的本报告（含 §20）单独提交推送。
 
 ---
 
