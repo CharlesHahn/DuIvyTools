@@ -11,6 +11,8 @@
 
 > **后续执行更新（2026-12-18）**：Phase 0 与 Phase 1 已按用户批准范围完成、推送并通过 CI；执行结论、遗留事项与“**科学方法不改变**”后续开发安全阀见 **§17**、**§18**（追加记录，不改写 §0–§16 原始审查文本）。
 
+> **A1 更正（2026-12-21）**：`xvg_ave` 的 `Std.Err = std(ddof=1)/√N` 经调研确认为 **MD 通用惯例且 DIT 设计如此**，用户裁决**保持原样不动**；原 S-01 /“统计是错的”相关表述按 **§19** 更正。A2 `-smv CI` 与 A3 trailing 窗口待后续讨论（未改动）。
+
 > **给未来读者的提示**：§14「删除与冻结清单」中 plotext、gnuplot 等条目**尚未获得采用**。2026-12-16 用户明确表示不赞成删除这些功能，因此该清单只作为讨论稿；未经用户确认，不得据此删除任何代码。
 
 ---
@@ -22,6 +24,7 @@
 - 想知道"还能加什么"：读 §9（产品缺口）与 §12.5（新能力）。
 - 想知道"我在担心什么"：读 §3（对四项自我主张的反证）。
 - 想知道 Phase 0/1 执行结果、遗留事项与后续开发安全阀：读 **§17**、**§18**（2026-12-18 追加）。
+- 想知道 A1 裁决与 S-01 更正：读 **§19**（2026-12-21 追加）。
 - 标记约定：**【复核】** = 主审亲自读码确认；**【子审计】** = 子审计给出、主审未逐条重读；**【推断】** = 由代码推断但未运行验证；**【未验证】** = 明确未验证的事项。
 
 ---
@@ -41,6 +44,8 @@
 3. **统计是错的**：`xvg_ave` 的 Std.Err 与 `-smv CI` 把强自相关的 MD 轨迹当成独立样本，误差被低估数倍；滑动平均还有半窗滞后（§6.1）。
 4. **真相分裂**：命令元数据 5 处、文件解析 2 套、发布物与源码不一致（wheel 里还带着已删除的模板和 `.pyc`）（§8、§10）。
 5. **定位在漂移**：自述是"可被人类和 agent 共同调用的执行层"，但实际投入最大的是本地浏览器工作台；分析能力停在"读文件 + 画图"（§9）。
+
+> **2026-12-21 A1 更正**：第 3 条中 `xvg_ave` 的 `Std.Err = std(ddof=1)/√N` 是 MD 通用惯例且 DIT 设计如此，用户裁决**保持原样、不按 bug 修改**；原“统计是错的”仅作为方法学假设讨论线索保留，详见 **§19**。`-smv CI`（A2）与滑动平均窗口（A3）待后续讨论。
 
 ### 0.3 如果只做三件事
 
@@ -173,6 +178,8 @@ README 与 `skills/SKILL.md` 的自我描述是理解项目的入口，也是最
 | **S-01** | `xvgParser.py:284-286`、`241-251` | SEM 与 `-smv CI` 假设样本独立；MD 轨迹强自相关 | 误差低估数倍，直接进论文 |
 | **C-03** | `Commands.py:133-140` 等 5 处 | 输出存在即改名加时间戳 | 流水线读旧文件，结果不可复现 |
 | **H-01** | `dist/*.whl`、`setup.py:108` | wheel 含已删除的 `console.html` 与 `.pyc`；METADATA 名称与文件名不一致 | 同一 commit 产出不同 wheel；pip 中出现重复发行 |
+
+> **2026-12-21 A1 更正**：S-01 中 `xvg_ave` 的 `Std.Err = std(ddof=1)/√N` 经调研确认为 **MD 通用惯例且设计如此**，用户裁决保持原样不动，不再作为 P0 缺陷要求修改；原 S-01 的 `-smv CI`（A2）与滑动平均窗口（A3）部分仍待讨论。详见 **§19**。
 
 ### 4.2 P1（会误导、会崩、或明显损害体验）
 
@@ -358,6 +365,8 @@ README 与 `skills/SKILL.md` 的自我描述是理解项目的入口，也是最
 > 这是全篇最需要被认真对待的部分：**算错比报错危险**。
 
 ### 6.1 统计层（S-01、S-02）
+
+> **2026-12-21 A1 更正**：`xvg_ave` 的 `Std.Err = std(ddof=1)/√N` 是 MD 通用惯例（GROMACS `gmx analyze` 默认即 `s/√n`；多篇 MD 应用论文报告 `SD/√frames`/`SD/√snapshots`）且 DIT 设计如此，用户裁决**保持原样、不修改**。下文对 S-01 的“独立样本假设”讨论仅作为方法学边界说明保留，不构成修改默认的理由；`-smv CI`（A2）与滑动平均窗口（A3）待后续逐项讨论。详见 **§19**。
 
 **SEM 假设独立样本。** `xvgParser.py:283-286`：
 
@@ -800,6 +809,8 @@ params = (
 | 2026-12-16 | 先忠实记录，再逐步优化修复 | 用户："你先忠实记录，我们后面一步步来优化和修复" |
 | 2026-12-18 | **Phase 0 / Phase 1 按批准范围完成并推送** | `phase0/engineering@4a5422b` 与远端同步；CI run `50274851010` 全绿（Python 3.11/3.12/3.13 + wheel）；`dev` 未合并（仍 `55edf66`）；详见 §17 与附录 D |
 | 2026-12-18 | **用户硬规则：“科学方法不改变”是后续开发的安全阀** | 工程修复不得改变科学事实的处理结果；科学 bug 修复与新科学能力须单独列出、经用户明确批准、配独立基线测试与前后差分验证；详见 §18 |
+| 2026-12-21 | **A1 裁决：`xvg_ave` 的 Std.Err 保持原样** | 经 MD 文献/工具调研，`std(ddof=1)/√N` 是 MD 通用惯例且 DIT 设计如此；不作为 bug、不改公式/输出；审查报告中 S-01/“统计是错的”相关表述按 §19 更正 |
+| 2026-12-21 | A2 / A3 / A5 状态 | A2 `-smv CI` 与 A3 trailing 滑动平均窗口对齐属同一问题，待后续讨论（初步方向：必须保持 trailing、可讨论包含当前帧；A2 后续可增加 SD/SE 参数选项；均未实施）；A5 `--json` 另排期。详见 §19 |
 
 ---
 
@@ -918,7 +929,7 @@ params = (
 ### 17.5 下一步（对应 §13 路线图）
 
 - **发布决策（待用户）**：将 `phase0/engineering` 合并至 `dev`（会触发 RTD 更新为 0.8.0 文档）、打 `v0.8.0` tag、按需发布 PyPI。
-- **Phase 2（科学能力，10–15 人日，须逐项遵守 §18）**：S-01 块平均 + `g`/`τ` 统计误差修正、S-02 滑动平均半窗对齐、既有科学 bug 修复（`-c -1` 及 S-03～S-10 等）、新能力 `xvg_fes`/`xvg_rep`/`panel`/`--stamp`、渲染层 E-01～E-09 修正。
+- **Phase 2（科学能力，10–15 人日，须逐项遵守 §18）**：A1 已裁决保持原样（§19）；A2 `-smv CI` 与 A3 trailing 滑动平均窗口对齐待后续讨论；既有科学 bug 修复（`-c -1` 及 S-03～S-10 等）、新能力 `xvg_fes`/`xvg_rep`/`panel`/`--stamp`、渲染层 E-01～E-09 修正。
 - **Phase 3（agent 原生，5–8 人日）**：JSON Schema、`dit mcp`、`--manifest`、`--dry-run`、batch recipe，并并入 C-10 `--json`。
 - **其他待议**：C-03 输出策略；§14 删除/冻结/合并清单（均未采用，plotext/gnuplot 等保留）。
 
@@ -970,6 +981,48 @@ params = (
 ### 18.5 适用范围
 
 本安全阀适用于 **Phase 2（科学能力）、Phase 3（agent 原生）以及后续所有维护、重构、优化与发布**；Phase 0/1 的已完成记录作为本安全阀建立前的基线证据（§17.4），后续不得以“历史上已经改过”为由绕过本规则。
+
+---
+
+## §19 A1 裁决与更正（2026-12-21）：`xvg_ave` 的 `Std.Err` 是 MD 通用惯例且设计如此
+
+> **用户裁决（2026-12-21）**：**A1 保持原样不动**。`xvg_ave` 的 Average / Std.Dev / Std.Err = `std(ddof=1)/√N` 是 MD 领域通用惯例，且是 DIT 的设计选择（**不是 bug**）；不得按原审查报告 S-01 的“统计是错的”去修改默认公式或输出。本报告 §0.2、§4.1、§6.1 中相关表述以本节为准。
+
+### 19.1 被更正的原审查表述
+
+- 原文 §0.2 第 3 条称“**统计是错的**：`xvg_ave` 的 Std.Err 与 `-smv CI` 把强自相关的 MD 轨迹当成独立样本，误差被低估数倍……”；§4.1 将 S-01 列为 P0 缺陷；§6.1 称 SEM 假设独立样本会低估不确定度并要求修正。
+- **更正**：对 `xvg_ave` 而言，`std(ddof=1)/√N` 是 MD 论文/工具中的通用统计报告惯例，也是 DIT 明确的设计语义；原审查把它按“错误”列入 P0 并建议替换默认值，定性过重。保留的仅是方法学使用说明：该公式隐含独立样本假设，对强自相关时间序列不应被解读为严格不确定度——这是假设边界，不是实现错误，也不构成修改现有默认的理由。
+- 原 S-01 中关于 `-smv CI` 的部分归入 A2，滑动平均窗口对齐归入 A3，均待后续与用户逐项讨论（§19.3），不在本裁决范围内。
+
+### 19.2 调研依据（2026-12-21，真实可查）
+
+- **MD 工具默认实现**：
+  - GROMACS `gmx analyze` 默认统计的误差为 `sqrt(cum2/(n-1)) = s/√n`（官方源码 `gmx_analyze.cpp`）；官方手册 `-errbar error` 写明 *“the error (assuming the points are independent)”*，同时另提供 `-ee` 分块平均误差与自相关拟合（Hess 2002）。来源：https://manual.gromacs.org/current/onlinehelp/gmx-analyze.html
+  - GROMACS `gmx energy` 的 `Err.Est.` 默认对 5 个 blocks 的块均值计算 block SEM（`-nbmin/-nbmax` 默认 5）。来源：https://manual.gromacs.org/current/onlinehelp/gmx-energy.html
+  - AMBER cpptraj `avg` 输出 avg/SD（无 SEM）：https://amberhub.chpc.utah.edu/avg/ 。可见主流工具对“平均/标准差/标准误”的默认报告方式并不统一，naive SEM 与 block SEM 均有官方实现。
+- **MD 应用论文常见写法**：
+  - Genheden & Ryde 2015（DOI: 10.1517/17460441.2015.1032936）：*“standard error of the mean … the standard deviation divided by the square root of the number of snapshots”*（文中同时说明快照独立性假设与多短模拟建议）。
+  - Mahapatra et al. 2025（DOI: 10.1039/D5CP00365B）：*“standard deviation divided by the square root of the number of frames”*（检索索引原文）。
+  - Kumari et al. 2021（DOI: 10.3389/fmolb.2021.658312）、2023（DOI: 10.1021/acs.jpcb.2c06325）：*“standard deviation divided by the square root of the number of snapshots”*。
+  - Zhu, Tajkhorshid & Schulten 2002（DOI: 10.1016/S0006-3495(02)75157-6）：*“The standard deviation of the frames is shown as error bars.”*
+  - 独立副本 SEM 同样常见：Thomasen et al. 2024（DOI: 10.1038/s41467-024-50647-9）：*“standard error of the mean over 10 replica simulations”*。
+  - 证据说明：Mahapatra 2025、Kumari 2021/2023 等原句来自检索索引片段（期刊页受付费墙/脚本限制）；Genheden & Ryde 2015、Zhu 2002 已通过可获取全文核实。
+- **方法学边界（保留为使用说明，不改默认）**：
+  - Flyvbjerg & Petersen 1989（DOI: 10.1063/1.457480）、Grossfield & Zuckerman 2009（DOI: 10.1016/S1574-1400(09)00502-7；`SE = σ/√N_ind`、`N_ind ≈ t_sim/τ`）、Grossfield et al. 2018（DOI: 10.33011/livecoms.1.1.5067）、PLUMED Trieste 教程（block analysis 用于检测相关数据误差棒低估，https://www.plumed.org/doc-v2.9/user-doc/html/trieste-2.html ）、pymbar timeseries 文档（`g = 1 + 2τ`，https://pymbar.readthedocs.io/en/latest/timeseries.html ）指出：对相关轨迹使用帧数 N 的 naive SEM 与独立样本假设不符；严谨的不确定度报告可另用块平均 / 有效样本数 / 独立 replica。
+  - 因此该公式属于“通用惯例 + 明确假设/方法学边界”，不是实现错误；是否另加可选误差方法属于后续增强，须另行讨论与批准。
+- **调研局限**：未找到对 MD 论文 naive SEM 使用比例的系统性统计；部分论文全文付费/抓取截断，证据以官方文档、可提取原文与检索索引原文为准，未确认项未当作已确认结论。
+
+### 19.3 当前状态与后续（本次不实施任何代码/默认变更）
+
+| 项 | 状态 |
+|---|---|
+| **A1** `xvg_ave` Average / Std.Dev / Std.Err | **已裁决保持原样**；不修改代码、输出、公式或默认语义；`Tests/test_science_baseline.py` 继续锁定 `std(ddof=1)/√N` 数值 |
+| **A2** `-smv CI` | 待与用户讨论；初步方向是后续可增加 SD/SE 参数选项（尚未设计、未实施，默认不变） |
+| **A3** 滑动平均窗口 | 与 A2 属同一问题；**必须保持 trailing**；可讨论“是否包含当前帧”（当前实现 `data[i-ws:i]` 不包含当前帧；可能为原设计，存在修改可能性但**先不着急**，未实施） |
+| **A4** 相邻边界项 | 本轮未裁决，保持现状 |
+| **A5** `--json` | 另排期 |
+
+> 本节仅更正审查文档，未修改 DIT 代码、测试、手册或技能；后续任何科学行为变更仍须按 §18 安全阀逐项批准。
 
 ---
 
