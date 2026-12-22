@@ -15,7 +15,7 @@
 
 > **Phase 2 进展与审查（2026-12-21）**：A3（标准 trailing 含当前帧）与 A2（新增 `-smv SD`/`SE`，`CI` 不变）已获用户裁决并实现；经 3 路独立对抗性审查、返工与复审后 **PASS**，未发现额外科学语义变更；详见 **§20**。
 
-> **用户裁决：设计特性与范围冻结（2026-12-21）**：A4-1～A4-4（`xvg_ave` 含 X 列、NaN/单行数据、`xvg_ave_bar` 副本间 SE、负 `-b/-e/-dt` 倒序切片）均为有意设计/合理方法学行为，**不修改、不再作为 bug 讨论**；Phase 2 其余项经用户裁定均为设计特性/不修复（如 `-c -1` 倒数第一列为设计语言）；§12.4 新科学能力提案全部否决/搁置；A5 `--json` 待用户思考、暂不推进。详见 **§21**。
+> **用户裁决：设计特性与范围冻结（2026-12-21）**：A4-1～A4-4（`xvg_ave` 含 X 列、NaN/单行数据、`xvg_ave_bar` 副本间 SE、负 `-b/-e/-dt` 倒序切片）均为有意设计/合理方法学行为，**不修改、不再作为 bug 讨论**；Phase 2 其余项经用户裁定均为设计特性/不修复（如 `-c -1` 倒数第一列为设计语言）；§12.4 新科学能力提案全部否决/搁置。详见 **§21**。（**A5 `--json` 后续已获用户批准并于 2026-12-22 实施**，见 **§22**。）
 
 > **给未来读者的提示**：§14「删除与冻结清单」中 plotext、gnuplot 等条目**尚未获得采用**。2026-12-16 用户明确表示不赞成删除这些功能，因此该清单只作为讨论稿；未经用户确认，不得据此删除任何代码。
 
@@ -31,6 +31,7 @@
 - 想知道 A1 裁决与 S-01 更正：读 **§19**（2026-12-21 追加）。
 - 想知道 Phase 2（A3/A2）对抗性审查、返工与残余项：读 **§20**（2026-12-21 追加）。
 - 想知道用户确认的设计特性、Phase 2 冻结范围与被否决的新能力提案：读 **§21**（2026-12-21 追加）。
+- 想知道 A5 `--json` 的用户裁决、schema、实现与验证：读 **§22**（2026-12-22 追加）。
 - 标记约定：**【复核】** = 主审亲自读码确认；**【子审计】** = 子审计给出、主审未逐条重读；**【推断】** = 由代码推断但未运行验证；**【未验证】** = 明确未验证的事项。
 
 ---
@@ -175,7 +176,7 @@ README 与 `skills/SKILL.md` 的自我描述是理解项目的入口，也是最
 
 > 编号用于后续 issue 与路线图引用。详细分析见 §5–§10。
 
-> **2026-12-21 用户裁决（详见 §21，优先级高于本表原定性）**：本报告原列出的 A4 边界项、Phase 2 其余项（含 C-07/C-08/C-09/C-11～C-14、S-03～S-13、E 系列渲染/安全项等）不再作为 bug 或待修项；其中科学语义/行为类属用户确认的设计特性与合理方法学行为，渲染/安全类未获本轮修复授权并冻结；§12.4 新能力提案已否决/搁置；A5 `--json` 待议。后续审查与开发不得重复将其作为错误提出。
+> **2026-12-21 用户裁决（详见 §21，优先级高于本表原定性）**：本报告原列出的 A4 边界项、Phase 2 其余项（含 C-07/C-08/C-09/C-11～C-14、S-03～S-13、E 系列渲染/安全项等）不再作为 bug 或待修项；其中科学语义/行为类属用户确认的设计特性与合理方法学行为，渲染/安全类未获本轮修复授权并冻结；§12.4 新能力提案已否决/搁置；A5 `--json` 后续已批准并实施（§22）。后续审查与开发不得重复将其作为错误提出。
 
 ### 4.1 P0（错误结论、不可判定、或会造成数据损失）
 
@@ -825,6 +826,7 @@ params = (
 | 2026-12-21 | **用户裁决：A4-1～A4-4 均为设计特性/合理方法学行为** | `xvg_ave` 含 X 列、NaN/单行→nan、`xvg_ave_bar` 副本间 SE、负 `-b/-e/-dt` 倒序切片均为有意设计；不修改、不再讨论；手册/技能已标注；详见 §21.1 |
 | 2026-12-21 | **用户裁决：Phase 2 其余项均不修复、范围冻结** | `-c -1` 倒数第一列为设计语言；C-07/C-08/C-09/C-11～C-14、S-03～S-13、E 系列渲染/安全细节等不再作为 bug/待办；§20.5 预存项亦不再反复提示；详见 §21.2 |
 | 2026-12-21 | **新科学能力提案全部否决/搁置；A5 待议** | `xvg_fes`、`xvg_rep` 否决；`panel` 暂缓；`--stamp` 不需要；项目成熟需克制，不再主动提议；A5 `--json` 待用户思考，暂不推进；详见 §21.3 |
+| 2026-12-22 | **A5 裁决与实施：`--json` 仅输出 stdout** | 用户确认：仅 `xvg_ave`/`xvg_ave_bar` 支持 `--json`；JSON 直接输出 stdout，不通过 `-o` 写文件；`-o`/`--csv`/`-ns`/绘图/默认文本表不变；实现 commit `83df521` 已推送，CI run `51007027882` 全绿；详见 §22 |
 
 ---
 
@@ -943,7 +945,7 @@ params = (
 ### 17.5 下一步（对应 §13 路线图）
 
 - **发布决策（待用户）**：将 `phase0/engineering` 合并至 `dev`（会触发 RTD 更新为 0.8.0 文档）、打 `v0.8.0` tag、按需发布 PyPI。
-- **Phase 2**：A1 已裁决保持原样（§19）；A3（标准 trailing 含当前帧）与 A2（新增 `-smv SD`/`SE`，`CI` 不变）已获裁决并实施（§20）；A4-1～A4-4 经用户确认为设计特性/合理方法学行为（§21.1）；Phase 2 其余既有语义/渲染项经用户裁定不修复、范围冻结（§21.2）；新能力提案 `xvg_fes`/`xvg_rep`/`panel`/`--stamp` 已否决/搁置（§21.3）；A5 `--json` 待用户思考，暂不推进。
+- **Phase 2**：A1 已裁决保持原样（§19）；A3（标准 trailing 含当前帧）与 A2（新增 `-smv SD`/`SE`，`CI` 不变）已获裁决并实施（§20）；A4-1～A4-4 经用户确认为设计特性/合理方法学行为（§21.1）；Phase 2 其余既有语义/渲染项经用户裁定不修复、范围冻结（§21.2）；新能力提案 `xvg_fes`/`xvg_rep`/`panel`/`--stamp` 已否决/搁置（§21.3）；A5 `--json` 已获批准并实施（2026-12-22，§22）；Phase 2 无剩余待办。
 - **Phase 3（agent 原生，5–8 人日）**：JSON Schema、`dit mcp`、`--manifest`、`--dry-run`、batch recipe，并并入 C-10 `--json`。
 - **其他待议**：C-03 输出策略；§14 删除/冻结/合并清单（均未采用，plotext/gnuplot 等保留）。
 
@@ -1033,10 +1035,10 @@ params = (
 | **A1** `xvg_ave` Average / Std.Dev / Std.Err | **已裁决保持原样**；不修改代码、输出、公式或默认语义；`Tests/test_science_baseline.py` 继续锁定 `std(ddof=1)/√N` 数值 |
 | **A2** `-smv CI` / 新增 `SD`/`SE` | **已裁决（2026-12-21）并实现**：原 `CI` 内容不变；新增 `SD = mean ± 1×std(ddof=1)`、`SE = mean ± 1×std/√ws` 带；SD/SE 只画带不叠 origin；零宽度 SD/SE `high=low=mean`、CI 保持 NaN；CSV 沿用 `mvave,high,low`；仅 `xvg_compare`/`dat_show`/`agr_show`；Web/文档/命令 docstring 同步；详见 §20 |
 | **A3** 滑动平均窗口 | **已裁决（2026-12-21）并实施**：**保持 trailing，但包含当前帧**；标准 trailing 窗口为 `data[i-ws+1:i+1]`（`i >= ws-1`），前 `ws-1` 个 NaN，覆盖首尾所有行；均值用 pandas rolling（线性复杂度），标准差用 numpy 分块滑窗精确计算（A2 返工修正 pandas rolling std 近常量数值失真，见 §20）；实现 commit `858e19a` 已推送，CI run `50725073884` success；详见 §20 |
-| **A4** 相邻边界项 | 本轮未裁决，保持现状 |
-| **A5** `--json` | 另排期 |
+| **A4** 相邻边界项 | **已确认设计特性/合理方法学行为（2026-12-21）**：A4-1～A4-4 保持原样，文档已标注；详见 §21.1 |
+| **A5** `--json` | **已裁决（2026-12-22）并实施**：仅 `xvg_ave`/`xvg_ave_bar` 支持；JSON 只输出 stdout（不通过 `-o` 写文件）；schema v1；`-o`/`--csv`/`-ns`/绘图/默认文本表不变；实现 commit `83df521` 已推送，CI run `51007027882` 全绿；详见 §22 |
 
-> 2026-12-21：A2/A3 已获用户明确批准并实施（详见 §20）；A1 保持原样；A4 未裁决、A5 另排期。后续任何科学行为变更仍须按 §18 安全阀逐项批准。
+> 2026-12-22：A1 保持原样；A2/A3/A4/A5 均已获用户明确裁决并实施/确认（详见 §20–§22）；Phase 2 无剩余待办。后续任何科学行为变更仍须按 §18 安全阀逐项批准。
 
 ---
 
@@ -1117,7 +1119,7 @@ params = (
 - **既有科学语义/行为项**（C-07、C-08、C-09、C-11、C-13、C-14、S-03～S-13、E-16/C-05 的 `xvg_rama` 文件名等）：用户裁定均属特性/很小细节，**不是 bug、不必修**；从待修清单移除，不再作为 Phase 2 待办。
 - **渲染/安全 E 系列**（E-01～E-17 等）：未获本轮修复授权；按用户“Phase 2 其他项都不必修”的决定范围冻结，不列入待办；如未来用户主动提出再单独评估。
 - **§20.5 所列预存/边界项**（`inf` 边界、Web `alpha` 预存、全局 `-smv` help 旧措辞、`params-c.json`/`xvg_compare.json` 旧文案、`ws=1` RuntimeWarning、本机 gnuplot 环境失败等）：不再反复提示，不进入修复计划。
-- **Phase 2 待办仅剩 A5 `--json`**：用户需要时间思考；暂不设计、不实现、不主动推进；其余无待办。
+- **A5 `--json`**：用户已于 2026-12-22 批准并实施（仅 stdout、两个统计命令、schema v1）；详见 **§22**；Phase 2 至此无剩余待办。
 
 ### 21.3 新科学能力提案：全部否决/搁置
 
@@ -1125,6 +1127,7 @@ params = (
 - **`xvg_rep`**：**否定**。没有明确需求/意义；不再提议。
 - **`panel`**：**暂缓 / 目前不需要**（放到最后面再说）。
 - **`--stamp`**：**否定 / 目前不需要**（用途不明确，后续不着急讨论）。
+- **`--json`**：已单独作为 A5 批准并实施（见 §22），不属于被否决的新能力提案。
 - **原 §12.4“可信误差（block/g/τ 新字段）”**：不属于当前需求；A1 已裁决现有 `std(ddof=1)/√N` 保持原样，不再提议新增默认统计字段。
 - **原则**：项目已较成熟，任何新设计必须非常克制；未经用户主动提出，不再提出新能力提案。
 
@@ -1132,7 +1135,47 @@ params = (
 
 - 手册 `docs/DIT.md`/`docs_en/DIT.md` 与技能 `skills/duivytools-skills/references/commands-reference.md`/`SKILL.md` 已补充上述设计特性说明（不改代码/help 输出）。
 - 后续审查/agent 纪律：不得再把这些已确认设计或已否决提案作为 bug/改进项反复汇报；所有未来科学行为变更仍遵守 §18 安全阀（须用户明确批准）。
-- 提交状态：功能基线 `phase0/engineering@e856f3c`（A2；CI run `50765227320` 全绿）；设计特性文档更新 `0ad5019`（`docs: mark intentional A4 design features in manuals and skills`）已推送，CI run `50777566828` 全绿；`dev@55edf66` 未动。
+- 提交状态：功能基线 `phase0/engineering@e856f3c`（A2；CI run `50765227320` 全绿）；设计特性文档更新 `0ad5019`（`docs: mark intentional A4 design features in manuals and skills`）已推送，CI run `50777566828` 全绿；A5 `--json` 实现 `83df521`（`feat(cli): add --json stdout output for xvg_ave and xvg_ave_bar`）已推送，CI run `51007027882` 全绿；`dev@55edf66` 未动。
+
+---
+
+## §22 A5 `--json` 实施与验证记录（2026-12-22）
+
+### 22.1 用户裁决与需求
+
+- **定位**：A5 是统计结果的机器可读输出格式，**不是**图片 provenance/内嵌 manifest；不改变任何科学计算。
+- **范围**：仅 `xvg_ave`、`xvg_ave_bar` 支持 `--json`；其它命令经 `cli_schema` 白名单拒绝（exit 2，stderr `<cmd> does not accept --json.`）。
+- **关键裁决（用户 2026-12-22）**：`--json` **只直接输出到 stdout**，不通过 `-o` 保存 JSON、不新增 JSON 文件参数；`-o`、`--csv`、`-ns`、绘图和默认文本表行为保持不变。
+  - `xvg_ave --json -o file`：stdout 为 JSON；`file` 仍写原文本表（与不加 `--json` 字节一致）。
+  - `xvg_ave_bar --json`：抑制两段默认文本表；`-o` 仍图片、`--csv` 仍 CSV、默认仍绘图（不隐式 `-ns`，脚本中配合 `-ns`）。
+- **JSON 规则**：严格 JSON（UTF-8、`indent=2`、`allow_nan=False`、末尾换行）；固定 key 顺序、无时间戳/随机；完整 Python float 精度；NaN/±Inf → `null`；`file` 保留用户传入路径；`column_index` 保留原始索引（含 `-c -1` 的 `-1`）。
+- **schema v1**：
+  - 顶层：`schema_version: 1`、`command`、`dit_version`、`options`、`files`（`xvg_ave`）或 `groups`（`xvg_ave_bar`）。
+  - `xvg_ave`：`options{begin,end,dt}`；`files[{file, columns[{column_index, legend, average, std_dev, std_err}]}]`（列顺序同 `data_heads`，含第 0 列 X、跳过无表头列）。
+  - `xvg_ave_bar`：`options{begin,end,dt,columns}`（实际生效列，多组 `-c` 取第一组并照旧告警）；`groups[{legend, files[{file, columns[{column_index, legend, average, std_dev, std_err}]}], final[{column_index, legend, average, std_err}]}]`；`legend` 为最终有效标签（`-l`/`-al`/LaTeX 清理后），`final` 沿用 A4-3 副本间标准误公式。
+
+### 22.2 代码实现
+
+- 提交：`83df521 feat(cli): add --json stdout output for xvg_ave and xvg_ave_bar`，已推送 `origin/phase0/engineering`；共 11 个修改文件。
+- 修改文件：
+  `utils.py`（全局 `--json` 无短选项）、`cli_schema.py`（仅两命令白名单含 `json`）、`Commands/xvgCommands.py`（`_json_number`/`_print_json` 辅助、两命令 JSON 收集与输出、docstring）、`docs/DIT.md`、`docs_en/DIT.md`（`dit -h` 摘录实际输出同步、参数说明与示例）、`skills/.../commands-reference.md`、`SKILL.md`、`Tests/commands/test_xvg_commands.py`、`Tests/test_cli_contract.py`、`Tests/test_science_baseline.py`、`Tests/test_utils.py`。
+- 未改：`data/docs/params-c.json`、`web/core.py`（Web 不暴露 `--json`，CLI-only；契约测试满足 `Web submitted flags ⊆ COMMAND_FLAGS`）、其他命令、科学计算/默认输出/图片/CSV 行为；无新增依赖。
+
+### 22.3 验证结果
+
+- **独立 CLI 复核（主审）**：`xvg_ave --json` 数值与独立 numpy `np.average`/`np.std(ddof=1)/√N` 全精度一致；`xvg_ave --json -b -5 -e -1 -dt -1 -o` options 正确、`-o` 文本表与无 `--json` 字节一致、无额外文件；单行切片 `std_dev/std_err → null` 且无 `NaN`/`Infinity` 词元；`xvg_ave_bar --json -ns` 的 `groups/files/final` 与独立逐副本/副本间标准误公式一致，`-l`/`-al` 生效，`-c -1` 保留 `column_index=-1`；`xvg_show`/`dat_show`/`agr_show`/`mdp_gen` 传 `--json` exit 2 且 stdout 为空；stdout 均只含单个严格 JSON，日志仅在 stderr。
+- **测试**：
+  - 3.12 目标套件（`test_xvg_commands`、`test_cli_contract`、`test_science_baseline`、`test_doc_consistency`、`test_skills*`、`test_utils`、`web/test_web_{core,ui_percmd,routes}`）：**1716 passed**；
+  - 3.13 目标套件（commands/cli_contract/science_baseline/doc_consistency/utils/web_core）：**1395 passed**；
+  - 清理根目录 stray 文件后，从仓库根目录运行全量 `python3 -m pytest -q --ignore=Tests/browser`：**2854 passed, 1 failed**（唯一为既有本机 gnuplot 环境项 `Tests/visualizer/test_gnuplot.py::TestGnuplotExecution::test_run_file_creates_output`）；
+  - `git diff --check` 干净。
+- **CI**：run `51007027882` **全绿**：`tests (3.11)`、`tests (3.12)`、`tests (3.13)`、`wheel` 均 success。
+- **范围/安全阀**：仅新增输出格式与契约/文档/测试同步；A1/A2/A3/A4 科学计算与既有默认输出未变；无额外科学语义变化；无新增依赖；Web 未暴露。
+
+### 22.4 遗留与清理
+
+- 调研图片内嵌 manifest 时误生成的 3 个未跟踪临时文件（`ext7_rs.err`、`ext7_rs.json`、`search-png-xmp-pub.txt`）经用户 2026-12-22 授权清理；它们曾使从仓库根目录运行 pytest 时 39 个 plotly 测试失败（`Visualizer_plotly` 扫描 cwd 下 `.json`），清理后全量恢复 2854 passed + 1 已知 gnuplot 环境失败。
+- 本次不扩展到其它命令 JSON/JSON Schema/manifest；未来如需另议；A5 已关闭，Phase 2 无剩余待办。
 
 ---
 
