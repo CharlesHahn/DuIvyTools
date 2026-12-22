@@ -95,6 +95,11 @@ class Parameters(log):
             "-ns", "--noshow", action="store_true", help="not to show figure"
         )
         parser.add_argument(
+            "--json",
+            action="store_true",
+            help="output statistics as strict JSON on stdout (only for xvg_ave and xvg_ave_bar)",
+        )
+        parser.add_argument(
             "-c",
             "--columns",
             nargs="+",

@@ -171,7 +171,7 @@ Type `dit -h` to view all parameters:
 
 ```bash
 $ dit -h
-usage: dit [-h] [-f INPUT [INPUT ...]] [-o OUTPUT] [-ns]
+usage: dit [-h] [-f INPUT [INPUT ...]] [-o OUTPUT] [-ns] [--json]
            [-c COLUMNS [COLUMNS ...]] [-l LEGENDS [LEGENDS ...]] [-b BEGIN]
            [-e END] [-dt DT] [-x XLABEL] [-y YLABEL] [-z ZLABEL] [-t TITLE]
            [-xmin XMIN] [-xmax XMAX] [-ymin YMIN] [-ymax YMAX] [-zmin ZMIN]
@@ -201,6 +201,8 @@ options:
   -o OUTPUT, --output OUTPUT
                         specify the output file
   -ns, --noshow         not to show figure
+  --json                output statistics as strict JSON on stdout (only for
+                        xvg_ave and xvg_ave_bar)
   -c COLUMNS [COLUMNS ...], --columns COLUMNS [COLUMNS ...]
                         select the column indexs for visualization or
                         calculation, or input numerical list
@@ -341,6 +343,8 @@ options:
 
 `-csv`: Export data to CSV file.
 
+`--json` is supported by `xvg_ave` and `xvg_ave_bar` only: it prints the statistics as strict JSON (`schema_version: 1`) on stdout (with a trailing newline) and does not write JSON via `-o`; `-o`, `--csv`, `-ns`, plotting, and the default text tables behave as before; non-finite values (NaN/±Inf) are written as `null`. Other commands reject `--json` with exit code 2.
+
 `-eg`: Specify the plotting engine. DIT provides five: matplotlib (default), term (inline terminal image), plotly, gnuplot, and plotext. Gnuplot must be installed separately and available as `gnuplot` on the command line. This option belongs only to plotting commands and `show_style`; any other command rejects `-eg` with exit code 2.
 
 `-eg term` reuses the matplotlib drawing classes and renders the figure inline in the current terminal. It supports Kitty graphics, iTerm2 OSC 1337 inline images, and Sixel, detected from the terminal's own identity variables: Kitty/WezTerm/Ghostty use Kitty; iTerm2/Warp use the iTerm2 protocol; Windows Terminal 1.22+, foot, mlterm, yaft, and contour use Sixel; a terminal is also treated as Sixel-capable when `TERM` contains `sixel`. A plain `TERM=xterm` is not assumed to support Sixel. Detection sets no `DIT_*` variable and requires no user configuration. With `-o`, term saves the file first and then displays it; with `-ns` it does not display, and `-ns -o` only writes the file. If stdout is not a TTY or no supported protocol is detected, DIT reports an explicit error and suggests another engine or `-o`; there is no ANSI fallback. The iTerm2 and Warp encoders follow the protocol specification and pass protocol-level tests, but have not been verified on real iTerm2/Warp installations. Windows Terminal support currently only does basic cursor handling.
@@ -444,6 +448,13 @@ $ dit xvg_ave -f rmsd.xvg -b 1000 -e 2001
 ----------------------------------------------------------------------------
 |    RMSD (nm)     |     0.388980     |     0.038187     |     0.001207     |
 ----------------------------------------------------------------------------
+```
+
+With `--json`, the default text table is suppressed and only strict JSON is printed on stdout; `-o` still writes the text table and no JSON file is created. `files[].columns[]` reports `column_index`, `legend` (raw header), `average`, `std_dev`, and `std_err`; NaN/±Inf become `null`.
+
+```bash
+dit xvg_ave -f rmsd.xvg --json
+dit xvg_ave -f rmsd.xvg --json -o rmsd_ave.txt
 ```
 
 
@@ -569,6 +580,12 @@ dit xvg_ave_bar -f bar_0_0.xvg,bar_0_1.xvg bar_1_0.xvg,bar_1_1.xvg -c 1,2 -l MD_
 `-al` sets X-axis labels, `-csv` exports calculated data.
 
 The error bars / final errors are the standard error across replica means: `std(replica means, ddof=1) / sqrt(number of replicas)`, not the frame-level standard error; a single replica gives nan.
+
+With `--json`, only strict JSON (`schema_version: 1`) is printed on stdout, the two default text tables are suppressed, while `--csv` still writes CSV and `-o`/plotting behave as before (`--json` does not imply `-ns`; pair it with `-ns` in scripts). `groups[]` lists `legend`, `files[].columns[]` (`column_index` as selected, including `-c -1`; plus `legend`, `average`, `std_dev`, `std_err`), and `final[]` (`column_index`, `legend`, `average`, `std_err`); NaN/±Inf become `null`. Multiple `-c` groups still use only the first and warn on stderr.
+
+```bash
+dit xvg_ave_bar -f bar_0_0.xvg,bar_0_1.xvg bar_1_0.xvg,bar_1_1.xvg -c 1,2 -l MD_0 MD_1 -al Hbond Pair --json -ns
+```
 
 
 

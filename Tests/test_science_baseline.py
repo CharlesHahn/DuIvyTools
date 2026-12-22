@@ -11,6 +11,7 @@ bytes, timestamps, random jitter, absolute paths or font settings.
 """
 
 import logging
+import json
 import os
 import string
 import sys
@@ -41,13 +42,19 @@ from Commands.otherCommands import (
     ndx_split,
 )
 from Commands.xpmCommands import xpm2csv, xpm2dat, xpm_diff, xpm_merge
-from Commands.xvgCommands import xvg_ave, xvg_combine, xvg_energy_compute
+from Commands.xvgCommands import (
+    xvg_ave,
+    xvg_ave_bar,
+    xvg_combine,
+    xvg_energy_compute,
+)
 from FileParser.agrParser import AGR
 from FileParser.datParser import DAT
 from FileParser.ndxParser import NDX
 from FileParser.xpmParser import XPM
 from FileParser.xvgParser import XVG
 from utils import Parameters
+from version import __version__
 
 FIXTURES_DIR = os.path.realpath(os.path.join(os.path.dirname(__file__), "fixtures"))
 
@@ -100,6 +107,7 @@ class MockParameters:
             "windowsize": 50,
             "confidence": 0.95,
             "csv": None,
+            "json": False,
             "mode": None,
             "additional_list": None,
             "interpolation": None,
@@ -477,6 +485,92 @@ class TestXVGCommands:
         assert "col2" not in text
         assert rows[0][1:] == pytest.approx((0.5, 0.707107, 0.5), abs=1e-6)
         assert rows[1][1:] == pytest.approx((1.5, 0.707107, 0.5), abs=1e-6)
+
+    def test_xvg_ave_json_matches_locked_baseline_and_text_table(self, capsys):
+        """A5: --json reports the same scientific values as the baseline and default table."""
+        path = fixture_path("xvg", "gyrate.xvg")
+        parm = MockParameters(input=[path], json=True, begin=100, end=200, dt=1)
+        xvg_ave(parm)()
+        payload = json.loads(capsys.readouterr().out)
+
+        assert payload["schema_version"] == 1
+        assert payload["command"] == "xvg_ave"
+        assert payload["dit_version"] == __version__
+        assert payload["options"] == {"begin": 100, "end": 200, "dt": 1}
+        columns = payload["files"][0]["columns"]
+        assert len(columns) == len(XVG(path).data_heads) == 5
+        col2 = columns[2]
+        assert col2["column_index"] == 2
+        assert col2["legend"] == "Rg\\sX\\N"
+        assert col2["average"] == pytest.approx(2.4175522000000003, rel=1e-12)
+        assert col2["std_dev"] == pytest.approx(0.06476931568032018, rel=1e-12)
+        assert col2["std_err"] == pytest.approx(0.006476931568032018, rel=1e-12)
+
+        parm_text = MockParameters(input=[path], begin=100, end=200, dt=1)
+        xvg_ave(parm_text)()
+        rows = parse_xvg_ave_rows(capsys.readouterr().out)
+        assert [row[0] for row in rows] == [c["legend"] for c in columns]
+        for (legend, ave, std, ste), column in zip(rows, columns):
+            assert column["legend"] == legend
+            assert column["average"] == pytest.approx(ave, abs=5e-7)
+            assert column["std_dev"] == pytest.approx(std, abs=5e-7)
+            assert column["std_err"] == pytest.approx(ste, abs=5e-7)
+
+    def test_xvg_ave_bar_json_final_std_err_matches_replica_formula(
+        self, capsys, monkeypatch
+    ):
+        """A5: --json final std_err is the A4-3 cross-replica standard error."""
+        import Commands.xvgCommands as xvg_commands
+
+        class FakeBar:
+            def __init__(self, **kwargs):
+                self.kwargs = kwargs
+
+            def final(self, outfig, noshow):
+                pass
+
+        monkeypatch.setattr(xvg_commands, "BarMatplotlib", FakeBar)
+        r1 = fixture_path("xvg", "bar_0_0.xvg")
+        r2 = fixture_path("xvg", "bar_0_1.xvg")
+        parm = MockParameters(
+            input=[[r1, r2]], columns=[[1]], json=True, dt=1, noshow=True
+        )
+        xvg_ave_bar(parm)()
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert "detailed data" not in captured.out
+        assert payload["command"] == "xvg_ave_bar"
+        assert payload["options"]["columns"] == [1]
+
+        group = payload["groups"][0]
+        assert [entry["file"] for entry in group["files"]] == [r1, r2]
+        replica_means = []
+        for file_entry, path in zip(group["files"], (r1, r2)):
+            data = np.asarray(XVG(path).data_columns[1], dtype=float)
+            mean = float(np.average(data))
+            std = float(np.std(data, ddof=1))
+            replica_means.append(mean)
+            column = file_entry["columns"][0]
+            assert column["column_index"] == 1
+            assert column["legend"] == "Hydrogen bonds"
+            assert column["average"] == pytest.approx(mean, rel=1e-12)
+            assert column["std_dev"] == pytest.approx(std, rel=1e-12)
+            assert column["std_err"] == pytest.approx(
+                std / np.sqrt(len(data)), rel=1e-12
+            )
+
+        final = group["final"][0]
+        expected_avg = float(np.average(replica_means))
+        expected_ste = float(np.std(replica_means, ddof=1)) / np.sqrt(
+            len(replica_means)
+        )
+        assert final["column_index"] == 1
+        assert final["legend"] == "Hydrogen bonds"
+        assert final["average"] == pytest.approx(expected_avg, rel=1e-12)
+        assert final["std_err"] == pytest.approx(expected_ste, rel=1e-12)
+        assert final["std_err"] == pytest.approx(
+            0.5 * abs(replica_means[0] - replica_means[1]), rel=1e-12
+        )
 
     def test_xvg_combine_row_position_concat_without_alignment_check(self, tmp_path):
         """Lock xvg_combine: columns are concatenated by row index without checking row-count/x alignment."""

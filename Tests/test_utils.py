@@ -128,6 +128,22 @@ class TestParameters:
             parm = Parameters()
             assert parm.noshow == False
 
+    def test_parameters_json_default(self):
+        """Test --json default value."""
+        with patch('sys.argv', ['dit', 'xvg_show']):
+            parm = Parameters()
+            assert parm.json is False
+            assert 'json' not in parm.provided_flags
+
+    def test_parameters_json_flag(self):
+        """Test --json is a boolean global flag."""
+        for command in ('xvg_ave', 'xvg_ave_bar'):
+            with patch('sys.argv', ['dit', command, '--json']):
+                parm = Parameters()
+                assert parm.json is True
+                assert 'json' in parm.provided_flags
+                assert parm.flag_labels['json'] == '--json'
+
     def test_parameters_begin_end(self):
         """Test begin and end parameters."""
         with patch('sys.argv', ['dit', 'xvg_show', '-b', '100', '-e', '200']):

@@ -257,6 +257,7 @@ dit xvg_ave -f rmsd.xvg
 
 - `-b/-e/-dt`：行范围。
 - `-o table.txt`：把打印的表格写入文本文件；不是 CSV，扩展名随意。
+- `--json`：只向 stdout 输出严格 JSON（`schema_version: 1`），不写 JSON 文件；默认文本表抑制，`-o` 仍写文本表。`files[].columns[]` 含 `column_index`、`legend`（原始表头）、`average`、`std_dev`、`std_err`；NaN/±Inf 写 `null`。仅 `xvg_ave`/`xvg_ave_bar` 支持，其它命令 exit 2。
 
 **输出/引擎限制**：
 
@@ -274,6 +275,7 @@ dit xvg_ave -f rmsd.xvg
 ```bash
 dit xvg_ave -f rmsd.xvg -b 1000 -e 2001
 dit xvg_ave -f rmsd.xvg -b 1000 -o rmsd_ave.txt
+dit xvg_ave -f rmsd.xvg --json
 ```
 
 ---
@@ -519,7 +521,8 @@ dit xvg_ave_bar -f "a_0.xvg,a_1.xvg" "b_0.xvg,b_1.xvg" -c 1 -l A B
 - `-l`：每组一个图例。
 - `-al`：每个选中列一个 X 刻度标签；不是轴标题。
 - `-x`：X 轴标题；`-y`：Y 轴标题。
-- `--csv`：导出均值/标准误。
+- `--csv`：导出均值/标准误；加 `--json` 时 CSV 内容不变。
+- `--json`：只向 stdout 输出严格 JSON（`schema_version: 1`）；默认两段文本表被抑制，`--csv` 仍写 CSV、`-o`/绘图行为不变（不隐式 `-ns`，脚本中加 `-ns`）。`groups[]` 含 `legend`、`files[].columns[]`（`column_index` 保留原值含 `-1`、`legend`、`average`、`std_dev`、`std_err`）和 `final[]`（`column_index`、`legend`、`average`、`std_err`）；NaN/±Inf → `null`；多组 `-c` 只取第一组并告警。
 - `-eg`：五引擎均可用。
 
 **输出/引擎限制**：
@@ -540,6 +543,7 @@ dit xvg_ave_bar -f "a_0.xvg,a_1.xvg" "b_0.xvg,b_1.xvg" -c 1 -l A B
 dit xvg_ave_bar \
   -f "bar_0_0.xvg,bar_0_1.xvg" "bar_1_0.xvg,bar_1_1.xvg" \
   -c 1 -l MD0 MD1 -al Hbond -x System -y "Number" -ns -o bars.png
+dit xvg_ave_bar -f "bar_0_0.xvg,bar_0_1.xvg" "bar_1_0.xvg,bar_1_1.xvg" -c 1,2 -l MD_0 MD_1 -al Hbond Pair --json -ns
 ```
 
 ---

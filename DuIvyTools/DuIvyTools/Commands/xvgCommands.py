@@ -4,9 +4,11 @@ xvgCommander module is part of DuIvyTools providing basic commands.
 Written by DuIvy and provided to you by GPLv3 license.
 """
 
+import json
+import math
 import os
 import sys
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 import numpy as np
 from scipy.stats import gaussian_kde
@@ -18,6 +20,7 @@ if base not in sys.path:
 from Commands.Commands import Command, dispatch_visualizer
 from FileParser.xvgParser import XVG
 from utils import Parameters
+from version import __version__
 from Visualizer.Visualizer_gnuplot import *
 from Visualizer.Visualizer_matplotlib import *
 from Visualizer.Visualizer_plotext import *
@@ -30,6 +33,21 @@ from Visualizer.Visualizer_terminal import (
     ScatterTerminal,
     StackTerminal,
 )
+
+
+def _json_number(value) -> Optional[float]:
+    """Convert a statistic to a JSON float, mapping non-finite values to null."""
+    if value is None:
+        return None
+    number = float(value)
+    if not math.isfinite(number):
+        return None
+    return number
+
+
+def _print_json(payload) -> None:
+    """Print one strict JSON document on stdout with a trailing newline."""
+    print(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False))
 
 
 class xvg_show(Command):
@@ -517,6 +535,8 @@ class xvg_ave(Command):
                 specify the end index of data to calculate
         -dt, --dt (optional)
                 specify the index step of data to calculate
+        --json (optional)
+                output the statistics as strict JSON on stdout only; the default text table and -o text file behavior are unchanged
 
     :Usage:
         dit xvg_ave -f RMSD.xvg -b 1000 -e 2001 -o RMSD_ave.dat
@@ -531,16 +551,31 @@ class xvg_ave(Command):
 
         outstr: str = ""
         begin, end, dt = self.parm.begin, self.parm.end, self.parm.dt
+        json_enabled = self.parm.json if hasattr(self.parm, "json") else False
+        json_files = [] if json_enabled else None
         for xvgfile in self.parm.input:
             xvg = XVG(xvgfile)
             self.file = xvg
             legends, aves, stds, stes = [], [], [], []
+            json_columns = [] if json_enabled else None
             for c in range(len(xvg.data_heads)):
                 legend, ave, std, ste = xvg.calc_ave(begin, end, dt, c)
                 legends.append(legend)
                 aves.append(ave)
                 stds.append(std)
                 stes.append(ste)
+                if json_enabled:
+                    json_columns.append(
+                        {
+                            "column_index": c,
+                            "legend": legend,
+                            "average": _json_number(ave),
+                            "std_dev": _json_number(std),
+                            "std_err": _json_number(ste),
+                        }
+                    )
+            if json_enabled:
+                json_files.append({"file": xvgfile, "columns": json_columns})
             outstr += f"\n>>>>>>>>>>>>>> {xvg.xvgfile:^46} <<<<<<<<<<<<<<\n"
             outstr += "-" * 76 + "\n"
             outstr += "|" + " " * 18 + "|     Average      |     Std.Dev      |     Std.Err      |\n"
@@ -548,12 +583,26 @@ class xvg_ave(Command):
             for l, a, s, e in zip(legends, aves, stds, stes):
                 outstr += f"|{l:^18}|{a:^18.6f}|{s:^18.6f}|{e:^18.6f}|\n"
                 outstr += "-" * 76 + "\n"
-        print(outstr)
+        if not json_enabled:
+            print(outstr)
         if self.parm.output:
             outfile = self.check_output_exist(self.parm.output)
             with open(outfile, "w") as fo:
                 fo.write(outstr)
             self.info(f"all average data have been saved to {outfile}")
+        if json_enabled:
+            payload = {
+                "schema_version": 1,
+                "command": "xvg_ave",
+                "dit_version": __version__,
+                "options": {
+                    "begin": begin,
+                    "end": end,
+                    "dt": dt,
+                },
+                "files": json_files,
+            }
+            _print_json(payload)
 
 
 class xvg_energy_compute(Command):
@@ -1575,6 +1624,8 @@ class xvg_ave_bar(Command):
                 specify the end index of data to present
         -dt, --dt (optional)
                 specify the index step of data to present
+        --json (optional)
+                output the statistics as strict JSON on stdout only; the default text tables are suppressed, while --csv, -o and plotting behavior are unchanged
         -xmin, --xmin (optional)
                 specify the xmin value of figure canvas
         -xmax, --xmax (optional)
@@ -1634,15 +1685,19 @@ class xvg_ave_bar(Command):
         ## deal with data
         begin, end, dt = self.parm.begin, self.parm.end, self.parm.dt
         final_aves, final_stes = [], []
+        json_enabled = self.parm.json if hasattr(self.parm, "json") else False
+        json_group_files = [] if json_enabled else None
         all_out = "\n" + ">" * 26 + "  detailed data  " + "<" * 26 + "\n"
         all_out += "XVGFILE                 , LEGEND                  ,   AVERAGE   ,   STD.DEV      ,    STD.ERR\n"
         xtitles, legends = ["" for _ in self.parm.columns], []
         for xvgfiles in self.parm.input:
             legends.append(xvgfiles[0])
             column_averages_matrix = [[] for _ in self.parm.columns]
+            group_files = [] if json_enabled else None
             for xvgfile in xvgfiles:
                 xvg = XVG(xvgfile)
                 xvg.check_column_index(self.parm.columns)
+                file_columns = [] if json_enabled else None
                 for i, c in enumerate(self.parm.columns):
                     head, ave, std, ste = xvg.calc_ave(begin, end, dt, c)
                     all_out += (
@@ -1650,12 +1705,26 @@ class xvg_ave_bar(Command):
                     )
                     xtitles[i] = head
                     column_averages_matrix[i].append(ave)
+                    if json_enabled:
+                        file_columns.append(
+                            {
+                                "column_index": c,
+                                "legend": head,
+                                "average": _json_number(ave),
+                                "std_dev": _json_number(std),
+                                "std_err": _json_number(ste),
+                            }
+                        )
+                if json_enabled:
+                    group_files.append({"file": xvgfile, "columns": file_columns})
             column_aves, column_stes = [], []
             for lis in column_averages_matrix:
                 column_aves.append(np.average(lis))
                 column_stes.append(np.std(lis, ddof=1) / np.sqrt(len(lis)))
             final_aves.append(column_aves)
             final_stes.append(column_stes)
+            if json_enabled:
+                json_group_files.append(group_files)
 
         xtitles = self.remove_latex_msgs(xtitles)
         legends = self.remove_latex_msgs(legends)
@@ -1663,7 +1732,8 @@ class xvg_ave_bar(Command):
         legends = self.sel_parm(self.parm.legends, legends)
 
         # print averages
-        print(all_out)
+        if not json_enabled:
+            print(all_out)
         outstr = "\n" + ">" * 28 + "  final data  " + "<" * 28
         outstr += "\n" + "-" * 70 + "\n"
         outstr += (
@@ -1690,7 +1760,8 @@ class xvg_ave_bar(Command):
             outstr += "|".join([f"{ste:^19.6}" for ste in final_stes[i]])
             outstr += "|\n"
         outstr += "-" * 70 + "\n"
-        print(outstr)
+        if not json_enabled:
+            print(outstr)
 
         if self.parm.csv:
             self.parm.csv = self.check_output_exist(self.parm.csv)
@@ -1737,6 +1808,37 @@ class xvg_ave_bar(Command):
             kwargs,
             self.error,
         )
+        if json_enabled:
+            json_groups = []
+            for g, files_payload in enumerate(json_group_files):
+                json_groups.append(
+                    {
+                        "legend": legends[g],
+                        "files": files_payload,
+                        "final": [
+                            {
+                                "column_index": self.parm.columns[i],
+                                "legend": xtitles[i],
+                                "average": _json_number(final_aves[g][i]),
+                                "std_err": _json_number(final_stes[g][i]),
+                            }
+                            for i in range(len(self.parm.columns))
+                        ],
+                    }
+                )
+            payload = {
+                "schema_version": 1,
+                "command": "xvg_ave_bar",
+                "dit_version": __version__,
+                "options": {
+                    "begin": begin,
+                    "end": end,
+                    "dt": dt,
+                    "columns": list(self.parm.columns),
+                },
+                "groups": json_groups,
+            }
+            _print_json(payload)
 
 
 class xvg_rama(Command):

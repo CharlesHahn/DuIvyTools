@@ -132,6 +132,7 @@ DIT 没有对应能力时，停下来说明缺口，并询问用户是否允许�
 - **`xvg_compare -c`**：`-c` 的组数必须等于 `-f` 的文件数。`-f a.xvg b.xvg -c 1 1` 是每文件第 1 列；`-f a.xvg -c 1,3` 是单文件两列。
 - **`xvg_ave`**：逐文件统计，不分组；分组均值用 `xvg_ave_bar`。
 - **`xvg_ave_bar -f`**：一个参数是一组；组内文件用逗号连接。路径含目录时把整组用引号括起来，例如 `-f "runs/a_0.xvg,runs/a_1.xvg" "runs/b_0.xvg,runs/b_1.xvg"`。`-c` 只接受一组列号，多个组会被忽略并告警；`-l` 每组一个；`-al` 每个选中列一个刻度标签。
+- **`--json`（仅 `xvg_ave`、`xvg_ave_bar`）**：只向 stdout 输出严格 JSON（`schema_version: 1`），不写 JSON 文件；`-o`/`--csv`/`-ns`/绘图与默认文本行为不变（`xvg_ave --json` 仍写 `-o` 文本表；`xvg_ave_bar --json` 抑制两段文本表但仍绘图，脚本中加 `-ns`）。`xvg_ave` 的 `files[].columns[]` 含 `column_index`/`legend`/`average`/`std_dev`/`std_err`；`xvg_ave_bar` 的 `groups[]` 含 `legend`、`files[].columns[]` 与 `final[]`（`column_index`/`legend`/`average`/`std_err`）；NaN/±Inf → `null`；其它命令传 `--json` exit 2。
 - **`xvg_box_compare`**：和 `xvg_compare` 一样，`-c` 每个文件一组。
 - **`dat_show` / `agr_show`**：`-c` 每个文件一组；`dat_show` 不允许选第 0 列，`agr_show` 数据集从 1 开始。
 - **`xvg_combine`**：`-c` 每个文件一组；DIT 不检查各文件行数是否一致，拼接前自己确认。

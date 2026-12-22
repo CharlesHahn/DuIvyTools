@@ -246,6 +246,11 @@ def test_table_lists_only_reads_reachable_from_the_command():
     assert "engine" not in COMMAND_FLAGS["xvg_ave"]
     assert "engine" in COMMAND_FLAGS["xvg_show"]
     assert "engine" in COMMAND_FLAGS["show_style"]
+    for command in COMMANDS:
+        if command in ("xvg_ave", "xvg_ave_bar"):
+            assert "json" in COMMAND_FLAGS[command]
+        else:
+            assert "json" not in COMMAND_FLAGS[command], command
     assert not {
         "confidence",
         "csv",
@@ -286,6 +291,28 @@ def test_removed_csv_option_is_rejected_without_writing(tmp_path, capsys):
     assert run(["xvg_box_compare", "-csv", str(csv_file)]) == 2
     assert not csv_file.exists()
     assert "does not accept --csv" in capsys.readouterr().err
+
+
+def test_json_is_rejected_by_commands_that_do_not_support_it(capsys):
+    for command in ("xvg_show", "xvg_compare", "dat_show", "agr_show", "mdp_gen"):
+        assert run([command, "--json"]) == 2
+        err = capsys.readouterr().err
+        assert f"{command} does not accept --json." in err
+    assert run(["xvg_show", "-f", "input.xvg", "--json"]) == 2
+    err = capsys.readouterr().err
+    assert "xvg_show does not accept --json." in err
+
+
+@pytest.mark.parametrize("command", ["xvg_ave", "xvg_ave_bar"])
+def test_json_is_accepted_by_stats_commands(command, capsys):
+    argv = [command, "--json"]
+    if command == "xvg_ave":
+        argv += ["-f", "/nonexistent/absent.xvg"]
+    else:
+        argv += ["-f", "/nonexistent/absent.xvg", "-c", "1", "-ns"]
+    assert run(argv) == 1
+    err = capsys.readouterr().err
+    assert "does not accept" not in err
 
 
 def test_non_plot_commands_reject_engine(capsys):

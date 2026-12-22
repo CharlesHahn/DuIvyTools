@@ -169,7 +169,7 @@ Have a good day !
 
 ```bash
 $ dit -h
-usage: dit [-h] [-f INPUT [INPUT ...]] [-o OUTPUT] [-ns]
+usage: dit [-h] [-f INPUT [INPUT ...]] [-o OUTPUT] [-ns] [--json]
            [-c COLUMNS [COLUMNS ...]] [-l LEGENDS [LEGENDS ...]] [-b BEGIN]
            [-e END] [-dt DT] [-x XLABEL] [-y YLABEL] [-z ZLABEL] [-t TITLE]
            [-xmin XMIN] [-xmax XMAX] [-ymin YMIN] [-ymax YMAX] [-zmin ZMIN]
@@ -199,6 +199,8 @@ options:
   -o OUTPUT, --output OUTPUT
                         specify the output file
   -ns, --noshow         not to show figure
+  --json                output statistics as strict JSON on stdout (only for
+                        xvg_ave and xvg_ave_bar)
   -c COLUMNS [COLUMNS ...], --columns COLUMNS [COLUMNS ...]
                         select the column indexs for visualization or
                         calculation, or input numerical list
@@ -338,6 +340,8 @@ options:
 `--alpha` 通常用于指定绘图的透明度。
 
 `-csv` 对于已经有绘图的命令，此参数可用于将一些数据导出成csv文件；如`xvg_compare`命令搭配这个参数可以将xvg数据转换成csv数据。
+
+`--json` 仅由`xvg_ave`和`xvg_ave_bar`支持：把统计结果作为严格JSON（`schema_version: 1`）输出到stdout（末尾换行）；不通过`-o`写JSON，也不改变`-o`/`--csv`/`-ns`/绘图或默认文本表的行为；非有限值（NaN/±Inf）输出为`null`。其它命令传入`--json`会被拒绝并exit 2。
 
 `-eg` 用于指定绘图引擎，目前DIT支持五种绘图引擎：matplotlib、term、plotly、gnuplot（需要自行安装并添加环境变量，保证在命令行中`gnuplot`可以调用），以及plotext（用于直接在命令行中绘制简单的字符图形）。默认的绘图引擎是matplotlib。该参数只属于绘图命令和`show_style`；其它命令传入`-eg`会被拒绝并 exit 2。
 
@@ -557,6 +561,13 @@ $ dit xvg_ave -f rmsd.xvg -b 1000 -e 2001
 ----------------------------------------------------------------------------
 ```
 
+加`--json`时只向stdout输出严格JSON，抑制默认文本表；`-o`仍按原逻辑写文本表，不写JSON文件。`files[].columns[]`依次给出`column_index`、`legend`（原始表头）、`average`、`std_dev`、`std_err`，NaN/±Inf写作`null`。
+
+```bash
+dit xvg_ave -f rmsd.xvg --json
+dit xvg_ave -f rmsd.xvg --json -o rmsd_ave.txt
+```
+
 
 
 ### xvg_show_distribution
@@ -694,6 +705,12 @@ dit xvg_ave_bar -f bar_0_0.xvg,bar_0_1.xvg bar_1_0.xvg,bar_1_1.xvg -c 1,2 -l MD_
 上述的命令实现的就是这样的一个需求。其中`-al`参数指定的是X轴的标签，`-csv`可以将计算得到的数据输出到csv文件中。
 
 误差棒/最终误差按副本间标准误计算：`std(各副本均值, ddof=1) / sqrt(副本数)`，不是帧级标准误；单副本时结果为nan。
+
+加`--json`时只向stdout输出严格JSON（`schema_version: 1`），默认两段文本表被抑制，但`--csv`仍写CSV、`-o`/绘图行为不变（不会隐式加`-ns`，脚本中可配合`-ns`）。`groups[]`按组顺序给出`legend`、`files[].columns[]`（`column_index`保留选中的原始列索引，含`-c -1`；另有`legend`、`average`、`std_dev`、`std_err`）和`final[]`（`column_index`、`legend`、`average`、`std_err`），NaN/±Inf写作`null`。`-c`多组仍只取第一组并在stderr告警。
+
+```bash
+dit xvg_ave_bar -f bar_0_0.xvg,bar_0_1.xvg bar_1_0.xvg,bar_1_1.xvg -c 1,2 -l MD_0 MD_1 -al Hbond Pair --json -ns
+```
 
 
 

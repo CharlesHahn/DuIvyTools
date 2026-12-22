@@ -15,11 +15,19 @@ Tests for:
 - xvg_rama: Ramachandran plot
 """
 
+import json
+import logging
 import os
+import pathlib
+import subprocess
 import sys
 import numpy as np
 import pytest
 from unittest.mock import patch, MagicMock
+
+import matplotlib
+
+matplotlib.use("Agg")
 
 # Ensure source path is in sys.path
 SRC_PATH = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "..", "DuIvyTools", "DuIvyTools"))
@@ -27,10 +35,12 @@ if SRC_PATH not in sys.path:
     sys.path.insert(0, SRC_PATH)
 
 from utils import Parameters
+from version import __version__
 from Commands.xvgCommands import (
     xvg_show,
     xvg_compare,
     xvg_ave,
+    xvg_ave_bar,
     xvg_combine,
     xvg_energy_compute,
     xvg_show_distribution,
@@ -112,6 +122,7 @@ class MockParameters:
         self.windowsize = kwargs.get('windowsize', 50)
         self.confidence = kwargs.get('confidence', 0.95)
         self.csv = kwargs.get('csv', None)
+        self.json = kwargs.get('json', False)
         
         # xvg_show_distribution specific
         self.mode = kwargs.get('mode', None)
@@ -127,6 +138,20 @@ class MockParameters:
         self.z_numticks = kwargs.get('z_numticks', None)
         self.colormap = kwargs.get('colormap', None)
         self.colorbar_location = kwargs.get('colorbar_location', None)
+
+
+def _strict_json(text):
+    """Parse one strict JSON document printed on stdout with a trailing newline."""
+    assert text.endswith("\n")
+
+    def reject_constant(value):
+        raise ValueError(f"non-standard JSON constant: {value}")
+
+    payload = json.loads(text, parse_constant=reject_constant)
+    assert text == (
+        json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    )
+    return payload
 
 
 # ============================================================================
@@ -605,6 +630,196 @@ class TestXvgAve:
         
         captured = capsys.readouterr()
         assert "Average" in captured.out
+
+    def test_xvg_ave_json_matches_numpy_formulas(self, sample_xvg_file, capsys):
+        """--json prints strict JSON values matching independent numpy formulas."""
+        parm = MockParameters(input=[sample_xvg_file], json=True, dt=1)
+        xvg_ave(parm)()
+        captured = capsys.readouterr()
+        payload = _strict_json(captured.out)
+
+        assert "Average" not in captured.out and "Std.Dev" not in captured.out
+        assert list(payload) == [
+            "schema_version",
+            "command",
+            "dit_version",
+            "options",
+            "files",
+        ]
+        assert payload["schema_version"] == 1
+        assert payload["command"] == "xvg_ave"
+        assert payload["dit_version"] == __version__
+        assert payload["options"] == {"begin": None, "end": None, "dt": 1}
+        assert len(payload["files"]) == 1
+
+        xvg = XVG(sample_xvg_file)
+        file_entry = payload["files"][0]
+        assert list(file_entry) == ["file", "columns"]
+        assert file_entry["file"] == sample_xvg_file
+        columns = file_entry["columns"]
+        assert [c["column_index"] for c in columns] == list(range(len(xvg.data_heads)))
+        assert [c["legend"] for c in columns] == xvg.data_heads
+        for entry in columns:
+            assert list(entry) == [
+                "column_index",
+                "legend",
+                "average",
+                "std_dev",
+                "std_err",
+            ]
+            data = np.asarray(xvg.data_columns[entry["column_index"]], dtype=float)
+            avg = float(np.average(data))
+            std = float(np.std(data, ddof=1))
+            ste = std / np.sqrt(len(data))
+            assert entry["average"] == avg
+            assert entry["std_dev"] == std
+            assert entry["std_err"] == ste
+
+    @pytest.mark.parametrize(
+        ("kwargs", "expected_options"),
+        [
+            ({"begin": 100, "end": 500, "dt": 2}, {"begin": 100, "end": 500, "dt": 2}),
+            ({"begin": 0, "end": 100, "dt": 1}, {"begin": 0, "end": 100, "dt": 1}),
+            ({"begin": 20, "end": None, "dt": -1}, {"begin": 20, "end": None, "dt": -1}),
+            ({"begin": None, "end": -5, "dt": 1}, {"begin": None, "end": -5, "dt": 1}),
+        ],
+    )
+    def test_xvg_ave_json_range_options_and_slices(
+        self, sample_xvg_file, capsys, kwargs, expected_options
+    ):
+        """--json records raw range values and keeps Python-slice results."""
+        parm = MockParameters(input=[sample_xvg_file], json=True, **kwargs)
+        xvg_ave(parm)()
+        payload = _strict_json(capsys.readouterr().out)
+
+        assert list(payload["options"]) == ["begin", "end", "dt"]
+        assert payload["options"] == expected_options
+        xvg = XVG(sample_xvg_file)
+        begin, end, dt = (
+            expected_options["begin"],
+            expected_options["end"],
+            expected_options["dt"],
+        )
+        for entry in payload["files"][0]["columns"]:
+            data = np.asarray(
+                xvg.data_columns[entry["column_index"]], dtype=float
+            )
+            selected = data[begin:end:dt]
+            avg = float(np.average(selected))
+            std = float(np.std(selected, ddof=1))
+            ste = std / np.sqrt(len(selected))
+            assert entry["average"] == pytest.approx(avg, rel=1e-12)
+            assert entry["std_dev"] == pytest.approx(std, rel=1e-12)
+            assert entry["std_err"] == pytest.approx(ste, rel=1e-12)
+
+    def test_xvg_ave_json_multi_file_and_untitled_column(
+        self, sample_xvg_file, tmp_path, capsys
+    ):
+        """--json keeps file order, includes X, and skips untitled numeric columns."""
+        mini = tmp_path / "mini_untitled.xvg"
+        mini.write_text(
+            '@ title "Untitled"\n'
+            '@ xaxis label "X"\n'
+            '@ yaxis label "Y"\n'
+            "0 1 10\n"
+            "1 2 20\n"
+        )
+        parm = MockParameters(
+            input=[sample_xvg_file, str(mini)], json=True, dt=1
+        )
+        xvg_ave(parm)()
+        payload = _strict_json(capsys.readouterr().out)
+
+        assert [entry["file"] for entry in payload["files"]] == [
+            sample_xvg_file,
+            str(mini),
+        ]
+        mini_columns = payload["files"][1]["columns"]
+        assert [entry["column_index"] for entry in mini_columns] == [0, 1]
+        assert [entry["legend"] for entry in mini_columns] == ["X", "Y"]
+        assert payload["files"][0]["columns"][0]["column_index"] == 0
+        assert payload["files"][0]["columns"][0]["legend"] == "Time (ps)"
+
+    def test_xvg_ave_json_nonfinite_values_become_null(self, tmp_path, capsys):
+        """NaN/Inf statistics and single-point std errors become JSON null."""
+        nan_file = tmp_path / "nan.xvg"
+        nan_file.write_text(
+            '@ title "NaN"\n'
+            '@ xaxis label "X"\n'
+            '@ yaxis label "Y"\n'
+            "0 nan\n"
+            "1 2\n"
+            "2 3\n"
+        )
+        parm = MockParameters(input=[str(nan_file)], json=True, dt=1)
+        xvg_ave(parm)()
+        captured = capsys.readouterr()
+        payload = _strict_json(captured.out)
+        assert "NaN" not in captured.out and "Infinity" not in captured.out
+        columns = payload["files"][0]["columns"]
+        assert columns[0]["average"] == pytest.approx(1.0, abs=1e-12)
+        assert columns[0]["std_dev"] == pytest.approx(1.0, abs=1e-12)
+        assert columns[1]["average"] is None
+        assert columns[1]["std_dev"] is None
+        assert columns[1]["std_err"] is None
+
+        parm_single = MockParameters(
+            input=[str(nan_file)], json=True, begin=0, end=1, dt=1
+        )
+        xvg_ave(parm_single)()
+        payload_single = _strict_json(capsys.readouterr().out)
+        single_x = payload_single["files"][0]["columns"][0]
+        assert single_x["average"] == 0.0
+        assert single_x["std_dev"] is None and single_x["std_err"] is None
+
+        inf_file = tmp_path / "inf.xvg"
+        inf_file.write_text(
+            '@ title "Inf"\n'
+            '@ xaxis label "X"\n'
+            '@ yaxis label "Y"\n'
+            "inf 1\n"
+        )
+        parm_inf = MockParameters(input=[str(inf_file)], json=True, dt=1)
+        xvg_ave(parm_inf)()
+        payload_inf = _strict_json(capsys.readouterr().out)
+        assert payload_inf["files"][0]["columns"][0]["average"] is None
+        assert payload_inf["files"][0]["columns"][1]["average"] == 1.0
+
+    def test_xvg_ave_json_with_output_writes_text_table(
+        self, sample_xvg_file, tmp_path, capsys
+    ):
+        """--json keeps -o writing the original text table and no JSON file."""
+        ref_file = tmp_path / "ref.txt"
+        parm_ref = MockParameters(
+            input=[sample_xvg_file], output=str(ref_file), begin=100, end=200, dt=1
+        )
+        xvg_ave(parm_ref)()
+        capsys.readouterr()
+
+        out_file = tmp_path / "ave.txt"
+        parm = MockParameters(
+            input=[sample_xvg_file],
+            json=True,
+            output=str(out_file),
+            begin=100,
+            end=200,
+            dt=1,
+        )
+        xvg_ave(parm)()
+        captured = capsys.readouterr()
+
+        payload = _strict_json(captured.out)
+        assert payload["files"][0]["file"] == sample_xvg_file
+        assert "Average" not in captured.out
+        text = out_file.read_text()
+        assert "Average" in text and "Std.Dev" in text
+        assert text == ref_file.read_text()
+        with pytest.raises(json.JSONDecodeError):
+            json.loads(text)
+        assert sorted(path.name for path in tmp_path.iterdir()) == [
+            "ave.txt",
+            "ref.txt",
+        ]
 
 
 # ============================================================================
@@ -1135,6 +1350,287 @@ class TestXvgAveBar:
         
         captured = capsys.readouterr()
         assert "Average" in captured.out or mock_bar.called
+
+    def _two_bar_groups(self, xvg_fixtures_path):
+        return [
+            [
+                os.path.join(xvg_fixtures_path, "bar_0_0.xvg"),
+                os.path.join(xvg_fixtures_path, "bar_0_1.xvg"),
+            ],
+            [
+                os.path.join(xvg_fixtures_path, "bar_1_0.xvg"),
+                os.path.join(xvg_fixtures_path, "bar_1_1.xvg"),
+            ],
+        ]
+
+    @patch('Commands.xvgCommands.BarMatplotlib')
+    def test_xvg_ave_bar_json_schema_and_values(
+        self, mock_bar, xvg_fixtures_path, capsys
+    ):
+        """--json prints group/file/final schema with independently checked values."""
+        groups = self._two_bar_groups(xvg_fixtures_path)
+        parm = MockParameters(
+            input=groups,
+            columns=[[1, 2]],
+            json=True,
+            dt=1,
+            legends=["MD_0", "MD_1"],
+            additional_list=["Hbond", "Pair"],
+        )
+        xvg_ave_bar(parm)()
+        captured = capsys.readouterr()
+        payload = _strict_json(captured.out)
+
+        mock_bar.assert_called_once()
+        mock_bar.return_value.final.assert_called_once_with(None, False)
+        assert "detailed data" not in captured.out
+        assert "final data" not in captured.out
+        assert "Average" not in captured.out
+        assert list(payload) == [
+            "schema_version",
+            "command",
+            "dit_version",
+            "options",
+            "groups",
+        ]
+        assert payload["schema_version"] == 1
+        assert payload["command"] == "xvg_ave_bar"
+        assert payload["dit_version"] == __version__
+        assert list(payload["options"]) == ["begin", "end", "dt", "columns"]
+        assert payload["options"] == {
+            "begin": None,
+            "end": None,
+            "dt": 1,
+            "columns": [1, 2],
+        }
+        assert len(payload["groups"]) == 2
+        for g_idx, group in enumerate(payload["groups"]):
+            assert list(group) == ["legend", "files", "final"]
+            assert group["legend"] == ["MD_0", "MD_1"][g_idx]
+            assert [f["file"] for f in group["files"]] == groups[g_idx]
+            for f_idx, file_entry in enumerate(group["files"]):
+                assert list(file_entry) == ["file", "columns"]
+                xvg = XVG(groups[g_idx][f_idx])
+                assert len(file_entry["columns"]) == 2
+                for entry in file_entry["columns"]:
+                    assert list(entry) == [
+                        "column_index",
+                        "legend",
+                        "average",
+                        "std_dev",
+                        "std_err",
+                    ]
+                    c = entry["column_index"]
+                    data = np.asarray(xvg.data_columns[c], dtype=float)
+                    avg = float(np.average(data))
+                    std = float(np.std(data, ddof=1))
+                    ste = std / np.sqrt(len(data))
+                    assert entry["legend"] == xvg.data_heads[c]
+                    assert entry["average"] == pytest.approx(avg, rel=1e-12)
+                    assert entry["std_dev"] == pytest.approx(std, rel=1e-12)
+                    assert entry["std_err"] == pytest.approx(ste, rel=1e-12)
+            assert len(group["final"]) == 2
+            for i, final_entry in enumerate(group["final"]):
+                assert list(final_entry) == [
+                    "column_index",
+                    "legend",
+                    "average",
+                    "std_err",
+                ]
+                assert final_entry["column_index"] == [1, 2][i]
+                assert final_entry["legend"] == ["Hbond", "Pair"][i]
+                replica_means = []
+                for path in groups[g_idx]:
+                    data = np.asarray(
+                        XVG(path).data_columns[final_entry["column_index"]],
+                        dtype=float,
+                    )
+                    replica_means.append(float(np.average(data)))
+                assert final_entry["average"] == pytest.approx(
+                    float(np.average(replica_means)), rel=1e-12
+                )
+                assert final_entry["std_err"] == pytest.approx(
+                    float(np.std(replica_means, ddof=1))
+                    / np.sqrt(len(replica_means)),
+                    rel=1e-12,
+                )
+
+    @patch('Commands.xvgCommands.BarMatplotlib')
+    def test_xvg_ave_bar_json_negative_column_and_default_legends(
+        self, mock_bar, xvg_fixtures_path, capsys
+    ):
+        """-c -1 is preserved in JSON; default legends come from first files."""
+        group = [
+            os.path.join(xvg_fixtures_path, "bar_0_0.xvg"),
+            os.path.join(xvg_fixtures_path, "bar_0_1.xvg"),
+        ]
+        parm = MockParameters(
+            input=[group], columns=[[-1]], json=True, dt=1, noshow=True
+        )
+        xvg_ave_bar(parm)()
+        payload = _strict_json(capsys.readouterr().out)
+
+        assert payload["options"]["columns"] == [-1]
+        data_group = payload["groups"][0]
+        assert data_group["legend"] == group[0]
+        assert [f["file"] for f in data_group["files"]] == group
+        last_heads = []
+        replica_means = []
+        for f_idx, file_entry in enumerate(data_group["files"]):
+            assert len(file_entry["columns"]) == 1
+            entry = file_entry["columns"][0]
+            xvg = XVG(group[f_idx])
+            last_heads.append(xvg.data_heads[-1])
+            data = np.asarray(xvg.data_columns[-1], dtype=float)
+            avg = float(np.average(data))
+            replica_means.append(avg)
+            assert entry["column_index"] == -1
+            assert entry["legend"] == xvg.data_heads[-1]
+            assert entry["average"] == pytest.approx(avg, rel=1e-12)
+            assert entry["std_dev"] == pytest.approx(
+                float(np.std(data, ddof=1)), rel=1e-12
+            )
+        assert len(data_group["final"]) == 1
+        final_entry = data_group["final"][0]
+        assert final_entry["column_index"] == -1
+        assert final_entry["legend"] == last_heads[-1]
+        assert final_entry["average"] == pytest.approx(
+            float(np.average(replica_means)), rel=1e-12
+        )
+        assert final_entry["std_err"] == pytest.approx(
+            float(np.std(replica_means, ddof=1)) / np.sqrt(2), rel=1e-12
+        )
+
+    @patch('Commands.xvgCommands.BarMatplotlib')
+    def test_xvg_ave_bar_json_keeps_csv_bytes(
+        self, mock_bar, xvg_fixtures_path, tmp_path, capsys
+    ):
+        """--json does not change --csv bytes for the same input."""
+        group = [
+            os.path.join(xvg_fixtures_path, "bar_0_0.xvg"),
+            os.path.join(xvg_fixtures_path, "bar_0_1.xvg"),
+        ]
+        plain_csv = tmp_path / "plain.csv"
+        json_csv = tmp_path / "json.csv"
+        for json_flag, csv_path in ((False, plain_csv), (True, json_csv)):
+            parm = MockParameters(
+                input=[group],
+                columns=[[1, 2]],
+                json=json_flag,
+                dt=1,
+                csv=str(csv_path),
+                noshow=True,
+            )
+            xvg_ave_bar(parm)()
+            capsys.readouterr()
+        assert plain_csv.read_bytes() == json_csv.read_bytes()
+
+    def test_xvg_ave_bar_json_writes_figure_with_agg(
+        self, xvg_fixtures_path, tmp_path, capsys
+    ):
+        """--json still writes the -o image (real BarMatplotlib under Agg)."""
+        group = [
+            os.path.join(xvg_fixtures_path, "bar_0_0.xvg"),
+            os.path.join(xvg_fixtures_path, "bar_0_1.xvg"),
+        ]
+        output_png = tmp_path / "bar_json.png"
+        parm = MockParameters(
+            input=[group],
+            columns=[[1]],
+            json=True,
+            dt=1,
+            engine="matplotlib",
+            output=str(output_png),
+            legend_ncol=1,
+            noshow=True,
+        )
+        xvg_ave_bar(parm)()
+        payload = _strict_json(capsys.readouterr().out)
+        assert payload["command"] == "xvg_ave_bar"
+        assert output_png.exists() and output_png.stat().st_size > 0
+
+    @patch('Commands.xvgCommands.BarMatplotlib')
+    def test_xvg_ave_bar_json_multi_column_warning_and_pure_stdout(
+        self, mock_bar, xvg_fixtures_path, capsys, caplog
+    ):
+        """Multiple -c groups warn through logging while stdout stays pure JSON."""
+        group = [
+            os.path.join(xvg_fixtures_path, "bar_0_0.xvg"),
+            os.path.join(xvg_fixtures_path, "bar_0_1.xvg"),
+        ]
+        parm = MockParameters(
+            input=[group], columns=[[1], [2]], json=True, dt=1, noshow=True
+        )
+        with caplog.at_level(logging.WARNING):
+            xvg_ave_bar(parm)()
+        captured = capsys.readouterr()
+        payload = _strict_json(captured.out)
+        assert payload["options"]["columns"] == [1]
+        assert "only the first column list" in caplog.text
+        assert "detailed data" not in captured.out
+        assert "Warning ->" not in captured.out
+
+    @patch('Commands.xvgCommands.BarMatplotlib')
+    def test_xvg_ave_bar_json_single_replica_null_std_err(
+        self, mock_bar, xvg_fixtures_path, capsys
+    ):
+        """A single replica yields a JSON null final standard error."""
+        path = os.path.join(xvg_fixtures_path, "bar_0_0.xvg")
+        parm = MockParameters(
+            input=[[path]], columns=[[1]], json=True, dt=1, noshow=True
+        )
+        xvg_ave_bar(parm)()
+        payload = _strict_json(capsys.readouterr().out)
+        final_entry = payload["groups"][0]["final"][0]
+        data = np.asarray(XVG(path).data_columns[1], dtype=float)
+        assert final_entry["average"] == pytest.approx(
+            float(np.average(data)), rel=1e-12
+        )
+        assert final_entry["std_err"] is None
+
+
+class TestXvgJsonCli:
+    """CLI-level stdout/stderr separation for the --json statistics output."""
+
+    def test_cli_json_stdout_is_pure_and_logs_stay_on_stderr(
+        self, xvg_fixtures_path
+    ):
+        repo = pathlib.Path(__file__).resolve().parents[2]
+        dit = repo / "DuIvyTools" / "DuIvyTools" / "DIT.py"
+        env = dict(os.environ, MPLBACKEND="Agg")
+        ave_path = os.path.join(xvg_fixtures_path, "gyrate.xvg")
+        bar0 = os.path.join(xvg_fixtures_path, "bar_0_0.xvg")
+        bar1 = os.path.join(xvg_fixtures_path, "bar_0_1.xvg")
+        cases = [
+            [sys.executable, str(dit), "xvg_ave", "-f", ave_path, "--json"],
+            [
+                sys.executable,
+                str(dit),
+                "xvg_ave_bar",
+                "-f",
+                f"{bar0},{bar1}",
+                "-c",
+                "1",
+                "--json",
+                "-ns",
+                "-eg",
+                "matplotlib",
+            ],
+        ]
+        for argv in cases:
+            proc = subprocess.run(
+                argv,
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=120,
+            )
+            assert proc.returncode == 0, proc.stderr
+            payload = _strict_json(proc.stdout)
+            assert payload["command"] in ("xvg_ave", "xvg_ave_bar")
+            assert "Info ->" not in proc.stdout
+            assert "Warning ->" not in proc.stdout
+            assert "Info ->" in proc.stderr
 
 
 # ============================================================================
