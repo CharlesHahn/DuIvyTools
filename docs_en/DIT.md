@@ -385,6 +385,46 @@ Since v0.8.0, each command accepts only the options it actually reads instead of
 
 
 
+## Automatic `.dit` Trace Manifest
+
+Whenever a command actually writes at least one output file, DIT automatically writes a trace sidecar named `<primary-output>.dit` in the same directory as the primary output. This requires no new command-line option and does not change the command's stdout, stderr, artifact contents, artifact names, or exit code. The behavior is identical in the CLI and in the `dit web` workbench (which invokes `DIT.py` in a subprocess); constructing and calling a command class directly from Python is outside this lifecycle and does not generate a `.dit`. Nothing is written when the command writes no output file at all (for example stdout-only commands, `xvg_ave --json` without `-o`, `-ns` without `-o`, or plotext with `-o`).
+
+**Primary output and file name**: prefer the `-o` file that was actually written; otherwise the `--csv` file that was actually written; otherwise the first actual output file (for example a default output name). The `.dit` name appends `.dit` to the complete primary output file name (it does not replace the extension) and lives in the same directory. Multi-output commands (such as the three files of `dssp`, a figure plus CSV, or the multiple category plots of `xvg_rama`) list every actual output in order in `outputs[]`, with the primary output first. For `xvg_rama`, `-o` is only a base prefix and does not itself name a written file, so the requested `-o` path is the anchor: `<requested -o>.dit` is written in the same directory while `outputs[0]` is still the first actual plot. The `.html` suffix automatically appended by plotly is reflected in the actual output paths and the anchor.
+
+**Paired collision protection**: if either the target output or its `.dit` already exists, the output and `.dit` are renamed together with the existing timestamp rule (`%Y%m%d%H%M%S` local time), so an old file or old `.dit` is never overwritten. The multiple outputs of `dssp` share one new base name and keep the existing counter suffix; multiple `xvg_rama` derived plots share one new timestamped base. Existing output-collision `Warning -> ...` wording is unchanged.
+
+**Manifest contents**: strict JSON (UTF-8, 2-space indent, trailing newline; no NaN/Infinity or non-JSON types) with this fixed field order:
+
+```json
+{
+  "schema_version": 1,
+  "kind": "dit.trace",
+  "run_id": "uuid4",
+  "created_at": "2026-12-23T16:51:05Z",
+  "dit_version": "0.8.0",
+  "git_commit": "full git HEAD or null",
+  "git_dirty": true,
+  "command": "xvg_show",
+  "argv": ["xvg_show", "-f", "input.xvg", "-ns", "-o", "out.png"],
+  "cwd": "/absolute/path",
+  "inputs": [{"path": "/absolute/path/input.xvg", "size": 123, "sha256": "64 lowercase hex"}],
+  "outputs": [{"path": "/absolute/path/out.png", "size": 456, "sha256": "64 lowercase hex"}],
+  "result": {"status": "success", "exit_code": 0, "warnings": [], "errors": []},
+  "environment": {"python": "3.12.0", "platform": "Linux-x86_64"}
+}
+```
+
+- `schema_version` is `1`; `kind` is `dit.trace`; `run_id` is UUID v4; `created_at` is a UTC second-resolution timestamp (for example `2026-12-23T16:51:05Z`); `dit_version` is the DIT version; `git_commit` and `git_dirty` are read read-only from the repository containing the DIT module and are `null` when no repository/git is available.
+- `command` is the command name; `argv` holds the raw `sys.argv[1:]` tokens beginning with the command name (relative path spellings are preserved); `cwd` is the absolute normalized working directory; every `inputs[].path` and `outputs[].path` is normalized with `os.path.abspath` (relative paths and `..` are resolved, symlinks are not forcibly resolved).
+- `inputs` records only input files the command actually reads, deduplicated in first-seen order (`xvg_ave_bar` groups are flattened), each with `size` and a streamed lowercase `sha256`; it is `[]` when no file is read. `outputs` records only files actually written in this run (actual paths, including collision-renamed names, plotly's automatic `.html`, `xvg_rama` derived names, and all `dssp` files), ordered with the primary output first and excluding the `.dit` itself.
+- `result.status` is `success` or `failure`; `exit_code` is the actual exit code; `warnings` and `errors` collect the plain text of `Warning ->` / `Error ->` log messages during command execution (timestamps, ANSI colors, and the `Warning ->` / `Error ->` prefix are stripped; order is preserved; an error logged by `log.error` and then raised is recorded once); `errors` is `[]` on success. If a command fails after writing at least one output file (command error, uncaught exception, or non-zero exit), the `.dit` is still written with `status` set to `failure`, the actual `exit_code`, and the error text; the exit code and exception propagation are unchanged.
+- `environment` records `python` (`platform.python_version()`) and `platform` (`<system>-<machine>`, such as `Linux-x86_64`).
+- `-eg gnuplot -ns` writes no image and writes a `DIT_gnuplot_script_<timestamp>.gnu` script instead; that script counts as an actual output, is listed in `outputs[]`, and participates in primary-output selection (when no actual `-o`/`--csv` file was written, the first actual output is the anchor, and an `-o` image that was not written does not by itself create a `.dit`; `xvg_rama` remains the exception anchored to the requested `-o` path described above).
+- `.dit` files are written through a temporary file in the same directory and an atomic replace so no half-written file is left behind; if writing the manifest fails, DIT prints a warning to `stderr` and does not change the command's exit code, exception, or artifacts.
+- Each `dit web` run directory also receives the `.dit` file from the same command lifecycle, with no Web-specific option.
+
+
+
 ## Command Details
 
 Detailed information, available parameters, and usage examples for each command can be obtained via `dit <command> -h`.

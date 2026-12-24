@@ -19,6 +19,7 @@ if base not in sys.path:
 from Commands.Commands import Command, dispatch_visualizer
 from FileParser.xpmParser import XPM
 from utils import Parameters
+import Trace
 from Visualizer.Visualizer_gnuplot import *
 from Visualizer.Visualizer_matplotlib import *
 from Visualizer.Visualizer_plotext import *
@@ -469,6 +470,7 @@ class xpm2csv(Command):
             self.error("you must specify a xpm file for converting to csv file")
         if len(self.parm.input) > 1:
             self.warn(f"only the first xpm file {self.parm.input[0]} will be used !")
+        Trace.set_inputs([self.parm.input[0]])
         if not self.parm.output:
             self.parm.output = f"dit_{self.parm.input[0].split('.')[0]}.csv"
         self.parm.output = self.check_output_exist(self.parm.output)
@@ -543,6 +545,7 @@ class xpm2dat(Command):
             self.error("you must specify a xpm file for converting to dat file")
         if len(self.parm.input) > 1:
             self.warn("only the first xpm file you specified will be used !")
+        Trace.set_inputs([self.parm.input[0]])
         if not self.parm.output:
             self.parm.output = f"dit_{self.parm.input[0].split('.')[0]}.dat"
         self.parm.output = self.check_output_exist(self.parm.output)
@@ -648,6 +651,7 @@ class xpm_diff(Command):
             self.warn("only the first two xpm file you specified will be used !")
         if len(self.parm.input) < 2:
             self.warn("at least two xpm file are needed for calculation !")
+        Trace.set_inputs(self.parm.input[:2])
         if not self.parm.output:
             self.parm.output = "dit_xpm_diff.xpm"
         self.parm.output = self.check_output_exist(self.parm.output)
@@ -714,6 +718,7 @@ class xpm_merge(Command):
             self.warn("only the first two xpm file you specified will be used !")
         if len(self.parm.input) < 2:
             self.warn("at least two xpm file are needed for calculation !")
+        Trace.set_inputs(self.parm.input[:2])
         if not self.parm.output:
             self.parm.output = "dit_xpm_merge.xpm"
         self.parm.output = self.check_output_exist(self.parm.output)

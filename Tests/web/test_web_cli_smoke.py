@@ -17,6 +17,7 @@ directory, which restricted environments do not grant.
 Written for DuIvyTools unit testing.
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -79,3 +80,18 @@ def test_figure_command_saves_png(
     assert os.path.getsize(target) > 0
     with open(target, "rb") as handle:
         assert handle.read(8) == PNG_MAGIC, f"{command} output is not a PNG"
+
+    manifest_path = target + ".dit"
+    assert os.path.isfile(manifest_path), f"{command} did not write {manifest_path}"
+    with open(manifest_path, encoding="utf-8") as handle:
+        manifest = json.load(handle)
+    assert manifest["schema_version"] == 1
+    assert manifest["kind"] == "dit.trace"
+    assert manifest["command"] == command
+    assert manifest["argv"][0] == command
+    assert manifest["cwd"] == os.path.abspath(scratch_dir)
+    assert manifest["inputs"][0]["path"] == os.path.abspath(source)
+    assert manifest["outputs"][0]["path"] == os.path.abspath(target)
+    assert manifest["result"]["status"] == "success"
+    assert manifest["result"]["exit_code"] == 0
+    assert manifest["result"]["errors"] == []

@@ -14,6 +14,7 @@ if base not in sys.path:
     sys.path.insert(0, base)
 
 from utils import log
+import Trace
 
 
 def dispatch_visualizer(
@@ -169,11 +170,12 @@ class Command(log):
         Returns:
             str: the fine output file name
         """
-        if os.path.exists(output):
+        if Trace.output_exists(output):
             time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
-            new_output = f'{".".join(output.split(".")[:-1])}_{time_info}.{output.split(".")[-1]}'
+            new_output, _ = Trace.unique_timestamped_output(output, time_info)
             self.warn(
                 f"{output} is already in current directory, save to {new_output} for instead."
             )
             output = new_output
+        Trace.register_output(output)
         return output

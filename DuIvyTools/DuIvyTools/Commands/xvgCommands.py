@@ -21,6 +21,7 @@ from Commands.Commands import Command, dispatch_visualizer
 from FileParser.xvgParser import XVG
 from utils import Parameters
 from version import __version__
+import Trace
 from Visualizer.Visualizer_gnuplot import *
 from Visualizer.Visualizer_matplotlib import *
 from Visualizer.Visualizer_plotext import *
@@ -1888,6 +1889,7 @@ class xvg_rama(Command):
             self.warn(
                 f"only the first file {self.parm.input[0]} you specified will be used to draw ramachandran"
             )
+        Trace.set_inputs([self.parm.input[0]])
 
         xvg = XVG(self.parm.input[0])
 
@@ -2023,7 +2025,7 @@ class xvg_rama(Command):
             "outfig": self.parm.output,
             "noshow": self.parm.noshow,
         }
-        dispatch_visualizer(
+        figure = dispatch_visualizer(
             self.parm,
             {
                 "matplotlib": RamachandranMatplotlib,
@@ -2037,3 +2039,9 @@ class xvg_rama(Command):
             ),
             finalize=False,
         )
+        if self.parm.output:
+            effective_outfig = getattr(figure, "effective_outfig", None)
+            if isinstance(effective_outfig, (str, os.PathLike)):
+                Trace.set_anchor(effective_outfig)
+            else:
+                Trace.set_anchor(self.parm.output)

@@ -19,6 +19,16 @@ if base not in sys.path:
     sys.path.insert(0, base)
 
 from utils import log
+import Trace
+
+
+def _resolve_savefig_path(outfig: str) -> str:
+    """Mirror matplotlib's implicit default-format suffix for extensionless paths."""
+    if outfig and os.path.splitext(outfig)[1] == "":
+        fmt = str(plt.rcParams.get("savefig.format", "png") or "png").lstrip(".")
+        if fmt:
+            return f"{outfig}.{fmt}"
+    return outfig
 
 
 class ParentMatplotlib(log):
@@ -60,15 +70,22 @@ class ParentMatplotlib(log):
         """
         plt.tight_layout()
         if outfig is not None and outfig != "":
-            if os.path.exists(outfig):
+            original_outfig = outfig
+            resolved_outfig = _resolve_savefig_path(outfig)
+            display_outfig = original_outfig
+            if Trace.output_exists(resolved_outfig):
                 time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
-                new_outfig = f'{".".join(outfig.split(".")[:-1])}_{time_info}.{outfig.split(".")[-1]}'
-                self.warn(
-                    f"{outfig} is already in current directory, save to {new_outfig} for instead."
+                new_outfig, _ = Trace.unique_timestamped_output(
+                    resolved_outfig, time_info
                 )
-                outfig = new_outfig
-            self.figure.savefig(outfig)
-            self.info(f"save figure to {outfig} successfully")
+                self.warn(
+                    f"{resolved_outfig} is already in current directory, save to {new_outfig} for instead."
+                )
+                resolved_outfig = new_outfig
+                display_outfig = new_outfig
+            Trace.register_output(resolved_outfig)
+            self.figure.savefig(resolved_outfig)
+            self.info(f"save figure to {display_outfig} successfully")
         if noshow == False:
             plt.show()
 
@@ -540,6 +557,54 @@ class RamachandranMatplotlib(ParentMatplotlib):
         outliers = kwargs["outliers"]
         rama_pref_values = kwargs["rama_pref_values"]
         rama_preferences = kwargs["rama_preferences"]
+        requested_outfig = kwargs["outfig"]
+        noshow = kwargs["noshow"]
+        keys = [
+            key
+            for key in ["General", "GLY", "Pre-PRO", "PRO"]
+            if len(normals[key]["phi"]) + len(outliers[key]["phi"]) > 0
+        ]
+        self.effective_outfig = None
+        effective_outfig = requested_outfig
+        legacy_naming = True
+        if requested_outfig is not None:
+            def legacy_outputs(base):
+                return [
+                    base.split(".")[0] + "_" + key + ".png" for key in keys
+                ]
+
+            def collision_outputs(base):
+                stem = os.path.splitext(base)[0]
+                return [f"{stem}_{key}.png" for key in keys]
+
+            legacy_planned = legacy_outputs(requested_outfig)
+            if Trace.output_exists(requested_outfig) or any(
+                Trace.output_exists(path) for path in legacy_planned
+            ):
+                legacy_naming = False
+                time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
+                root, ext = os.path.splitext(requested_outfig)
+                count = 1
+                while True:
+                    suffix = (
+                        f"_{time_info}" if count == 1 else f"_{time_info}_{count}"
+                    )
+                    candidate = (
+                        f"{root}{suffix}{ext}" if ext else f"{requested_outfig}{suffix}"
+                    )
+                    planned = collision_outputs(candidate)
+                    if not (
+                        Trace.output_exists(candidate)
+                        or any(Trace.output_exists(path) for path in planned)
+                    ):
+                        break
+                    count += 1
+                self.warn(
+                    f"{requested_outfig} is already in current directory, "
+                    f"save to {candidate} for instead."
+                )
+                effective_outfig = candidate
+            self.effective_outfig = effective_outfig
         for key in ["General", "GLY", "Pre-PRO", "PRO"]:
             if len(normals[key]["phi"]) + len(outliers[key]["phi"]) == 0:
                 continue
@@ -577,17 +642,14 @@ class RamachandranMatplotlib(ParentMatplotlib):
             plt.title(title)
 
             plt.tight_layout()
-            outfig = kwargs["outfig"]
-            noshow = kwargs["noshow"]
-            if outfig is not None:
-                if os.path.exists(outfig):
-                    time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
-                    new_outfig = f'{".".join(outfig.split(".")[:-1])}_{time_info}.{outfig.split(".")[-1]}'
-                    self.warn(
-                        f"{outfig} is already in current directory, save to {new_outfig} for instead."
+            if effective_outfig is not None:
+                if legacy_naming:
+                    outfig = effective_outfig.split(".")[0] + "_" + key + ".png"
+                else:
+                    outfig = (
+                        os.path.splitext(effective_outfig)[0] + "_" + key + ".png"
                     )
-                    outfig = new_outfig
-                outfig = outfig.split(".")[0] + "_" + key + ".png"
+                Trace.register_output(outfig)
                 self.figure.savefig(outfig)
                 self.info(f"save figure to {outfig} successfully")
             if noshow == False:

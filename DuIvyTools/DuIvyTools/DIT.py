@@ -21,6 +21,7 @@ from Commands.xvgCommands import *
 from cli_schema import COMMANDS, format_command_index, rejected_flags
 from utils import Parameters, log
 from version import __version__
+import Trace as dit_trace
 
 #: ``multipart`` is the import name of the ``python-multipart`` distribution:
 #: Starlette parses the ``POST /api/upload`` body with it, and a missing package
@@ -126,29 +127,51 @@ Have a good day !
                 )
 
         ## try to run DIT
-        pre_dispatched = False
+        with dit_trace.start(sys.argv[1], sys.argv[1:]) as trace:
+            try:
+                pre_dispatched = False
 
-        def pre_dispatch(parm: Parameters) -> None:
-            nonlocal pre_dispatched
-            pre_dispatched = True
-            if parm.cmd not in self.cmds:
-                self.usage_error(
-                    f"{parm.cmd} is not available. DIT supports commands as below: \n"
-                    + self.cmds_infos
-                )
-            self.reject_unsupported_flags(parm)
+                def pre_dispatch(parm: Parameters) -> None:
+                    nonlocal pre_dispatched
+                    pre_dispatched = True
+                    if parm.cmd not in self.cmds:
+                        self.usage_error(
+                            f"{parm.cmd} is not available. DIT supports commands as below: \n"
+                            + self.cmds_infos
+                        )
+                    self.reject_unsupported_flags(parm)
 
-        parm = Parameters(pre_dispatch=pre_dispatch)
-        if not pre_dispatched:
-            if parm.cmd not in self.cmds:
-                self.usage_error(
-                    f"{parm.cmd} is not available. DIT supports commands as below: \n"
-                    + self.cmds_infos
-                )
-            self.reject_unsupported_flags(parm)
-        cmd = self.classes.get(parm.cmd, None)
-        cmd = cmd(parm)
-        cmd()
+                parm = Parameters(pre_dispatch=pre_dispatch)
+                if not pre_dispatched:
+                    if parm.cmd not in self.cmds:
+                        self.usage_error(
+                            f"{parm.cmd} is not available. DIT supports commands as below: \n"
+                            + self.cmds_infos
+                        )
+                    self.reject_unsupported_flags(parm)
+                dit_trace.set_inputs(parm.input)
+                dit_trace.set_requested(parm.output, getattr(parm, "csv", None))
+                cmd = self.classes.get(parm.cmd, None)
+                cmd = cmd(parm)
+                cmd()
+            except SystemExit as exc:
+                code = exc.code
+                if code is None:
+                    code = 0
+                elif not isinstance(code, int):
+                    code = 1
+                trace.exit_code = code
+                if code != 0:
+                    trace.record_exception(exc)
+                raise
+            except BaseException as exc:
+                trace.exit_code = 1
+                trace.record_exception(exc)
+                raise
+            else:
+                trace.exit_code = 0
+            finally:
+                trace.finalize()
 
     def reject_unsupported_flags(self, parm: Parameters) -> None:
         """Refuse options the chosen command never reads.

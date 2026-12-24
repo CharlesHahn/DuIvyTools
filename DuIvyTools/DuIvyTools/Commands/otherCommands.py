@@ -23,6 +23,7 @@ from FileParser.ndxParser import NDX
 from FileParser.xpmParser import XPM
 from FileParser.xvgParser import XVG
 from utils import Parameters
+import Trace
 
 
 class mdp_gen(Command):
@@ -315,6 +316,7 @@ class dccm_ascii(Command):
             )
         if len(self.parm.input) > 1:
             self.warn(f"only the first file {self.parm.input[0]} will be used")
+        Trace.set_inputs([self.parm.input[0]])
         if not self.parm.output:
             self.error("you must specify a XPM file for output")
         if not os.path.exists(self.parm.input[0]):
@@ -407,6 +409,7 @@ class dssp(Command):
             )
         if len(self.parm.input) > 1:
             self.warn(f"only the first file {self.parm.input[0]} will be used")
+        Trace.set_inputs([self.parm.input[0]])
         if not os.path.exists(self.parm.input[0]):
             self.error(f"no {self.parm.input[0]} in current directory")
         datafile: str = self.parm.input[0]
@@ -416,17 +419,35 @@ class dssp(Command):
         outxpm: str = f"{outname}.xpm"
         outxvg_sc: str = f"{outname}_sc.xvg"
         outxvg_res: str = f"{outname}_residue.xvg"
-        if any(os.path.exists(file) for file in (outxpm, outxvg_sc, outxvg_res)):
+        virtual_anchor = (
+            self.parm.output
+            if self.parm.output
+            and self.parm.output not in (outxpm, outxvg_sc, outxvg_res)
+            else None
+        )
+
+        def virtual_anchor_name(base):
+            if virtual_anchor is None:
+                return None
+            _, ext = os.path.splitext(virtual_anchor)
+            return f"{base}{ext}" if ext else base
+
+        if any(Trace.output_exists(file) for file in (outxpm, outxvg_sc, outxvg_res)) or (
+            virtual_anchor is not None and Trace.output_exists(virtual_anchor)
+        ):
             time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
             new_base = f"{outname}_{time_info}"
             count = 1
             while any(
-                os.path.exists(file)
+                Trace.output_exists(file)
                 for file in (
                     f"{new_base}.xpm",
                     f"{new_base}_sc.xvg",
                     f"{new_base}_residue.xvg",
                 )
+            ) or (
+                virtual_anchor is not None
+                and Trace.output_exists(virtual_anchor_name(new_base))
             ):
                 count += 1
                 new_base = f"{outname}_{time_info}_{count}"
@@ -438,10 +459,17 @@ class dssp(Command):
                 (outxvg_sc, new_xvg_sc),
                 (outxvg_res, new_xvg_res),
             ):
-                if os.path.exists(old_file):
+                if Trace.output_exists(old_file):
                     self.warn(
                         f"{old_file} is already in current directory, save to {new_file} for instead."
                     )
+            if virtual_anchor is not None:
+                new_anchor = virtual_anchor_name(new_base)
+                if Trace.output_exists(virtual_anchor):
+                    self.warn(
+                        f"{virtual_anchor} is already in current directory, save to {new_anchor} for instead."
+                    )
+                Trace.set_anchor(new_anchor)
             outxpm, outxvg_sc, outxvg_res = new_xpm, new_xvg_sc, new_xvg_res
 
         ## the note infos were get from https://github.com/gromacs/gromacs/blob/main/src/gromacs/trajectoryanalysis/modules/dssp.cpp#L220
@@ -539,6 +567,7 @@ class dssp(Command):
         else:
             xpm.xaxis = [i for i in range(0, xpm.width * self.parm.dt, self.parm.dt)]
         ## save xpm
+        Trace.register_output(outxpm)
         xpm.save(outxpm)
 
         ## dssp_sc
@@ -566,6 +595,7 @@ class dssp(Command):
         SSpr: List[str] = [f"{t/sum(Totals):6.2f}" for t in Totals]
         xvg_sc.comments_tail += "# Totals " + " ".join([f"{t:6}" for t in Totals])
         xvg_sc.comments_tail += "\n# SS pr. " + " ".join(SSpr)
+        Trace.register_output(outxvg_sc)
         xvg_sc.save(outxvg_sc)
 
         ## dssp_residue
@@ -593,6 +623,7 @@ class dssp(Command):
         SSpr: List[str] = [f"{t/sum(Totals):6.2f}" for t in Totals]
         xvg_res.comments_tail += "# Totals " + " ".join([f"{t:6}" for t in Totals])
         xvg_res.comments_tail += "\n# SS pr. " + " ".join(SSpr)
+        Trace.register_output(outxvg_res)
         xvg_res.save(outxvg_res)
 
         infos = """
@@ -653,6 +684,10 @@ class ndx_add(Command):
             outname = self.parm.output
         else:
             outname = "dit_index.ndx"
+        if not self.parm.input:
+            Trace.set_inputs([])
+        else:
+            Trace.set_inputs([self.parm.input[0]])
         outname = self.check_output_exist(outname)
         if self.parm.input is None:
             ndx = NDX(outname, new_file=True)
@@ -713,6 +748,10 @@ class ndx_split(Command):
             outname = self.parm.output
         else:
             outname = "dit_index.ndx"
+        if not self.parm.input:
+            Trace.set_inputs([])
+        else:
+            Trace.set_inputs([self.parm.input[0]])
         outname = self.check_output_exist(outname)
         if self.parm.input is None:
             ndx = NDX(outname, new_file=True)

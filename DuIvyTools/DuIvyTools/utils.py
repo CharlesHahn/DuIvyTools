@@ -12,6 +12,8 @@ from typing import Callable, List, Optional
 
 from colorama import Back, Fore, Style
 
+import Trace
+
 
 class DITError(SystemExit):
     """A command level failure.
@@ -50,12 +52,14 @@ class log(object):
         self.logger.info(Fore.GREEN + f"{time_info}\nInfo -> {msg}" + Style.RESET_ALL)
 
     def warn(self, msg):
+        Trace.record_warning(msg)
         time_info = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
         self.logger.warning(
             Fore.YELLOW + f"{time_info}\nWarning -> {msg}" + Style.RESET_ALL
         )
 
     def error(self, msg):
+        Trace.record_error(msg)
         time_info = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
         self.logger.error(
             Fore.WHITE + Back.RED + f"{time_info}\nError -> {msg}" + Style.RESET_ALL
@@ -64,6 +68,7 @@ class log(object):
 
     def usage_error(self, msg):
         """Report a command line usage error and exit with status 2."""
+        Trace.record_error(msg)
         print(f"Error -> {msg}", file=sys.stderr)
         raise DITError(msg, 2)
 

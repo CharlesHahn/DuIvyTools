@@ -19,6 +19,7 @@ if base not in sys.path:
     sys.path.insert(0, base)
 
 from utils import log
+import Trace
 
 
 class ParentPlotly(log):
@@ -134,15 +135,19 @@ class ParentPlotly(log):
             self.error(
                 "plotly engine only writes .html files; please use a .html suffix"
             )
-        if os.path.exists(outfig):
+        if Trace.output_exists(outfig):
             root, suffix = os.path.splitext(outfig)
-            new_outfig = (
-                f"{root}_{time.strftime('%Y%m%d%H%M%S', time.localtime())}{suffix}"
-            )
+            time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
+            new_outfig = f"{root}_{time_info}{suffix}"
+            count = 2
+            while Trace.output_exists(new_outfig):
+                new_outfig = f"{root}_{time_info}_{count}{suffix}"
+                count += 1
             self.warn(
                 f"{outfig} is already in current directory, save to {new_outfig} for instead."
             )
             outfig = new_outfig
+        Trace.register_output(outfig)
         self.figure.write_html(outfig, include_plotlyjs=True, auto_open=False)
         self.info(f"save figure to {outfig} successfully")
         return outfig
@@ -589,6 +594,42 @@ class RamachandranPlotly(ParentPlotly):
                 self.error(
                     "plotly engine only writes .html files; please use a .html suffix"
                 )
+        self.effective_outfig = None
+        effective_outfig = outfig
+        keys = [
+            key
+            for key in ["General", "GLY", "Pre-PRO", "PRO"]
+            if len(normals[key]["phi"]) + len(outliers[key]["phi"]) > 0
+        ]
+        if outfig is not None and outfig != "":
+            def planned_outputs(base):
+                stem = os.path.splitext(base)[0]
+                return [f"{stem}_{key}.html" for key in keys]
+
+            if Trace.output_exists(outfig) or any(
+                Trace.output_exists(path) for path in planned_outputs(outfig)
+            ):
+                root, suffix = os.path.splitext(outfig)
+                time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
+                count = 1
+                while True:
+                    tag = f"_{time_info}" if count == 1 else f"_{time_info}_{count}"
+                    candidate = f"{root}{tag}{suffix}"
+                    if not (
+                        Trace.output_exists(candidate)
+                        or any(
+                            Trace.output_exists(path)
+                            for path in planned_outputs(candidate)
+                        )
+                    ):
+                        break
+                    count += 1
+                self.warn(
+                    f"{outfig} is already in current directory, "
+                    f"save to {candidate} for instead."
+                )
+                effective_outfig = candidate
+            self.effective_outfig = effective_outfig
         for key in ["General", "GLY", "Pre-PRO", "PRO"]:
             self.figure = go.Figure()
             if len(normals[key]["phi"]) + len(outliers[key]["phi"]) == 0:
@@ -651,8 +692,8 @@ class RamachandranPlotly(ParentPlotly):
             if kwargs["y_precision"] is not None:
                 self.figure.update_layout(yaxis_tickformat=f".{kwargs['y_precision']}f")
 
-            if outfig is not None and outfig != "":
-                stem = os.path.splitext(outfig)[0]
+            if effective_outfig is not None and effective_outfig != "":
+                stem = os.path.splitext(effective_outfig)[0]
                 self.save_html(f"{stem}_{key}.html")
             if noshow == False:
                 self.figure.show()

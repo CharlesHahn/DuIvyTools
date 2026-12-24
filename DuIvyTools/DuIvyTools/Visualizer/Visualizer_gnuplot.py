@@ -17,6 +17,7 @@ if base not in sys.path:
     sys.path.insert(0, base)
 
 from utils import log
+import Trace
 
 ## TODO maybe re-construction is needed for this module
 ## Gnuplot should support the functions like: plt.scatter() plt.lines(), plt.imshow()
@@ -480,7 +481,21 @@ class ParentGnuplot(log):
 
     def dump(self) -> None:
         """dump gnuplot input scripts into a input file"""
+        if Trace.output_exists(self.gpl_file):
+            root, ext = os.path.splitext(self.gpl_file)
+            time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
+            new_gpl = f"{root}_{time_info}{ext}"
+            count = 2
+            while Trace.output_exists(new_gpl):
+                new_gpl = f"{root}_{time_info}_{count}{ext}"
+                count += 1
+            self.warn(
+                f"{self.gpl_file} is already in current directory, "
+                f"save to {new_gpl} for instead."
+            )
+            self.gpl_file = new_gpl
         gpl = self.gnuplot.dump2str()
+        Trace.register_output(self.gpl_file)
         with open(self.gpl_file, "w") as fo:
             fo.write(gpl)
         self.info(f"temporarily dump gnuplot scripts to {self.gpl_file}")
@@ -532,16 +547,24 @@ class ParentGnuplot(log):
             noshow (bool): True for not delete the gnuplot scripts file
         """
         if outfig is not None:
-            if os.path.exists(outfig):
+            if Trace.output_exists(outfig):
                 time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
-                new_outfig = f'{".".join(outfig.split(".")[:-1])}_{time_info}.{outfig.split(".")[-1]}'
+                new_outfig, _ = Trace.unique_timestamped_output(outfig, time_info)
                 self.warn(
                     f"{outfig} is already in current directory, save to {new_outfig} for instead."
                 )
                 outfig = new_outfig
             self.outfig = outfig
+        elif Trace.output_exists(self.outfig):
+            time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
+            new_outfig, _ = Trace.unique_timestamped_output(self.outfig, time_info)
+            self.warn(
+                f"{self.outfig} is already in current directory, save to {new_outfig} for instead."
+            )
+            self.outfig = new_outfig
         self.gnuplot.outfig = self.outfig
         if not noshow:
+            Trace.register_output(self.outfig)
             self.run()
             # self.dump()
             # self.run_file()

@@ -385,6 +385,46 @@ options:
 
 
 
+## 自动 `.dit` 追溯文件
+
+DIT 会为每次实际写出至少一个输出文件的命令自动生成一个与主输出同目录的 `<主输出>.dit` 追溯文件，不需要新增任何命令行参数，也不会改变命令原有的 stdout、stderr、产物内容、产物文件名或退出码。该行为在 CLI 和 `dit web` 工作台（通过子进程调用 `DIT.py`）中一致；直接在 Python 中构造并调用命令类不在此生命周期内，不会生成 `.dit`。没有实际写出任何输出文件时（例如纯 stdout 输出、`xvg_ave --json` 不带 `-o`、`-ns` 且没有 `-o`、plotext 引擎传入 `-o` 等）不会生成 `.dit`。
+
+**主输出与文件名**：优先使用实际写出的 `-o` 文件；否则使用实际写出的 `--csv` 文件；否则使用第一个实际写出的输出文件（默认输出文件）。`.dit` 文件名是主输出完整文件名后追加 `.dit`（不是替换扩展名），位于主输出同目录。多输出命令（如 `dssp` 的三个文件、同时写图和 CSV、`xvg_rama` 的多张分类图）会把所有实际写出的输出按顺序列入 `outputs[]`，主输出排第一。`xvg_rama` 的 `-o` 只是派生图名的基名前缀，本身不一定会写出文件，因此以请求的 `-o` 路径为锚点生成同目录的 `<请求的 -o>.dit`，`outputs[0]` 仍为第一张实际写出的图；plotly 自动补全的 `.html` 后缀也会体现到实际输出路径与锚点中。
+
+**重名成对保护**：目标输出或其 `.dit` 任一已存在时，输出与 `.dit` 会成对使用现有的时间戳基名规则（`%Y%m%d%H%M%S` 本地时间）避让，不会覆盖旧文件或旧 `.dit`。`dssp` 的多个输出共享同一个新基名并保留计数后缀；`xvg_rama` 的多张派生图共享新的带时间戳的基名。原有的输出重名 `Warning -> ...` 文案保持不变。
+
+**`.dit` 内容**：严格 JSON（UTF-8、2 空格缩进、末尾换行；不含 NaN/Infinity 或非 JSON 类型），字段顺序固定：
+
+```json
+{
+  "schema_version": 1,
+  "kind": "dit.trace",
+  "run_id": "uuid4",
+  "created_at": "2026-12-23T16:51:05Z",
+  "dit_version": "0.8.0",
+  "git_commit": "full git HEAD or null",
+  "git_dirty": true,
+  "command": "xvg_show",
+  "argv": ["xvg_show", "-f", "input.xvg", "-ns", "-o", "out.png"],
+  "cwd": "/absolute/path",
+  "inputs": [{"path": "/absolute/path/input.xvg", "size": 123, "sha256": "64 lowercase hex"}],
+  "outputs": [{"path": "/absolute/path/out.png", "size": 456, "sha256": "64 lowercase hex"}],
+  "result": {"status": "success", "exit_code": 0, "warnings": [], "errors": []},
+  "environment": {"python": "3.12.0", "platform": "Linux-x86_64"}
+}
+```
+
+- `schema_version` 固定为 `1`；`kind` 固定为 `dit.trace`；`run_id` 为 UUID v4；`created_at` 为 UTC 秒级时间（如 `2026-12-23T16:51:05Z`）；`dit_version` 为 DIT 版本；`git_commit` / `git_dirty` 从 DIT 模块所在仓库只读获取，仓库或 git 不可用时为 `null`。
+- `command` 为命令名；`argv` 为从命令名开始的原始 `sys.argv[1:]` token（保留相对路径写法）；`cwd` 为执行时绝对规范路径；所有 `inputs[].path` 与 `outputs[].path` 都用 `os.path.abspath` 规范化（解析相对路径与 `..`，不强制解析符号链接）。
+- `inputs` 只记录命令实际读取的输入文件（首次出现顺序去重；`xvg_ave_bar` 的分组列表会被展平），每项含 `size` 与流式计算的小写 `sha256`；无文件输入为 `[]`。`outputs` 只记录本次实际写出的文件（按实际路径，包含重名改名、plotly 自动 `.html`、`xvg_rama` 派生名、`dssp` 多文件等），按主输出优先排序，不包含 `.dit` 自身。
+- `result.status` 为 `success` 或 `failure`；`exit_code` 为实际退出码；`warnings` / `errors` 收集命令执行期间 `Warning ->` / `Error ->` 日志的纯文本（去除时间戳、ANSI 色码和 `Warning ->` / `Error ->` 前缀，保留顺序；同一错误不因 `log.error` 和异常重复记录）；成功时 `errors` 为 `[]`。命令在已写出至少一个输出文件后失败（命令级错误、未捕获异常或非 0 退出）时仍会写出 `.dit`，`status` 为 `failure`、`exit_code` 为实际退出码、`errors` 记录错误文本；退出码与异常传播不变。
+- `environment` 记录 `python`（`platform.python_version()`）和 `platform`（`<system>-<machine>`，如 `Linux-x86_64`）。
+- `-eg gnuplot -ns` 不写图片，而是写出 `DIT_gnuplot_script_<timestamp>.gnu` 脚本；该脚本属于实际输出，会列入 `outputs[]` 并参与主输出选择（没有实际写出的 `-o`/`--csv` 文件时以第一个实际输出为锚，`-o` 指定的图片未写出时不会仅凭 `-o` 生成 `.dit`；`xvg_rama` 仍是上述按请求 `-o` 路径锚定的例外）。
+- `.dit` 采用同目录临时文件加原子替换写入，避免留下半截损坏文件；写入失败只在 `stderr` 打印警告，不改变命令的退出码、异常或产物。
+- `dit web` 工作台的每个任务运行目录也会因同一命令生命周期自动出现 `.dit` 文件，无需额外 Web 参数。
+
+
+
 ## 命令详情
 
 每一个命令的详细信息、可用参数、使用示例都可以通过`dit <command> -h`获得，比如：
