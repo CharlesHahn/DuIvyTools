@@ -17,6 +17,8 @@
 
 > **用户裁决：设计特性与范围冻结（2026-12-21）**：A4-1～A4-4（`xvg_ave` 含 X 列、NaN/单行数据、`xvg_ave_bar` 副本间 SE、负 `-b/-e/-dt` 倒序切片）均为有意设计/合理方法学行为，**不修改、不再作为 bug 讨论**；Phase 2 其余项经用户裁定均为设计特性/不修复（如 `-c -1` 倒数第一列为设计语言）；§12.4 新科学能力提案全部否决/搁置。详见 **§21**。（**A5 `--json` 后续已获用户批准并于 2026-12-22 实施**，见 **§22**。）
 
+> **用户裁决：MCP 永久否决；`.dit` 追溯文件已实施（2026-12-24）**：用户明确“**永远不会做 MCP，MCP 永远不如 CLI 程序好**”，`dit mcp` 从路线图**永久移除**，后续任何计划不得再提出；图片 metadata 内嵌路线同样否决，改为**每命令自动生成 `<主输出>.dit` 追溯 sidecar**（per-command、无新参数、绝对路径、SHA-256），实现 commit `3071f4f` 已推送、CI 全绿；详见 **§23**。
+
 > **给未来读者的提示**：§14「删除与冻结清单」中 plotext、gnuplot 等条目**尚未获得采用**。2026-12-16 用户明确表示不赞成删除这些功能，因此该清单只作为讨论稿；未经用户确认，不得据此删除任何代码。
 
 ---
@@ -32,6 +34,7 @@
 - 想知道 Phase 2（A3/A2）对抗性审查、返工与残余项：读 **§20**（2026-12-21 追加）。
 - 想知道用户确认的设计特性、Phase 2 冻结范围与被否决的新能力提案：读 **§21**（2026-12-21 追加）。
 - 想知道 A5 `--json` 的用户裁决、schema、实现与验证：读 **§22**（2026-12-22 追加）。
+- 想知道 MCP 永久否决与 `.dit` 自动追溯文件的设计/实现：读 **§23**（2026-12-24 追加）。
 - 标记约定：**【复核】** = 主审亲自读码确认；**【子审计】** = 子审计给出、主审未逐条重读；**【推断】** = 由代码推断但未运行验证；**【未验证】** = 明确未验证的事项。
 
 ---
@@ -827,6 +830,8 @@ params = (
 | 2026-12-21 | **用户裁决：Phase 2 其余项均不修复、范围冻结** | `-c -1` 倒数第一列为设计语言；C-07/C-08/C-09/C-11～C-14、S-03～S-13、E 系列渲染/安全细节等不再作为 bug/待办；§20.5 预存项亦不再反复提示；详见 §21.2 |
 | 2026-12-21 | **新科学能力提案全部否决/搁置；A5 待议** | `xvg_fes`、`xvg_rep` 否决；`panel` 暂缓；`--stamp` 不需要；项目成熟需克制，不再主动提议；A5 `--json` 待用户思考，暂不推进；详见 §21.3 |
 | 2026-12-22 | **A5 裁决与实施：`--json` 仅输出 stdout** | 用户确认：仅 `xvg_ave`/`xvg_ave_bar` 支持 `--json`；JSON 直接输出 stdout，不通过 `-o` 写文件；`-o`/`--csv`/`-ns`/绘图/默认文本表不变；实现 commit `83df521` 已推送，CI run `51007027882` 全绿；详见 §22 |
+| 2026-12-24 | **用户裁决：MCP 永久否决；图片 metadata 路线否决** | 用户明确“永远不会做 MCP，MCP 永远不如 CLI 程序好”，`dit mcp` 从一切路线图永久移除；改图片元数据的追溯路线同样否决（易被剥离、改变文件字节、跨格式不一致）；详见 §23.1 |
+| 2026-12-24 | **`.dit` 自动追溯文件实施** | 每命令执行且实际写出≥1 个输出文件时，自动在主输出同目录写 `<主输出>.dit`（严格 JSON schema v1：绝对路径、SHA-256、argv/cwd、结果/告警/错误、版本/git/环境）；无输出不生成、无新 CLI 参数、不改既有产物/退出码/stdout；实现 commit `3071f4f` 已推送，CI run `51543256194` 全绿；详见 §23 |
 
 ---
 
@@ -946,7 +951,7 @@ params = (
 
 - **发布决策（待用户）**：将 `phase0/engineering` 合并至 `dev`（会触发 RTD 更新为 0.8.0 文档）、打 `v0.8.0` tag、按需发布 PyPI。
 - **Phase 2**：A1 已裁决保持原样（§19）；A3（标准 trailing 含当前帧）与 A2（新增 `-smv SD`/`SE`，`CI` 不变）已获裁决并实施（§20）；A4-1～A4-4 经用户确认为设计特性/合理方法学行为（§21.1）；Phase 2 其余既有语义/渲染项经用户裁定不修复、范围冻结（§21.2）；新能力提案 `xvg_fes`/`xvg_rep`/`panel`/`--stamp` 已否决/搁置（§21.3）；A5 `--json` 已获批准并实施（2026-12-22，§22）；Phase 2 无剩余待办。
-- **Phase 3（agent 原生，5–8 人日）**：JSON Schema、`dit mcp`、`--manifest`、`--dry-run`、batch recipe，并并入 C-10 `--json`。
+- **Phase 3（agent 原生）**：~~JSON Schema、`dit mcp`、`--manifest`、`--dry-run`、batch recipe~~。**2026-12-24 更新**：`dit mcp` 经用户**永久否决**（“永远不会做 MCP”）；C-10 `--json` 已按 §22 实现；追溯已改为 `.dit` 自动 sidecar（§23）；JSON Schema/`--dry-run`/batch recipe 未裁决、未排期，后续需逐项经用户批准后再议。
 - **其他待议**：C-03 输出策略；§14 删除/冻结/合并清单（均未采用，plotext/gnuplot 等保留）。
 
 ---
@@ -1176,6 +1181,67 @@ params = (
 
 - 调研图片内嵌 manifest 时误生成的 3 个未跟踪临时文件（`ext7_rs.err`、`ext7_rs.json`、`search-png-xmp-pub.txt`）经用户 2026-12-22 授权清理；它们曾使从仓库根目录运行 pytest 时 39 个 plotly 测试失败（`Visualizer_plotly` 扫描 cwd 下 `.json`），清理后全量恢复 2854 passed + 1 已知 gnuplot 环境失败。
 - 本次不扩展到其它命令 JSON/JSON Schema/manifest；未来如需另议；A5 已关闭，Phase 2 无剩余待办。
+
+---
+
+## §23 `.dit` 自动追溯文件（2026-12-24）
+
+### 23.1 用户裁决
+
+- **MCP 永久否决**：用户明确“我不喜欢 mcp，也不会做 mcp……我永远不会做 mcp，mcp 永远不如 cli 程序好”。`dit mcp` 从一切路线图**永久移除**，后续审查/开发/agent 不得再提出；本报告 §13/§17.5 原路线图中的该项以此为准。
+- **图片 metadata 路线否决**：不改图片内嵌元数据（平台/工具会剥离、改变文件字节与哈希、跨格式实现不一致）。
+- **采用 sidecar 追溯文件**：每命令执行 → 一个追溯文件；**粒度 per-command**（一次命令的所有输出在同一个 `outputs[]`）；**所有实际写出文件的命令自动生成，不加任何 CLI 参数**；无输出命令不生成。
+- **命名（方案 A）**：`<实际主输出文件名>.dit`（完整文件名追加 `.dit`，不替换扩展名），与主输出同目录；后缀用 `.dit` 而非 `.json`（避免被误当数据文件；内容仍是严格 JSON）。命令+时间戳命名方案被否（从产物反查困难）。
+- **路径必须绝对**（`cwd`/`inputs[].path`/`outputs[].path`，`os.path.abspath` 规范化）；`argv` 保留用户原始 token（相对路径原样）供精确重放。
+- **哈希用 SHA-256**（MD5 可碰撞，被否）；输入/输出均流式计算，小写 64 hex。
+- **失败也留痕**：已写出≥1 个输出后失败仍写 `status="failure"` + 实际退出码 + 错误文本；无输出不写。
+- **重名成对保护**：输出或 `.dit` 任一存在 → 成对沿用既有时间戳改名规则，绝不覆盖旧 `.dit`。
+- **Web 一致**：`dit web` 经同一命令子进程自动获得 `.dit`；**`dit verify` 暂缓**，后续另行设计。
+
+### 23.2 Schema v1（最终版，逐字段经用户批准）
+
+```json
+{
+  "schema_version": 1,
+  "kind": "dit.trace",
+  "run_id": "<uuid4>",
+  "created_at": "<UTC 秒级 ISO 8601，…Z>",
+  "dit_version": "<version.py>",
+  "git_commit": "<40 位或 null>",
+  "git_dirty": "<bool 或 null>",
+  "command": "<命令名>",
+  "argv": ["<sys.argv[1:] 原始 token，从命令名开始>"],
+  "cwd": "<绝对路径>",
+  "inputs": [{"path": "<绝对>", "size": 0, "sha256": "<64 hex>"}],
+  "outputs": [{"path": "<绝对，实际写出>", "size": 0, "sha256": "<64 hex>"}],
+  "result": {"status": "success|failure", "exit_code": 0, "warnings": [], "errors": []},
+  "environment": {"python": "3.12.12", "platform": "Linux-x86_64"}
+}
+```
+
+裁决删除的字段（对抗性审查结论）：`role`/`format`/`primary`（`outputs[0]` 即主输出，路径扩展名自明）、相对路径副本、`hash_algorithm`（字段名自描述）、manifest 自身哈希（自引用）、`mtime`（复制即变）、图片尺寸/像素哈希、解析后参数表（`argv`+版本已可重放）、依赖清单（部分列出反而误导）、`duration`/`finished_at`、签名/C2PA（证书/信任链过重，且整体仍可被剥离）。
+
+### 23.3 实现摘要（commit `3071f4f`）
+
+- 新增 `DuIvyTools/DuIvyTools/Trace.py`：线程局部 `RunTrace`/`TraceContext`，在 `DIT.run` 生命周期内启动/结束；捕获 `log.warn`/`log.error`/`usage_error`（清洗时间戳/ANSI/前缀，错误去重）；流式 SHA-256；git 信息只读获取并缓存（不可得为 `null`）；严格 JSON、固定字段顺序、同目录临时文件+原子替换；写失败仅 stderr 警告。
+- 主输出锚点：实际 `-o` → 实际 `--csv` → 第一个实际输出；`xvg_rama` 锚定请求的 `-o` 路径（`<请求 -o>.dit`，`outputs[0]` 为第一张实际图）；plotly 自动补 `.html`、matplotlib 无后缀自动 `.png` 均按实际输出记录；`dssp` 三文件共享基名并保留计数；gnuplot `-ns` 写出的 `DIT_gnuplot_script_*.gnu` 计为实际输出。
+- 输入审计：`dssp`/`dccm_ascii`/`xvg_rama`/`xpm2csv`/`xpm2dat`/`ndx_add`/`ndx_split` 只记实际使用的首个输入，`xpm_diff`/`xpm_merge` 记前两个，`xvg_ave_bar` 分组展平去重；`mdp_gen`/`show_style` 无文件输入为 `[]`。
+- 行为冻结：除新增 `.dit` 外，命令 stdout/stderr/产物内容/文件名/退出码不变；`xvg_rama` 点号基名保持旧命名（`sub.run.png` → `sub_General.png`/`sub_GLY.png`，manifest 锚点仍 `sub.run.png.dit`），仅碰撞时走安全时间戳基名（实现审查中发现并返工恢复，见 §23.4）；`xvg_ave --json` stdout 保持纯 JSON。
+- 修改文件：`Trace.py`（新增）、`DIT.py`、`utils.py`、`Commands/{Commands,otherCommands,xpmCommands,xvgCommands}.py`、`Visualizer/{Visualizer_matplotlib,Visualizer_terminal,Visualizer_plotly,Visualizer_gnuplot}.py`、`docs/DIT.md`、`docs_en/DIT.md`、skills 两份、`CHANGELOG.md`、`Tests/test_trace_manifest.py`（新增）、`Tests/web/test_web_cli_smoke.py`。
+
+### 23.4 验证与审查
+
+- **主审对抗性审查**：27 命令独立 CLI 矩阵（正常/多输出/失败/重名/无输出/gnuplot/plotly/rama）；26 份独立生成 manifest 逐份校验（字段顺序、严格 JSON、绝对路径、SHA-256/size 与磁盘一致、无 `.dit` 自引用、result 正确）；失败场景（部分输出后失败 → `failure` manifest）、孤儿 `.dit` 碰撞、`xvg_ave_bar --json` stdout 纯净均通过。
+- **审查发现并返工 1 项**：首版实现把 `RamachandranMatplotlib` 的 `split(".")[0]` 派生命名改为 `splitext`，导致 `-o sub.run.png` 的输出名从 `sub_General.png` 变为 `sub.run_General.png`（`xvg_rama` 命名属用户冻结的设计特性）→ 返工恢复旧命名并补回归测试（无碰撞旧公式；碰撞时安全时间戳基名 + splitext 派生），复测通过。
+- **测试**：3.12 全量 `pytest -q --ignore=Tests/browser` → **2879 passed, 1 failed**（唯一为本机既有 gnuplot 环境项）；目标套件 262 passed；3.13 目标 202 passed；`git diff --check` 干净；新增 `Tests/test_trace_manifest.py` 27 项 + Web smoke `.dit` 断言。
+- **CI**：commit `3071f4f feat(trace): write automatic .dit trace manifests beside command outputs`（`83df521..3071f4f`）已推送 `origin/phase0/engineering`；CI run `51543256194` **全绿**（tests 3.11/3.12/3.13 + wheel）。
+- **范围/安全阀**：未改任何科学计算（`calc_ave`/`calc_mvave` 等未动）；无新增依赖；Web 生产代码未改（子进程自然继承）。
+
+### 23.5 遗留
+
+- `dit verify`（按 `.dit` 校验/重跑）按用户指示**暂缓**，后续另行设计；本期只做自动生成。
+- 直接以 Python 构造命令类调用不在 `DIT.run` 生命周期内，不生成 `.dit`（已写入文档）。
+- 发布决策（合并 `dev`/打 `v0.8.0` tag/PyPI）仍待用户：当前 `phase0/engineering` 领先 `dev@55edf66` 28 个提交，`version.py` 已为 0.8.0 但未打 tag。
 
 ---
 
