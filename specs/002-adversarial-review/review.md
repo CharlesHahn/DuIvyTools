@@ -19,6 +19,8 @@
 
 > **用户裁决：MCP 永久否决；`.dit` 追溯文件已实施（2026-12-24）**：用户明确“**永远不会做 MCP，MCP 永远不如 CLI 程序好**”，`dit mcp` 从路线图**永久移除**，后续任何计划不得再提出；图片 metadata 内嵌路线同样否决，改为**每命令自动生成 `<主输出>.dit` 追溯 sidecar**（per-command、无新参数、绝对路径、SHA-256），实现 commit `3071f4f` 已推送、CI 全绿；详见 **§23**。
 
+> **`.dit` 对抗性审查与返工完成（2026-12-30）**：对 `3071f4f` 做三路独立对抗性审查（科学正确性/旧新差分、Python 工程与优雅性、黑盒契约与边界）：科学/数值正确性 **PASS**；工程/契约发现 1 项高、多项中/低（git 来源误记用户项目仓库、`dssp` 锚点矛盾、选项前置 `command`/`argv` 错误、`_match_requested` 错锚 `ps` 样式、`finalize` 静默丢 manifest、`xvg_rama` 点号目录/告警、`utils` 包导入、git 容错/缓存、测试缺口、Web `.dit` 分类、文档精度等）。用户要求修复全部问题；返工 commit `d11603e` 已推送、CI 全绿，测试扩至 56 项 trace 测试，200+ 项验证通过；详见 **§24**。
+
 > **给未来读者的提示**：§14「删除与冻结清单」中 plotext、gnuplot 等条目**尚未获得采用**。2026-12-16 用户明确表示不赞成删除这些功能，因此该清单只作为讨论稿；未经用户确认，不得据此删除任何代码。
 
 ---
@@ -35,6 +37,7 @@
 - 想知道用户确认的设计特性、Phase 2 冻结范围与被否决的新能力提案：读 **§21**（2026-12-21 追加）。
 - 想知道 A5 `--json` 的用户裁决、schema、实现与验证：读 **§22**（2026-12-22 追加）。
 - 想知道 MCP 永久否决与 `.dit` 自动追溯文件的设计/实现：读 **§23**（2026-12-24 追加）。
+- 想知道 `.dit` 对抗性审查发现、返工修复与最终验证：读 **§24**（2026-12-30 追加）。
 - 标记约定：**【复核】** = 主审亲自读码确认；**【子审计】** = 子审计给出、主审未逐条重读；**【推断】** = 由代码推断但未运行验证；**【未验证】** = 明确未验证的事项。
 
 ---
@@ -832,6 +835,7 @@ params = (
 | 2026-12-22 | **A5 裁决与实施：`--json` 仅输出 stdout** | 用户确认：仅 `xvg_ave`/`xvg_ave_bar` 支持 `--json`；JSON 直接输出 stdout，不通过 `-o` 写文件；`-o`/`--csv`/`-ns`/绘图/默认文本表不变；实现 commit `83df521` 已推送，CI run `51007027882` 全绿；详见 §22 |
 | 2026-12-24 | **用户裁决：MCP 永久否决；图片 metadata 路线否决** | 用户明确“永远不会做 MCP，MCP 永远不如 CLI 程序好”，`dit mcp` 从一切路线图永久移除；改图片元数据的追溯路线同样否决（易被剥离、改变文件字节、跨格式不一致）；详见 §23.1 |
 | 2026-12-24 | **`.dit` 自动追溯文件实施** | 每命令执行且实际写出≥1 个输出文件时，自动在主输出同目录写 `<主输出>.dit`（严格 JSON schema v1：绝对路径、SHA-256、argv/cwd、结果/告警/错误、版本/git/环境）；无输出不生成、无新 CLI 参数、不改既有产物/退出码/stdout；实现 commit `3071f4f` 已推送，CI run `51543256194` 全绿；详见 §23 |
+| 2026-12-30 | **`.dit` 对抗性审查与返工完成** | 三路独立审查：科学/数值正确性 PASS，工程/契约/边界 FAIL；用户要求修复全部问题；返工 commit `d11603e` 已推送，CI run `52726940204` 全绿；测试 2911 passed + 1 已知 gnuplot 环境失败，3.13 1506 passed；清理审查临时产物完成；详见 §24 |
 
 ---
 
@@ -1241,7 +1245,63 @@ params = (
 
 - `dit verify`（按 `.dit` 校验/重跑）按用户指示**暂缓**，后续另行设计；本期只做自动生成。
 - 直接以 Python 构造命令类调用不在 `DIT.run` 生命周期内，不生成 `.dit`（已写入文档）。
-- 发布决策（合并 `dev`/打 `v0.8.0` tag/PyPI）仍待用户：当前 `phase0/engineering` 领先 `dev@55edf66` 28 个提交，`version.py` 已为 0.8.0 但未打 tag。
+- 发布决策（合并 `dev`/打 `v0.8.0` tag/PyPI）仍待用户：当前 `phase0/engineering` 领先 `dev@55edf66` 29 个提交（含 `d11603e` 返工），`version.py` 已为 0.8.0 但未打 tag。
+- 2026-12-30 复审返工记录见 **§24**。
+
+---
+
+## §24 `.dit` 自动追溯的对抗性审查与返工（2026-12-30）
+
+### 24.1 审查范围与方法
+
+- **审查对象**：`phase0/engineering@3071f4f`（`.dit` 自动追溯，18 文件）对比基线 `83df521`。
+- **三路独立只读对抗性审查** + 主审复核：
+  1. 科学正确性与旧新差分（27 命令、84 用例；比对产物字节/stdout/stderr/退出码，忽略新增 `.dit`）；
+  2. Python 工程哲学与代码优雅性（`Trace.py` 与全部接入点、测试质量、文档）；
+  3. 黑盒行为契约与边界（触发覆盖、锚点/排序、碰撞、失败、路径、Web、schema）。
+- 审查临时产物置于 gitignored `build/review-dit/`；审查结束经用户授权清理。
+
+### 24.2 审查结论
+
+- **科学/数值正确性：PASS**——27 个命令正常路径的产物内容、CSV/XPM/XVG/DAT/PNG 字节、stdout、退出码与基线一致，仅多出 `.dit`；固定随机种子下渲染一致；Trace 不扰动计算/RNG/读取顺序；72 份差分清单 + 194 份契约清单的 schema/绝对路径/SHA-256/size/字段顺序/严格 JSON 全部通过。
+- **Python 工程与行为契约：FAIL**（中高优先级 findings，均已修复）：
+  - **高**：`Trace._git_root` 向上找 `.git`，DIT 装在用户 git 项目 `.venv` 内时把用户项目 HEAD 记为 `git_commit`、`git_dirty=true`（主审实测）。
+  - **高/中**：`dssp` 的 `virtual_anchor` 与已批准“仅 `xvg_rama` 按请求 `-o` 锚定”的规则/文档矛盾：`dssp -o out` → `out.dit`、`-o run.xvg` → `run.xvg.dit`（实际输出是 `out.xpm`/`run.xpm`）；`_choose_anchor` 硬编码命令名。
+  - **中**：选项写在命令名前（`dit -ns xvg_show ...`，argparse 合法）时 manifest `command="-ns"`、`argv[0]="-ns"`，违反 `command`/`argv` 契约。
+  - **中**：`_match_requested` 正则启发式过度复杂且有死条件/硬编码后缀列表；本地 `ps.mplstyle`（`savefig.format: ps`）时 `-o out --csv data.csv` 错锚到 `data.csv.dit` 而非 `out.ps.dit`。
+  - **中**：`finalize` 输出不可读时静默返回 None 无警告；输入不可读产生 `status:"failure"` + `exit_code:0`；宽泛 `except Exception` 吞掉实现错误。
+  - **中**：`xvg_rama` 碰撞/点号目录问题（旧派生文件碰撞改名与警告指向不存在的基名；带点目录 `sub.dir/run.png` 旧命名写到 cwd 而 manifest 写到请求目录）；plotly 碰撞命名/警告变化。
+  - **中**：`utils.py` 顶层 `import Trace` 破坏 package-qualified 导入（`import DuIvyTools.DuIvyTools.utils` → `ModuleNotFoundError: Trace`）且与 `Trace` 延迟导入 `utils.DITError` 形成概念双向依赖。
+  - **中**：`_git_info` 中 `git status` 超时/失败经外层 `except` 丢弃已取得的 commit；模块级 `_GIT_CACHE` 在长进程使 `git_dirty` 过期且成为测试需 mock 的私有全局状态。
+  - **中**：测试缺口与白盒 mock（`_write_atomic` 整体替换导致无临时文件断言恒真；`fake_call` 手写登记绕过真实失败路径；缺 dssp/选项前置/ps/Rama 点号目录/不可读文件/git 超时/Web `.dit` 等覆盖）。
+  - **低/文档**：无后缀 `-o`（matplotlib/terminal 覆盖/崩溃边界、文本输出碰撞旧 `_<ts>.out` vs 新同名目录 `name_<ts>`）、gnuplot `-ns` 同秒脚本碰撞、本地样式文件未记入 `inputs`、`find_center` 记录未用输入、`-o foo.dit` → `foo.dit.dit`、Web `.dit` 作为 `other` 产物暴露且 Content-Type `application/det`、`cwd` 文档“规范路径”措辞、CHANGELOG/文档“不改变 stdout/stderr”绝对声明与碰撞告警/哈希/manifest 失败警告矛盾。
+
+### 24.3 返工修复（commit `d11603e`）
+
+- **git 来源**：`_git_info(source_file)` 仅当候选 git 仓库真实跟踪 `DuIvyTools/DuIvyTools/Trace.py`（realpath 一致 + `git ls-files --error-unmatch`）时采用；移除 `_GIT_CACHE`；`rev-parse HEAD` 与 `status --porcelain` 分开容错（status 失败保留 commit、`git_dirty=null`；空 commit → `(null,null)`）。venv-in-user-repo 实测 `git_commit: null, git_dirty: null`。
+- **锚点显式化**：删除 `_match_requested` 与命令名硬编码；`RunTrace` 记录 `primary_output` / `requested_output_actual` / `requested_csv_actual`；visualizer `final`（matplotlib/terminal/plotly/gnuplot 实际写出时）登记 primary；`check_output_exist` 登记实际输出并关联请求路径；`_choose_anchor` 仅按 `anchor_override` → `primary_output` → `requested_output_actual` → `requested_csv_actual` → `actuals[0]`。`dssp` 删除虚拟锚点，回退首个实际输出（`-o out` → `out.xpm.dit`，`-o run.xvg` → `run.xpm.dit`）；`xvg_rama` 保持请求 `-o` 锚定（前置设置 anchor，dispatch 后 `effective_outfig` 覆盖）；`ps` 样式实测锚定 `out.ps.dit`。
+- **选项前置**：`command` 始终取 `parm.cmd`；`argv` 保留原始 `sys.argv[1:]` 顺序（可 `dit <argv>` 重放）；文档写明口径。
+- **`finalize`**：拆分为 `_existing_outputs`/`_hash_records`/`_choose_anchor`/`_manifest_path`/`_build_payload`/`_write_atomic`；哈希 `OSError` 只打印 `Warning -> unable to read input/output file <path>: <exc>` 并跳过记录，不写 `errors`、不翻转 `status`，所有输出不可读则返回 None；`errors` 仅来自命令日志/异常；外层异常警告含异常类型；`_write_atomic` 使用 `newline="\n"`。
+- **`xvg_rama`**：legacy matplotlib 命名保留 basename 首点前缀但保留目录（`sub.run.png` → `sub_General.png`/`sub_GLY.png`；`sub.dir/run.png` → `sub.dir/run_General.png`/`sub.dir/run_GLY.png`，manifest 同目录）；碰撞时整体共享时间戳基名，请求冲突保留旧告警句式，仅派生冲突告警指向真实冲突派生文件（`<conflict> is already..., save derived plots with base <candidate> for instead.`）；plotly 无后缀 `-o rama` → `rama.dit`。
+- **导入/依赖**：`utils.py`/`Trace.py` 加入包路径插入块；`Trace` 顶层 `from version import __version__`；`record_exception` 不再导入 `utils.DITError`（用 `SystemExit.message` 提取）；package-qualified 导入实测通过。
+- **代码打磨**：共享 `prepare_savefig_output`（matplotlib/terminal）；plotly `save_html`、gnuplot `dump`/`final` 使用统一 `paired_output_exists`/`unique_timestamped_output`；gnuplot 脚本碰撞用 `_2`/`_3` 计数；`TraceContext` 去 `_popped`；`_clean_message` 逐行清洗；`unique_timestamped_output` 返回 `str`；`output_exists` 更名 `paired_output_exists`；本地 `.mplstyle`/`.gpstyle`/`.json` 模板实际加载时登记 `inputs`；`find_center` 记录实际使用的首个 gro/ndx。
+- **Web**：`.dit` 归入 `ARTIFACT_TEXT_SUFFIXES`（`kind="text"`）；`_EXTRA_MEDIA_TYPES[".dit"] = "application/json"`；文档说明结果面板 Files 可下载。
+- **文档/技能/CHANGELOG**：取消绝对“不改 stdout/stderr”声明，准确说明正常无碰撞路径不变、冲突成对改名并告警（相对旧版有意更安全）、哈希/manifest 失败仅 stderr 警告；补充 dssp 通用锚点、`xvg_rama` 唯一例外、plotly/matplotlib 后缀锚点、`inputs` 含本地样式、`cwd` 为 `os.path.abspath` 不解析符号链接、`-o foo.dit` → `foo.dit.dit`、无后缀文本碰撞、gnuplot `_2`、git null 语义等。
+- **测试**：`Tests/test_trace_manifest.py` 25 → **56 项**；新增 git 5 项、dssp 锚点、选项前置、`ps` 样式、Rama 点号目录/派生冲突、plotly 无后缀/碰撞、本地样式 inputs、输出/输入不可读、真实 `_write_atomic` 失败清理、无后缀文本碰撞、gnuplot `_2`、`-o foo.dit`、package 导入、`_clean_message` 参数化等；`Tests/web/test_web_core.py` 补 `.dit` 文本分类；`Tests/web/test_web_routes.py` 补 `.dit` 列表与 `application/json` 下载。
+
+### 24.4 最终验证与清理
+
+- **测试**：3.12 全量 `pytest -q --ignore=Tests/browser` → **2911 passed, 1 failed**（唯一为本机既有 gnuplot 环境项）；3.13 目标（trace/science_baseline/doc_consistency/web_core/web_cli_smoke/web_routes）→ **1506 passed**；最终文档/trace/web_core 复核 1209 passed；`git diff --check` 干净。
+- **独立探针（主审）**：venv-in-user-repo `git_commit/git_dirty=null`；dev 仓库 `git_commit` 与 HEAD 一致；`dssp -o out`→`out.xpm.dit`、`-o run.xvg`→`run.xpm.dit`；选项前置 `command="xvg_show"`、`argv[0]="-ns"`；`ps.mplstyle`→`out.ps.dit`；Rama 点号 basename/点号目录/plotly 无后缀/派生冲突告警真实；缺第二输入 failure manifest `errors` 仅命令错误；`show_style` 无 `-o` 写默认文件并生成 `.dit`、`mdp_gen` 无输出不生成；package-qualified 导入成功。
+- **CI**：commit `d11603e fix(trace): harden .dit anchoring, git provenance and manifest errors`（`3071f4f..d11603e`）已推送 `origin/phase0/engineering`；CI run `52726940204` **全绿**（tests 3.11/3.12/3.13 + wheel）。
+- **范围/安全阀**：仅 trace 实现/测试/文档/Web 分类改动（20 文件）；未改任何科学计算/默认数值；无新增依赖；`dev@55edf66` 未动（当前领先 29 个提交）。
+- **清理（用户授权）**：已删除仓库根审查探针误生成 `atomic/`（3 文件）、`build/review-dit/`（约 13GB）、`build/fix-dit/`（约 102MB）；工作树无未跟踪文件；与本轮无关的旧 `build/review-*`（phase0/1/2 等）与 `build/ci313` 测试环境保留。
+
+### 24.5 遗留
+
+- `dit verify` 仍按用户指示暂缓；`docs/web.md`/`docs_en/web.md` 未改（本轮 writeScopes 外；`.dit` Web 行为已写入 DIT 手册与技能）。
+- 发布决策（合并 `dev` / 打 `v0.8.0` tag / PyPI）仍待用户。
+- 既有本机 gnuplot 环境测试失败（`TestGnuplotExecution::test_run_file_creates_output`）与 trace 无关，未处理。
 
 ---
 
