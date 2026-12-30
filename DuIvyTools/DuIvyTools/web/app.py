@@ -2023,6 +2023,7 @@ _EXTRA_MEDIA_TYPES: dict[str, str] = {
     ".webp": "image/webp",
     ".avif": "image/avif",
     ".pgf": "application/x-tex",
+    ".dit": "application/json",
 }
 
 

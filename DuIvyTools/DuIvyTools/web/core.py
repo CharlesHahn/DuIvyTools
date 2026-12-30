@@ -136,7 +136,7 @@ ARTIFACT_DOCUMENT_SUFFIXES: frozenset[str] = frozenset(
 ARTIFACT_HTML_SUFFIXES: frozenset[str] = frozenset({".html"})
 ARTIFACT_TEXT_SUFFIXES: frozenset[str] = frozenset(
     {".csv", ".dat", ".xvg", ".xpm", ".ndx", ".mdp", ".style", ".mplstyle",
-     ".gpstyle", ".json", ".txt"}
+     ".gpstyle", ".json", ".txt", ".dit"}
 )
 
 #: Name of the log file the web layer itself writes into the run directory, so it

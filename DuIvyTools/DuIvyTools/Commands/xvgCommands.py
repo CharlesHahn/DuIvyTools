@@ -2025,6 +2025,8 @@ class xvg_rama(Command):
             "outfig": self.parm.output,
             "noshow": self.parm.noshow,
         }
+        if self.parm.output:
+            Trace.set_anchor(self.parm.output)
         figure = dispatch_visualizer(
             self.parm,
             {
@@ -2041,7 +2043,5 @@ class xvg_rama(Command):
         )
         if self.parm.output:
             effective_outfig = getattr(figure, "effective_outfig", None)
-            if isinstance(effective_outfig, (str, os.PathLike)):
+            if isinstance(effective_outfig, str):
                 Trace.set_anchor(effective_outfig)
-            else:
-                Trace.set_anchor(self.parm.output)

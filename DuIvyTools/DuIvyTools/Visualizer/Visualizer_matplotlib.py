@@ -31,6 +31,27 @@ def _resolve_savefig_path(outfig: str) -> str:
     return outfig
 
 
+def prepare_savefig_output(
+    owner: log, outfig: str, clock=time
+) -> tuple[str, str]:
+    """Resolve matplotlib's implicit suffix and rename on a paired collision.
+
+    Returns ``(resolved_path, display_path)``; ``display_path`` keeps the
+    user's spelling when no rename happened.
+    """
+    resolved_outfig = _resolve_savefig_path(outfig)
+    display_outfig = outfig
+    if Trace.paired_output_exists(resolved_outfig):
+        time_info = clock.strftime("%Y%m%d%H%M%S", clock.localtime())
+        new_outfig = Trace.unique_timestamped_output(resolved_outfig, time_info)
+        owner.warn(
+            f"{resolved_outfig} is already in current directory, save to {new_outfig} for instead."
+        )
+        resolved_outfig = new_outfig
+        display_outfig = new_outfig
+    return resolved_outfig, display_outfig
+
+
 class ParentMatplotlib(log):
     """parent class for matplotlib visualizer classes"""
 
@@ -43,9 +64,11 @@ class ParentMatplotlib(log):
         style_files = [file for file in os.listdir() if file[-9:] == ".mplstyle"]
         if len(style_files) == 1:
             plt.style.use(style_files[0])
+            Trace.register_input(style_files[0])
             self.info(f"using matplotlib style sheet from {style_files[0]}")
         elif len(style_files) > 1:
             plt.style.use(style_files[0])
+            Trace.register_input(style_files[0])
             self.info(
                 f"more than one mplstyle files detected, using the {style_files[0]}"
             )
@@ -70,20 +93,8 @@ class ParentMatplotlib(log):
         """
         plt.tight_layout()
         if outfig is not None and outfig != "":
-            original_outfig = outfig
-            resolved_outfig = _resolve_savefig_path(outfig)
-            display_outfig = original_outfig
-            if Trace.output_exists(resolved_outfig):
-                time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
-                new_outfig, _ = Trace.unique_timestamped_output(
-                    resolved_outfig, time_info
-                )
-                self.warn(
-                    f"{resolved_outfig} is already in current directory, save to {new_outfig} for instead."
-                )
-                resolved_outfig = new_outfig
-                display_outfig = new_outfig
-            Trace.register_output(resolved_outfig)
+            resolved_outfig, display_outfig = prepare_savefig_output(self, outfig)
+            Trace.register_output(resolved_outfig, primary=True)
             self.figure.savefig(resolved_outfig)
             self.info(f"save figure to {display_outfig} successfully")
         if noshow == False:
@@ -568,19 +579,30 @@ class RamachandranMatplotlib(ParentMatplotlib):
         effective_outfig = requested_outfig
         legacy_naming = True
         if requested_outfig is not None:
-            def legacy_outputs(base):
-                return [
-                    base.split(".")[0] + "_" + key + ".png" for key in keys
-                ]
+            def legacy_output(base, key):
+                directory, name = os.path.split(base)
+                prefix = name.split(".")[0]
+                stem = os.path.join(directory, prefix) if directory else prefix
+                return f"{stem}_{key}.png"
 
-            def collision_outputs(base):
+            def legacy_outputs(base):
+                return [legacy_output(base, key) for key in keys]
+
+            def derived_outputs(base):
                 stem = os.path.splitext(base)[0]
                 return [f"{stem}_{key}.png" for key in keys]
 
             legacy_planned = legacy_outputs(requested_outfig)
-            if Trace.output_exists(requested_outfig) or any(
-                Trace.output_exists(path) for path in legacy_planned
-            ):
+            requested_conflict = Trace.paired_output_exists(requested_outfig)
+            derived_conflict = next(
+                (
+                    path
+                    for path in legacy_planned
+                    if Trace.paired_output_exists(path)
+                ),
+                None,
+            )
+            if requested_conflict or derived_conflict is not None:
                 legacy_naming = False
                 time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
                 root, ext = os.path.splitext(requested_outfig)
@@ -592,17 +614,23 @@ class RamachandranMatplotlib(ParentMatplotlib):
                     candidate = (
                         f"{root}{suffix}{ext}" if ext else f"{requested_outfig}{suffix}"
                     )
-                    planned = collision_outputs(candidate)
+                    planned = derived_outputs(candidate)
                     if not (
-                        Trace.output_exists(candidate)
-                        or any(Trace.output_exists(path) for path in planned)
+                        Trace.paired_output_exists(candidate)
+                        or any(Trace.paired_output_exists(path) for path in planned)
                     ):
                         break
                     count += 1
-                self.warn(
-                    f"{requested_outfig} is already in current directory, "
-                    f"save to {candidate} for instead."
-                )
+                if requested_conflict:
+                    self.warn(
+                        f"{requested_outfig} is already in current directory, "
+                        f"save to {candidate} for instead."
+                    )
+                else:
+                    self.warn(
+                        f"{derived_conflict} is already in current directory, "
+                        f"save derived plots with base {candidate} for instead."
+                    )
                 effective_outfig = candidate
             self.effective_outfig = effective_outfig
         for key in ["General", "GLY", "Pre-PRO", "PRO"]:
@@ -644,7 +672,7 @@ class RamachandranMatplotlib(ParentMatplotlib):
             plt.tight_layout()
             if effective_outfig is not None:
                 if legacy_naming:
-                    outfig = effective_outfig.split(".")[0] + "_" + key + ".png"
+                    outfig = legacy_output(effective_outfig, key)
                 else:
                     outfig = (
                         os.path.splitext(effective_outfig)[0] + "_" + key + ".png"

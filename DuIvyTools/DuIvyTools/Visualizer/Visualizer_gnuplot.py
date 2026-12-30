@@ -461,9 +461,11 @@ class ParentGnuplot(log):
         style_files = [file for file in os.listdir() if file[-8:] == ".gpstyle"]
         if len(style_files) == 1:
             self.gnuplot.use_style(style_files[0])
+            Trace.register_input(style_files[0])
             self.info(f"using gnuplot style from {style_files[0]}")
         elif len(style_files) > 1:
             self.gnuplot.use_style(style_files[0])
+            Trace.register_input(style_files[0])
             self.info(
                 f"more than one gnuplot style files detected, using the {style_files[0]}"
             )
@@ -481,14 +483,8 @@ class ParentGnuplot(log):
 
     def dump(self) -> None:
         """dump gnuplot input scripts into a input file"""
-        if Trace.output_exists(self.gpl_file):
-            root, ext = os.path.splitext(self.gpl_file)
-            time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
-            new_gpl = f"{root}_{time_info}{ext}"
-            count = 2
-            while Trace.output_exists(new_gpl):
-                new_gpl = f"{root}_{time_info}_{count}{ext}"
-                count += 1
+        if Trace.paired_output_exists(self.gpl_file):
+            new_gpl = Trace.unique_counted_output(self.gpl_file)
             self.warn(
                 f"{self.gpl_file} is already in current directory, "
                 f"save to {new_gpl} for instead."
@@ -547,24 +543,17 @@ class ParentGnuplot(log):
             noshow (bool): True for not delete the gnuplot scripts file
         """
         if outfig is not None:
-            if Trace.output_exists(outfig):
-                time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
-                new_outfig, _ = Trace.unique_timestamped_output(outfig, time_info)
-                self.warn(
-                    f"{outfig} is already in current directory, save to {new_outfig} for instead."
-                )
-                outfig = new_outfig
             self.outfig = outfig
-        elif Trace.output_exists(self.outfig):
+        if Trace.paired_output_exists(self.outfig):
             time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
-            new_outfig, _ = Trace.unique_timestamped_output(self.outfig, time_info)
+            new_outfig = Trace.unique_timestamped_output(self.outfig, time_info)
             self.warn(
                 f"{self.outfig} is already in current directory, save to {new_outfig} for instead."
             )
             self.outfig = new_outfig
         self.gnuplot.outfig = self.outfig
         if not noshow:
-            Trace.register_output(self.outfig)
+            Trace.register_output(self.outfig, primary=True)
             self.run()
             # self.dump()
             # self.run_file()

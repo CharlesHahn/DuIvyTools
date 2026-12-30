@@ -6,11 +6,16 @@ Written by DuIvy and provided to you by GPLv3 license.
 
 import argparse
 import logging
+import os
 import sys
 import time
 from typing import Callable, List, Optional
 
 from colorama import Back, Fore, Style
+
+base = os.path.dirname(os.path.realpath(__file__))
+if base not in sys.path:
+    sys.path.insert(0, base)
 
 import Trace
 

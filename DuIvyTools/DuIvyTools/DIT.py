@@ -127,13 +127,15 @@ Have a good day !
                 )
 
         ## try to run DIT
-        with dit_trace.start(sys.argv[1], sys.argv[1:]) as trace:
+        cmd_name = sys.argv[1] if len(sys.argv) > 1 else ""
+        with dit_trace.start(cmd_name, sys.argv[1:]) as trace:
             try:
                 pre_dispatched = False
 
                 def pre_dispatch(parm: Parameters) -> None:
                     nonlocal pre_dispatched
                     pre_dispatched = True
+                    trace.command = parm.cmd
                     if parm.cmd not in self.cmds:
                         self.usage_error(
                             f"{parm.cmd} is not available. DIT supports commands as below: \n"
@@ -142,6 +144,7 @@ Have a good day !
                     self.reject_unsupported_flags(parm)
 
                 parm = Parameters(pre_dispatch=pre_dispatch)
+                trace.command = parm.cmd
                 if not pre_dispatched:
                     if parm.cmd not in self.cmds:
                         self.usage_error(

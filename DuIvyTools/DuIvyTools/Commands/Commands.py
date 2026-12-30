@@ -170,12 +170,14 @@ class Command(log):
         Returns:
             str: the fine output file name
         """
-        if Trace.output_exists(output):
+        original = output
+        if Trace.paired_output_exists(output):
             time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
-            new_output, _ = Trace.unique_timestamped_output(output, time_info)
+            new_output = Trace.unique_timestamped_output(output, time_info)
             self.warn(
                 f"{output} is already in current directory, save to {new_output} for instead."
             )
             output = new_output
         Trace.register_output(output)
+        Trace.note_requested_output(original, output)
         return output

@@ -222,6 +222,7 @@ class find_center(Command):
             self.error(
                 "you must specify a gro file (or with an index file) for finding atom group center"
             )
+        Trace.set_inputs([path for path in (grofile, indexfile) if path])
 
         ## deal with logic
         gro = GRO(grofile)
@@ -419,35 +420,20 @@ class dssp(Command):
         outxpm: str = f"{outname}.xpm"
         outxvg_sc: str = f"{outname}_sc.xvg"
         outxvg_res: str = f"{outname}_residue.xvg"
-        virtual_anchor = (
-            self.parm.output
-            if self.parm.output
-            and self.parm.output not in (outxpm, outxvg_sc, outxvg_res)
-            else None
-        )
-
-        def virtual_anchor_name(base):
-            if virtual_anchor is None:
-                return None
-            _, ext = os.path.splitext(virtual_anchor)
-            return f"{base}{ext}" if ext else base
-
-        if any(Trace.output_exists(file) for file in (outxpm, outxvg_sc, outxvg_res)) or (
-            virtual_anchor is not None and Trace.output_exists(virtual_anchor)
+        if any(
+            Trace.paired_output_exists(file)
+            for file in (outxpm, outxvg_sc, outxvg_res)
         ):
             time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
             new_base = f"{outname}_{time_info}"
             count = 1
             while any(
-                Trace.output_exists(file)
+                Trace.paired_output_exists(file)
                 for file in (
                     f"{new_base}.xpm",
                     f"{new_base}_sc.xvg",
                     f"{new_base}_residue.xvg",
                 )
-            ) or (
-                virtual_anchor is not None
-                and Trace.output_exists(virtual_anchor_name(new_base))
             ):
                 count += 1
                 new_base = f"{outname}_{time_info}_{count}"
@@ -459,17 +445,10 @@ class dssp(Command):
                 (outxvg_sc, new_xvg_sc),
                 (outxvg_res, new_xvg_res),
             ):
-                if Trace.output_exists(old_file):
+                if Trace.paired_output_exists(old_file):
                     self.warn(
                         f"{old_file} is already in current directory, save to {new_file} for instead."
                     )
-            if virtual_anchor is not None:
-                new_anchor = virtual_anchor_name(new_base)
-                if Trace.output_exists(virtual_anchor):
-                    self.warn(
-                        f"{virtual_anchor} is already in current directory, save to {new_anchor} for instead."
-                    )
-                Trace.set_anchor(new_anchor)
             outxpm, outxvg_sc, outxvg_res = new_xpm, new_xvg_sc, new_xvg_res
 
         ## the note infos were get from https://github.com/gromacs/gromacs/blob/main/src/gromacs/trajectoryanalysis/modules/dssp.cpp#L220

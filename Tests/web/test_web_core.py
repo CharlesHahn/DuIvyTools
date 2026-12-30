@@ -1905,6 +1905,7 @@ class TestScanArtifacts:
         (root / "out.dat").write_text("1 2\n", encoding="utf-8")
         (root / "out.xvg").write_text("@title\n0 1\n", encoding="utf-8")
         (root / "style.mplstyle").write_text("axes.facecolor: white\n", encoding="utf-8")
+        (root / "fig.png.dit").write_text('{"kind": "dit.trace"}\n', encoding="utf-8")
         (root / "blob.bin").write_bytes(b"\x00\x01")
         (root / "run.log").write_text("log", encoding="utf-8")
         (root / ".data.bin").write_bytes(b"\x00")
@@ -1921,6 +1922,7 @@ class TestScanArtifacts:
         assert artifacts["out.dat"].kind == "text"
         assert artifacts["out.xvg"].kind == "text"
         assert artifacts["style.mplstyle"].kind == "text"
+        assert artifacts["fig.png.dit"].kind == "text"
         assert artifacts["blob.bin"].kind == "other"
 
     def test_run_log_is_not_an_artifact(self, run_dir):

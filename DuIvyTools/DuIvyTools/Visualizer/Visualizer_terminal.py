@@ -6,7 +6,6 @@ and only replace the final display step: instead of calling ``plt.show()``,
 iTerm2, or Sixel protocol layer in :mod:`Visualizer.terminal_images`.
 """
 
-import os
 import time
 
 import matplotlib.pyplot as plt
@@ -25,7 +24,7 @@ from Visualizer.Visualizer_matplotlib import (
     ScatterMatplotlib,
     StackMatplotlib,
     ThreeDimensionMatplotlib,
-    _resolve_savefig_path,
+    prepare_savefig_output,
 )
 
 __all__ = [
@@ -59,20 +58,10 @@ class TerminalFinalMixin:
         """
         plt.tight_layout()
         if outfig is not None and outfig != "":
-            original_outfig = outfig
-            resolved_outfig = _resolve_savefig_path(outfig)
-            display_outfig = original_outfig
-            if Trace.output_exists(resolved_outfig):
-                time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
-                new_outfig, _ = Trace.unique_timestamped_output(
-                    resolved_outfig, time_info
-                )
-                self.warn(
-                    f"{resolved_outfig} is already in current directory, save to {new_outfig} for instead."
-                )
-                resolved_outfig = new_outfig
-                display_outfig = new_outfig
-            Trace.register_output(resolved_outfig)
+            resolved_outfig, display_outfig = prepare_savefig_output(
+                self, outfig, time
+            )
+            Trace.register_output(resolved_outfig, primary=True)
             self.figure.savefig(resolved_outfig)
             self.info(f"save figure to {display_outfig} successfully")
         if not noshow:

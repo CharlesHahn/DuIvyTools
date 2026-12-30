@@ -21,19 +21,21 @@ import time
 import uuid
 from typing import Any, Iterable, Optional
 
+base = os.path.dirname(os.path.realpath(__file__))
+if base not in sys.path:
+    sys.path.insert(0, base)
+
+from version import __version__
+
 SCHEMA_VERSION = 1
 KIND = "dit.trace"
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-_TIMESTAMP_LINE_RE = re.compile(
-    r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s*$"
-)
 _TIMESTAMP_PREFIX_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s*"
 )
 _PREFIX_RE = re.compile(r"^(?:Warning|Error|CRITICAL|Info|Debug)\s*->\s*")
 _STATE = threading.local()
-_GIT_CACHE: dict[str, tuple[Optional[str], Optional[bool]]] = {}
 
 
 def _stack() -> list:
@@ -55,14 +57,17 @@ def _abspath(path: Any) -> str:
 
 
 def _clean_message(message: Any) -> str:
-    text = _ANSI_RE.sub("", str(message))
-    lines = text.splitlines()
-    while lines and _TIMESTAMP_LINE_RE.match(lines[0].strip()):
+    """Strip ANSI colors, leading timestamps, and log prefixes per line."""
+    lines: list[str] = []
+    for raw in _ANSI_RE.sub("", str(message)).splitlines():
+        line = _TIMESTAMP_PREFIX_RE.sub("", raw, count=1)
+        line = _PREFIX_RE.sub("", line, count=1)
+        lines.append(line)
+    while lines and not lines[0].strip():
         lines.pop(0)
-    if lines:
-        lines[0] = _TIMESTAMP_PREFIX_RE.sub("", lines[0])
-    text = "\n".join(lines).strip()
-    return _PREFIX_RE.sub("", text).strip()
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return "\n".join(lines).strip()
 
 
 def _flatten_paths(value: Any) -> list[str]:
@@ -92,90 +97,118 @@ def _hash_file(path: str) -> tuple[int, str]:
     return size, digest.hexdigest()
 
 
-def _git_root() -> Optional[str]:
-    directory = os.path.dirname(os.path.abspath(__file__))
-    while True:
-        if os.path.exists(os.path.join(directory, ".git")):
-            return directory
-        parent = os.path.dirname(directory)
-        if parent == directory:
-            return None
-        directory = parent
+def _run_git(
+    root: str, args: list[str], timeout: float
+) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", "-C", root, *args],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
 
 
-def _git_info() -> tuple[Optional[str], Optional[bool]]:
-    root = _git_root()
-    key = root or ""
-    if key in _GIT_CACHE:
-        return _GIT_CACHE[key]
-    result: tuple[Optional[str], Optional[bool]] = (None, None)
-    if root is not None:
-        try:
-            commit_proc = subprocess.run(
-                ["git", "rev-parse", "HEAD"],
-                cwd=root,
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            if commit_proc.returncode == 0:
-                commit = commit_proc.stdout.strip() or None
-                status_proc = subprocess.run(
-                    ["git", "status", "--porcelain"],
-                    cwd=root,
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                )
-                dirty = (
-                    bool(status_proc.stdout.strip())
-                    if status_proc.returncode == 0
-                    else None
-                )
-                result = (commit, dirty)
-        except Exception:
-            result = (None, None)
-    _GIT_CACHE[key] = result
-    return result
+def _git_info(
+    source_file: Optional[str] = None,
+) -> tuple[Optional[str], Optional[bool]]:
+    """Return ``(commit, dirty)`` provenance for the DIT source itself.
+
+    A candidate repository found from the file's directory is accepted only
+    when ``source_file`` is the tracked ``DuIvyTools/DuIvyTools/Trace.py`` of
+    that repository. A DIT copy installed inside a user project's virtualenv
+    is therefore never attributed to the user's commit.
+    """
+    source = os.path.abspath(source_file or __file__)
+    source_dir = os.path.dirname(source)
+    try:
+        top_proc = _run_git(source_dir, ["rev-parse", "--show-toplevel"], 5)
+    except (OSError, subprocess.SubprocessError):
+        return (None, None)
+    if top_proc.returncode != 0:
+        return (None, None)
+    root = top_proc.stdout.strip()
+    if not root:
+        return (None, None)
+    expected = os.path.join(root, "DuIvyTools", "DuIvyTools", "Trace.py")
+    if os.path.realpath(source) != os.path.realpath(expected):
+        return (None, None)
+    try:
+        tracked_proc = _run_git(
+            root,
+            ["ls-files", "--error-unmatch", "--", "DuIvyTools/DuIvyTools/Trace.py"],
+            5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return (None, None)
+    if tracked_proc.returncode != 0:
+        return (None, None)
+    try:
+        commit_proc = _run_git(root, ["rev-parse", "HEAD"], 5)
+    except (OSError, subprocess.SubprocessError):
+        return (None, None)
+    commit = commit_proc.stdout.strip() if commit_proc.returncode == 0 else ""
+    if not commit:
+        return (None, None)
+    try:
+        status_proc = _run_git(root, ["status", "--porcelain"], 10)
+    except (OSError, subprocess.SubprocessError):
+        return (commit, None)
+    if status_proc.returncode != 0:
+        return (commit, None)
+    return (commit, bool(status_proc.stdout))
 
 
-def output_exists(path: Optional[str]) -> bool:
-    """Return True if ``path`` or its paired ``.dit`` file already exists."""
+def paired_output_exists(path: Optional[str]) -> bool:
+    """Return True if ``path`` or its paired ``.dit`` file already exists.
+
+    Passing a manifest path itself is harmless and conservative: its own
+    ``.dit`` sibling is also treated as a collision.
+    """
     if path is None or path == "":
         return False
     return os.path.exists(path) or os.path.exists(f"{path}.dit")
 
 
-def unique_timestamped_output(
-    path: str, timestamp: Optional[str] = None
-) -> tuple[str, str]:
-    """Return ``(available_path, timestamp)`` using the existing rename formula.
+def unique_timestamped_output(path: str, timestamp: Optional[str] = None) -> str:
+    """Return an available path using the historical timestamp rename formula.
 
-    The first candidate matches the historical rename formula
-    ``root_<timestamp>.ext``. If that candidate or its ``.dit`` also exists,
-    ``_2``, ``_3`` ... is appended so an old ``.dit`` can never be overwritten.
+    The first candidate is ``root_<timestamp>.ext``; an extensionless path
+    becomes ``path_<timestamp>`` in the same directory. If that candidate or
+    its ``.dit`` also exists, ``_2``, ``_3`` ... is appended so an old ``.dit``
+    can never be overwritten.
     """
     if timestamp is None:
         timestamp = time.strftime("%Y%m%d%H%M%S", time.localtime())
     root, ext = os.path.splitext(path)
     if ext:
         first = f"{root}_{timestamp}{ext}"
-        if not output_exists(first):
-            return first, timestamp
+        if not paired_output_exists(first):
+            return first
         count = 2
         while True:
             candidate = f"{root}_{timestamp}_{count}{ext}"
-            if not output_exists(candidate):
-                return candidate, timestamp
+            if not paired_output_exists(candidate):
+                return candidate
             count += 1
     first = f"{path}_{timestamp}"
-    if not output_exists(first):
-        return first, timestamp
+    if not paired_output_exists(first):
+        return first
     count = 2
     while True:
         candidate = f"{path}_{timestamp}_{count}"
-        if not output_exists(candidate):
-            return candidate, timestamp
+        if not paired_output_exists(candidate):
+            return candidate
+        count += 1
+
+
+def unique_counted_output(path: str, start: int = 2) -> str:
+    """Return ``root_<n>.ext`` (or ``path_<n>``) for the first free counter."""
+    root, ext = os.path.splitext(path)
+    count = start
+    while True:
+        candidate = f"{root}_{count}{ext}"
+        if not paired_output_exists(candidate):
+            return candidate
         count += 1
 
 
@@ -185,10 +218,16 @@ def register_input(path: Any) -> None:
         trace.register_input(path)
 
 
-def register_output(path: Any) -> None:
+def register_output(path: Any, primary: bool = False) -> None:
     trace = current()
     if trace is not None:
-        trace.register_output(path)
+        trace.register_output(path, primary=primary)
+
+
+def set_primary_output(path: Any) -> None:
+    trace = current()
+    if trace is not None:
+        trace.set_primary_output(path)
 
 
 def set_inputs(paths: Any) -> None:
@@ -206,8 +245,13 @@ def set_anchor(path: Any) -> None:
 def set_requested(output: Any = None, csv: Any = None) -> None:
     trace = current()
     if trace is not None:
-        trace.requested_output = output
-        trace.requested_csv = csv
+        trace.set_requested(output, csv)
+
+
+def note_requested_output(original: Any, actual: Any) -> None:
+    trace = current()
+    if trace is not None:
+        trace.note_requested_output(original, actual)
 
 
 def record_warning(message: Any) -> None:
@@ -227,7 +271,6 @@ class TraceContext:
 
     def __init__(self, command: str, argv: Iterable[str]):
         self.trace = RunTrace(command, argv)
-        self._popped = False
 
     def __enter__(self) -> "RunTrace":
         _stack().append(self.trace)
@@ -235,9 +278,8 @@ class TraceContext:
 
     def __exit__(self, exc_type, exc, tb) -> None:
         stack = _stack()
-        if stack and stack[-1] is self.trace and not self._popped:
+        if stack and stack[-1] is self.trace:
             stack.pop()
-            self._popped = True
 
 
 def start(command: str, argv: Iterable[str]) -> TraceContext:
@@ -255,8 +297,11 @@ class RunTrace:
         self.outputs: list[str] = []
         self.warnings: list[str] = []
         self.errors: list[str] = []
+        self.primary_output: Optional[str] = None
         self.requested_output: Any = None
         self.requested_csv: Any = None
+        self.requested_output_actual: Optional[str] = None
+        self.requested_csv_actual: Optional[str] = None
         self.anchor_override: Optional[str] = None
         self.exit_code: Optional[int] = None
 
@@ -272,12 +317,42 @@ class RunTrace:
         for path in _flatten_paths(paths):
             self.register_input(path)
 
-    def register_output(self, path: Any) -> None:
+    def register_output(self, path: Any, primary: bool = False) -> None:
         if path in (None, ""):
             return
         absolute = _abspath(path)
         if absolute not in self.outputs:
             self.outputs.append(absolute)
+        # The first primary registration is the requested output actually
+        # written; later figures renamed for the same -o are secondary.
+        if primary and self.primary_output is None:
+            self.primary_output = absolute
+
+    def set_primary_output(self, path: Any) -> None:
+        if path in (None, ""):
+            self.primary_output = None
+        else:
+            self.primary_output = _abspath(path)
+
+    def set_requested(self, output: Any = None, csv: Any = None) -> None:
+        self.requested_output = output
+        self.requested_csv = csv
+
+    def note_requested_output(self, original: Any, actual: Any) -> None:
+        if original in (None, "") or actual in (None, ""):
+            return
+        original_abs = _abspath(original)
+        actual_abs = _abspath(actual)
+        if (
+            self.requested_output not in (None, "")
+            and _abspath(self.requested_output) == original_abs
+        ):
+            self.requested_output_actual = actual_abs
+        if (
+            self.requested_csv not in (None, "")
+            and _abspath(self.requested_csv) == original_abs
+        ):
+            self.requested_csv_actual = actual_abs
 
     def set_anchor(self, path: Any) -> None:
         if path in (None, ""):
@@ -296,19 +371,17 @@ class RunTrace:
             self.errors.append(text)
 
     def record_exception(self, exc: BaseException) -> None:
-        from utils import DITError
-
-        if isinstance(exc, DITError):
-            message = _clean_message(exc.message)
-        elif isinstance(exc, SystemExit):
-            if isinstance(exc.code, str):
-                message = _clean_message(exc.code)
-            elif exc.code in (None, 0):
-                message = ""
-            else:
-                message = _clean_message(str(exc))
-                if message == str(exc.code):
+        if isinstance(exc, SystemExit):
+            message = getattr(exc, "message", None)
+            if message is None:
+                if isinstance(exc.code, str):
+                    message = exc.code
+                elif exc.code in (None, 0):
                     message = ""
+                else:
+                    text = str(exc)
+                    message = "" if text == str(exc.code) else text
+            message = _clean_message(message)
         else:
             message = _clean_message(str(exc)) or exc.__class__.__name__
         if not message:
@@ -317,164 +390,127 @@ class RunTrace:
             return
         self.errors.append(message)
 
-    def _match_requested(self, actuals: list[str], requested: Any) -> Optional[str]:
-        if requested in (None, ""):
-            return None
-        req = _abspath(requested)
-        if req in actuals:
-            return req
-        candidates = [req]
-        if not os.path.splitext(req)[1]:
-            for suffix in (
-                ".html",
-                ".png",
-                ".pdf",
-                ".svg",
-                ".eps",
-                ".jpg",
-                ".jpeg",
-                ".webp",
-                ".tif",
-                ".tiff",
-            ):
-                candidates.append(f"{req}{suffix}")
-        for candidate in candidates:
-            if candidate in actuals:
-                return candidate
-        patterns = []
-        for candidate in candidates:
-            parts = candidate.split(".")
-            if len(parts) > 1:
-                root = ".".join(parts[:-1])
-                ext = parts[-1]
-                patterns.append(
-                    re.compile(rf"^{re.escape(root)}_\d{{14}}(?:_\d+)?\.{re.escape(ext)}$")
-                )
-            root, suffix = os.path.splitext(candidate)
-            if suffix:
-                patterns.append(
-                    re.compile(
-                        rf"^{re.escape(root)}_\d{{14}}(?:_\d+)?{re.escape(suffix)}$"
-                    )
-                )
-            elif candidate.lower().endswith(".html") is False:
-                patterns.append(
-                    re.compile(
-                        rf"^{re.escape(candidate)}_\d{{14}}(?:_\d+)?\.html$"
-                    )
-                )
-                patterns.append(
-                    re.compile(
-                        rf"^{re.escape(candidate)}_\d{{14}}(?:_\d+)?$"
-                    )
-                )
-        for actual in actuals:
-            for pattern in patterns:
-                if pattern.match(actual):
-                    return actual
-        return None
-
     def _choose_anchor(
         self, actuals: list[str]
     ) -> tuple[Optional[str], list[str]]:
         if self.anchor_override is not None:
-            return self.anchor_override, list(actuals)
-        anchor = self._match_requested(actuals, self.requested_output)
-        if (
-            anchor is None
-            and self.requested_output not in (None, "")
-            and self.command in {"dssp", "xvg_rama"}
-        ):
-            return _abspath(self.requested_output), list(actuals)
-        if anchor is None:
-            anchor = self._match_requested(actuals, self.requested_csv)
-        if anchor is None:
+            anchor = self.anchor_override
+            if anchor in actuals:
+                ordered = [anchor] + [path for path in actuals if path != anchor]
+            else:
+                ordered = list(actuals)
+            return anchor, ordered
+        if self.primary_output in actuals:
+            anchor = self.primary_output
+        elif self.requested_output_actual in actuals:
+            anchor = self.requested_output_actual
+        elif self.requested_csv_actual in actuals:
+            anchor = self.requested_csv_actual
+        else:
             anchor = actuals[0]
         ordered = [anchor] + [path for path in actuals if path != anchor]
         return anchor, ordered
 
+    def _existing_outputs(self) -> list[str]:
+        actuals: list[str] = []
+        for path in self.outputs:
+            if os.path.isfile(path) and path not in actuals:
+                actuals.append(path)
+        return actuals
+
+    @staticmethod
+    def _hash_records(paths: list[str], label: str) -> list[dict[str, Any]]:
+        records: list[dict[str, Any]] = []
+        for path in paths:
+            try:
+                size, digest = _hash_file(path)
+            except OSError as exc:
+                print(
+                    f"Warning -> unable to read {label} file {path}: {exc}",
+                    file=sys.stderr,
+                )
+                continue
+            records.append({"path": path, "size": size, "sha256": digest})
+        return records
+
+    @staticmethod
+    def _manifest_path(anchor: str) -> str:
+        manifest_path = f"{anchor}.dit"
+        if os.path.exists(manifest_path):
+            # Never silently overwrite an old sidecar.
+            return unique_timestamped_output(manifest_path)
+        return manifest_path
+
+    def _build_payload(
+        self,
+        input_records: list[dict[str, Any]],
+        output_records: list[dict[str, Any]],
+        commit: Optional[str],
+        dirty: Optional[bool],
+        status: str,
+        exit_code: int,
+        errors: list[str],
+    ) -> dict[str, Any]:
+        created_at = datetime.datetime.now(datetime.timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "kind": KIND,
+            "run_id": str(uuid.uuid4()),
+            "created_at": created_at,
+            "dit_version": __version__,
+            "git_commit": commit,
+            "git_dirty": dirty,
+            "command": self.command,
+            "argv": list(self.argv),
+            "cwd": self.cwd,
+            "inputs": input_records,
+            "outputs": output_records,
+            "result": {
+                "status": status,
+                "exit_code": exit_code,
+                "warnings": list(self.warnings),
+                "errors": errors,
+            },
+            "environment": {
+                "python": platform.python_version(),
+                "platform": f"{platform.system()}-{platform.machine()}",
+            },
+        }
+
     def finalize(self) -> Optional[str]:
         try:
-            actuals: list[str] = []
-            for path in self.outputs:
-                if os.path.isfile(path) and path not in actuals:
-                    actuals.append(path)
+            actuals = self._existing_outputs()
             if not actuals:
                 return None
-
-            input_records: list[dict[str, Any]] = []
-            for path in self.inputs:
-                try:
-                    size, digest = _hash_file(path)
-                except OSError as exc:
-                    message = f"unable to read input {path}: {exc}"
-                    if message not in self.errors:
-                        self.errors.append(message)
-                    continue
-                input_records.append(
-                    {"path": path, "size": size, "sha256": digest}
-                )
-
-            output_records: list[dict[str, Any]] = []
             anchor, ordered = self._choose_anchor(actuals)
-            for path in ordered:
-                try:
-                    size, digest = _hash_file(path)
-                except OSError as exc:
-                    message = f"unable to read output {path}: {exc}"
-                    if message not in self.errors:
-                        self.errors.append(message)
-                    continue
-                output_records.append(
-                    {"path": path, "size": size, "sha256": digest}
-                )
+            input_records = self._hash_records(self.inputs, "input")
+            output_records = self._hash_records(ordered, "output")
             if not output_records:
                 return None
-
+            manifest_path = self._manifest_path(anchor)
+            commit, dirty = _git_info()
             exit_code = 0 if self.exit_code is None else int(self.exit_code)
             errors = list(self.errors)
             status = "success" if exit_code == 0 and not errors else "failure"
-            if status == "failure" and not errors and exit_code != 0:
+            if exit_code != 0 and not errors:
                 errors.append(f"command exited with status {exit_code}")
-            manifest_path = f"{anchor}.dit"
-            if os.path.exists(manifest_path):
-                # Never silently overwrite an old sidecar.
-                candidate, _ = unique_timestamped_output(manifest_path)
-                manifest_path = candidate
-
-            commit, dirty = _git_info()
-            created_at = datetime.datetime.now(datetime.timezone.utc).strftime(
-                "%Y-%m-%dT%H:%M:%SZ"
+            payload = self._build_payload(
+                input_records,
+                output_records,
+                commit,
+                dirty,
+                status,
+                exit_code,
+                errors,
             )
-            payload = {
-                "schema_version": SCHEMA_VERSION,
-                "kind": KIND,
-                "run_id": str(uuid.uuid4()),
-                "created_at": created_at,
-                "dit_version": _version(),
-                "git_commit": commit,
-                "git_dirty": dirty,
-                "command": self.command,
-                "argv": list(self.argv),
-                "cwd": self.cwd,
-                "inputs": input_records,
-                "outputs": output_records,
-                "result": {
-                    "status": status,
-                    "exit_code": exit_code,
-                    "warnings": list(self.warnings),
-                    "errors": errors,
-                },
-                "environment": {
-                    "python": platform.python_version(),
-                    "platform": f"{platform.system()}-{platform.machine()}",
-                },
-            }
             self._write_atomic(manifest_path, payload)
             return manifest_path
-        except Exception as exc:  # pragma: no cover - exercised via failures
+        except Exception as exc:  # last resort: tracing must not fail a command
             print(
-                f"Warning -> unable to write .dit trace manifest: {exc}",
+                "Warning -> unable to write .dit trace manifest: "
+                f"{type(exc).__name__}: {exc}",
                 file=sys.stderr,
             )
             return None
@@ -490,7 +526,9 @@ class RunTrace:
             directory, f".{os.path.basename(path)}.{uuid.uuid4().hex}.tmp"
         )
         try:
-            with open(temp_path, "w", encoding="utf-8") as handle:
+            with open(
+                temp_path, "w", encoding="utf-8", newline="\n"
+            ) as handle:
                 handle.write(text)
                 handle.flush()
                 os.fsync(handle.fileno())
@@ -502,12 +540,3 @@ class RunTrace:
             except OSError:
                 pass
             raise
-
-
-def _version() -> str:
-    try:
-        from version import __version__
-
-        return __version__
-    except Exception:
-        return "unknown"

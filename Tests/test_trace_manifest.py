@@ -6,6 +6,7 @@ import os
 import platform
 import re
 import shutil
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -14,6 +15,7 @@ import pytest
 SRC_PATH = os.path.realpath(
     os.path.join(os.path.dirname(__file__), "..", "DuIvyTools", "DuIvyTools")
 )
+REPO_ROOT = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
 if SRC_PATH not in sys.path:
     sys.path.insert(0, SRC_PATH)
 
@@ -43,6 +45,37 @@ def _sha256(path):
     return digest.hexdigest()
 
 
+def _run_git(cwd, *args):
+    env = dict(os.environ)
+    env.update(
+        {
+            "GIT_AUTHOR_NAME": "Test",
+            "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "Test",
+            "GIT_COMMITTER_EMAIL": "test@example.com",
+        }
+    )
+    return subprocess.run(
+        ["git", *args],
+        cwd=str(cwd),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+
+
+def _make_tracked_dit_repo(root):
+    trace_file = root / "DuIvyTools" / "DuIvyTools" / "Trace.py"
+    trace_file.parent.mkdir(parents=True)
+    trace_file.write_text("# test copy\n", encoding="utf-8")
+    _run_git(root, "init", "-q")
+    _run_git(root, "add", "DuIvyTools/DuIvyTools/Trace.py")
+    _run_git(root, "commit", "-q", "-m", "init")
+    return trace_file
+
+
 @pytest.fixture
 def xvg_dir(tmp_path, monkeypatch, xvg_fixtures_path):
     """A temporary working directory with the main xvg fixtures as relatives."""
@@ -58,6 +91,25 @@ def xvg_dir(tmp_path, monkeypatch, xvg_fixtures_path):
         shutil.copy(os.path.join(xvg_fixtures_path, name), tmp_path / name)
     monkeypatch.chdir(tmp_path)
     return tmp_path
+
+
+@pytest.fixture
+def dssp_dir(tmp_path, monkeypatch, dssp_fixtures_path):
+    shutil.copy(
+        os.path.join(dssp_fixtures_path, "2023dssp.dat"), tmp_path / "data.dat"
+    )
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def _restore_matplotlib_rcparams():
+    """Keep a test style sheet from leaking savefig.format into later tests."""
+    import matplotlib
+
+    original = matplotlib.rcParams.copy()
+    yield
+    matplotlib.rcParams.update(original)
 
 
 def test_manifest_schema_paths_hashes_and_git_fields(
@@ -150,8 +202,7 @@ def test_manifest_schema_paths_hashes_and_git_fields(
 def test_manifest_ignores_missing_git(monkeypatch, tmp_path, sample_xvg_file):
     shutil.copy(sample_xvg_file, tmp_path / "gyrate.xvg")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(Trace, "_git_root", lambda: None)
-    monkeypatch.setattr(Trace, "_GIT_CACHE", {})
+    monkeypatch.setattr(Trace, "_git_info", lambda *args, **kwargs: (None, None))
     _run_cli(
         monkeypatch,
         "xvg_show",
@@ -568,10 +619,14 @@ def test_xvg_rama_dotted_stem_keeps_legacy_matplotlib_names(
 
 
 @pytest.mark.parametrize(
-    "legacy_name", ["sub_GLY.png", "sub_General.png.dit"]
+    "legacy_name, conflict_name",
+    [
+        ("sub_GLY.png", "sub_GLY.png"),
+        ("sub_General.png.dit", "sub_General.png"),
+    ],
 )
 def test_xvg_rama_dotted_stem_collision_uses_safe_timestamp_base(
-    xvg_dir, monkeypatch, legacy_name
+    xvg_dir, monkeypatch, legacy_name, conflict_name
 ):
     sentinel = xvg_dir / legacy_name
     sentinel.write_bytes(b"old legacy rama file")
@@ -606,7 +661,8 @@ def test_xvg_rama_dotted_stem_collision_uses_safe_timestamp_base(
     ]
     assert all(os.path.isfile(o["path"]) for o in payload["outputs"])
     assert any(
-        "sub.run.png is already in current directory" in warning
+        f"{conflict_name} is already in current directory, "
+        f"save derived plots with base {base}.png for instead." in warning
         for warning in payload["result"]["warnings"]
     )
 
@@ -818,3 +874,636 @@ def test_direct_command_call_does_not_write_manifest(tmp_path, monkeypatch):
     assert (tmp_path / "nvt.mdp").is_file()
     assert list(tmp_path.glob("*.dit")) == []
     assert Trace.current() is None
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git executable is required")
+def test_git_info_requires_tracked_dit_source(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    trace_file = _make_tracked_dit_repo(repo)
+    commit = _run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    assert Trace._git_info(str(trace_file)) == (commit, False)
+
+    trace_file.write_text("# modified\n", encoding="utf-8")
+    assert Trace._git_info(str(trace_file)) == (commit, True)
+    _run_git(repo, "add", "DuIvyTools/DuIvyTools/Trace.py")
+    _run_git(repo, "commit", "-q", "-m", "second")
+    second = _run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    assert Trace._git_info(str(trace_file)) == (second, False)
+
+    venv_trace = (
+        repo
+        / ".venv"
+        / "lib"
+        / "python3.12"
+        / "site-packages"
+        / "DuIvyTools"
+        / "DuIvyTools"
+        / "Trace.py"
+    )
+    venv_trace.parent.mkdir(parents=True)
+    venv_trace.write_text("# venv copy\n", encoding="utf-8")
+    assert Trace._git_info(str(venv_trace)) == (None, None)
+    assert Trace._git_info(str(trace_file)) == (second, True)
+
+    other = repo / "vendor" / "DuIvyTools" / "DuIvyTools" / "Trace.py"
+    other.parent.mkdir(parents=True)
+    other.write_text("# vendored\n", encoding="utf-8")
+    _run_git(repo, "add", "vendor/DuIvyTools/DuIvyTools/Trace.py")
+    _run_git(repo, "commit", "-q", "-m", "vendor")
+    assert Trace._git_info(str(other)) == (None, None)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git executable is required")
+def test_git_info_rejects_untracked_source_copy(tmp_path):
+    repo = tmp_path / "repo"
+    trace_file = repo / "DuIvyTools" / "DuIvyTools" / "Trace.py"
+    trace_file.parent.mkdir(parents=True)
+    trace_file.write_text("# untracked\n", encoding="utf-8")
+    _run_git(repo, "init", "-q")
+    assert Trace._git_info(str(trace_file)) == (None, None)
+
+
+def test_git_info_without_repository_returns_none(tmp_path):
+    trace_file = tmp_path / "isolated" / "DuIvyTools" / "DuIvyTools" / "Trace.py"
+    trace_file.parent.mkdir(parents=True)
+    trace_file.write_text("# no repo\n", encoding="utf-8")
+    assert Trace._git_info(str(trace_file)) == (None, None)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git executable is required")
+def test_git_info_status_failure_keeps_commit_and_commit_failure_returns_none(
+    tmp_path, monkeypatch
+):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    trace_file = _make_tracked_dit_repo(repo)
+    commit = _run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    real_run = Trace._run_git
+
+    def status_timeout(root, args, timeout):
+        if args[:2] == ["status", "--porcelain"]:
+            raise subprocess.TimeoutExpired(["git"], timeout)
+        return real_run(root, args, timeout)
+
+    monkeypatch.setattr(Trace, "_run_git", status_timeout)
+    assert Trace._git_info(str(trace_file)) == (commit, None)
+
+    def commit_failure(root, args, timeout):
+        if args[:2] == ["rev-parse", "HEAD"]:
+            raise subprocess.TimeoutExpired(["git"], timeout)
+        return real_run(root, args, timeout)
+
+    monkeypatch.setattr(Trace, "_run_git", commit_failure)
+    assert Trace._git_info(str(trace_file)) == (None, None)
+
+    def commit_empty(root, args, timeout):
+        if args[:2] == ["rev-parse", "HEAD"]:
+            return subprocess.CompletedProcess(args, 0, stdout="\n", stderr="")
+        return real_run(root, args, timeout)
+
+    monkeypatch.setattr(Trace, "_run_git", commit_empty)
+    assert Trace._git_info(str(trace_file)) == (None, None)
+
+
+def test_matplotlib_custom_savefig_format_ps_anchors_actual_output(
+    xvg_dir, monkeypatch
+):
+    (xvg_dir / "custom.mplstyle").write_text(
+        "savefig.format: ps\n", encoding="utf-8"
+    )
+    _run_cli(
+        monkeypatch,
+        "xvg_compare",
+        "-f",
+        "gyrate.xvg",
+        "-c",
+        "1",
+        "-ns",
+        "-eg",
+        "matplotlib",
+        "-o",
+        "out",
+        "--csv",
+        "data.csv",
+    )
+    assert (xvg_dir / "out.ps").is_file()
+    assert not (xvg_dir / "out.dit").exists()
+    payload, _ = _load(xvg_dir / "out.ps.dit")
+    assert [o["path"] for o in payload["outputs"]] == [
+        str(xvg_dir / "out.ps"),
+        str(xvg_dir / "data.csv"),
+    ]
+
+
+def test_matplotlib_extensionless_output_uses_implicit_suffix_for_anchor(
+    xvg_dir, monkeypatch
+):
+    _run_cli(
+        monkeypatch,
+        "xvg_show",
+        "-f",
+        "gyrate.xvg",
+        "-ns",
+        "-eg",
+        "matplotlib",
+        "-o",
+        "fig",
+    )
+    assert (xvg_dir / "fig.png").is_file()
+    assert not (xvg_dir / "fig.dit").exists()
+    payload, _ = _load(xvg_dir / "fig.png.dit")
+    assert [o["path"] for o in payload["outputs"]] == [str(xvg_dir / "fig.png")]
+
+
+def test_local_matplotlib_style_is_recorded_in_inputs_after_data(
+    xvg_dir, monkeypatch
+):
+    style = xvg_dir / "custom.mplstyle"
+    style.write_text("axes.facecolor: white\n", encoding="utf-8")
+    _run_cli(
+        monkeypatch,
+        "xvg_show",
+        "-f",
+        "gyrate.xvg",
+        "-ns",
+        "-eg",
+        "matplotlib",
+        "-o",
+        "styled.png",
+    )
+    payload, _ = _load(xvg_dir / "styled.png.dit")
+    assert [entry["path"] for entry in payload["inputs"]] == [
+        str(xvg_dir / "gyrate.xvg"),
+        str(style),
+    ]
+
+
+@pytest.mark.parametrize(
+    "args, manifest_name",
+    [
+        (["-o", "out"], "out.xpm.dit"),
+        (["-o", "run.xvg"], "run.xpm.dit"),
+        (["-o", "run.1.xpm"], "run.1.xpm.dit"),
+        ([], "dit_dssp_gmx2023.xpm.dit"),
+    ],
+)
+def test_dssp_anchors_first_actual_output(
+    dssp_dir, monkeypatch, args, manifest_name
+):
+    _run_cli(monkeypatch, "dssp", "-f", "data.dat", *args)
+    manifest = dssp_dir / manifest_name
+    assert manifest.is_file()
+    payload, _ = _load(manifest)
+    assert payload["command"] == "dssp"
+    assert len(payload["outputs"]) == 3
+    assert all(os.path.isfile(o["path"]) for o in payload["outputs"])
+    assert os.path.basename(payload["outputs"][0]["path"]) == manifest_name[
+        : -len(".dit")
+    ]
+    assert payload["result"]["status"] == "success"
+    assert payload["result"]["warnings"] == []
+
+
+def test_options_before_command_keep_real_command_and_raw_argv(
+    xvg_dir, monkeypatch
+):
+    _run_cli(
+        monkeypatch,
+        "-ns",
+        "xvg_show",
+        "-f",
+        "gyrate.xvg",
+        "-eg",
+        "matplotlib",
+        "-o",
+        "out.png",
+    )
+    payload, _ = _load(xvg_dir / "out.png.dit")
+    assert payload["command"] == "xvg_show"
+    assert payload["argv"] == [
+        "-ns",
+        "xvg_show",
+        "-f",
+        "gyrate.xvg",
+        "-eg",
+        "matplotlib",
+        "-o",
+        "out.png",
+    ]
+    assert [o["path"] for o in payload["outputs"]] == [str(xvg_dir / "out.png")]
+    assert payload["result"]["status"] == "success"
+
+
+def test_options_before_dssp_keep_real_command_and_anchor(dssp_dir, monkeypatch):
+    _run_cli(monkeypatch, "-o", "out", "dssp", "-f", "data.dat")
+    manifest = dssp_dir / "out.xpm.dit"
+    assert manifest.is_file()
+    payload, _ = _load(manifest)
+    assert payload["command"] == "dssp"
+    assert payload["argv"] == ["-o", "out", "dssp", "-f", "data.dat"]
+    assert os.path.basename(payload["outputs"][0]["path"]) == "out.xpm"
+
+
+def test_xvg_rama_dotted_directory_keeps_directory(xvg_dir, monkeypatch):
+    (xvg_dir / "sub.dir").mkdir()
+    _run_cli(
+        monkeypatch,
+        "xvg_rama",
+        "-f",
+        "rama.xvg",
+        "-ns",
+        "-eg",
+        "matplotlib",
+        "-o",
+        "sub.dir/run.png",
+    )
+    assert (xvg_dir / "sub.dir" / "run_General.png").is_file()
+    assert (xvg_dir / "sub.dir" / "run_GLY.png").is_file()
+    assert not (xvg_dir / "sub_General.png").exists()
+    assert not (xvg_dir / "sub.dir" / "run.png").exists()
+    manifest = xvg_dir / "sub.dir" / "run.png.dit"
+    assert manifest.is_file()
+    payload, _ = _load(manifest)
+    assert [o["path"] for o in payload["outputs"]] == [
+        str(xvg_dir / "sub.dir" / "run_General.png"),
+        str(xvg_dir / "sub.dir" / "run_GLY.png"),
+    ]
+    assert payload["result"]["status"] == "success"
+
+
+def test_xvg_rama_derived_only_collision_warns_real_conflict(
+    xvg_dir, monkeypatch
+):
+    sentinel = xvg_dir / "rama_General.png"
+    sentinel.write_bytes(b"old rama plot")
+    _run_cli(
+        monkeypatch,
+        "xvg_rama",
+        "-f",
+        "rama.xvg",
+        "-ns",
+        "-eg",
+        "matplotlib",
+        "-o",
+        "rama.png",
+    )
+    assert sentinel.read_bytes() == b"old rama plot"
+    assert not (xvg_dir / "rama.png").exists()
+    assert not (xvg_dir / "rama.png.dit").exists()
+    manifests = [
+        path
+        for path in xvg_dir.glob("rama_*.png.dit")
+        if re.fullmatch(r"rama_\d{14}\.png\.dit", path.name)
+    ]
+    assert len(manifests) == 1
+    manifest = manifests[0]
+    base = manifest.name[: -len(".png.dit")]
+    payload, _ = _load(manifest)
+    assert {os.path.basename(o["path"]) for o in payload["outputs"]} == {
+        f"{base}_General.png",
+        f"{base}_GLY.png",
+    }
+    assert all(os.path.isfile(o["path"]) for o in payload["outputs"])
+    assert any(
+        f"rama_General.png is already in current directory, "
+        f"save derived plots with base {base}.png for instead." in warning
+        for warning in payload["result"]["warnings"]
+    )
+
+
+def test_xvg_rama_plotly_without_suffix_anchors_requested_path(
+    xvg_dir, monkeypatch
+):
+    _run_cli(
+        monkeypatch,
+        "xvg_rama",
+        "-f",
+        "rama.xvg",
+        "-ns",
+        "-eg",
+        "plotly",
+        "-o",
+        "ramap",
+    )
+    assert not (xvg_dir / "ramap").exists()
+    assert not (xvg_dir / "ramap.html.dit").exists()
+    payload, _ = _load(xvg_dir / "ramap.dit")
+    assert {os.path.basename(o["path"]) for o in payload["outputs"]} == {
+        "ramap_General.html",
+        "ramap_GLY.html",
+    }
+    assert all(os.path.isfile(o["path"]) for o in payload["outputs"])
+
+
+def test_xvg_rama_plotly_derived_collision_warns_real_conflict(
+    xvg_dir, monkeypatch
+):
+    sentinel = xvg_dir / "rama_General.html"
+    sentinel.write_text("old rama html", encoding="utf-8")
+    _run_cli(
+        monkeypatch,
+        "xvg_rama",
+        "-f",
+        "rama.xvg",
+        "-ns",
+        "-eg",
+        "plotly",
+        "-o",
+        "rama",
+    )
+    assert sentinel.read_text(encoding="utf-8") == "old rama html"
+    assert not (xvg_dir / "rama").exists()
+    assert not (xvg_dir / "rama.dit").exists()
+    manifests = [
+        path
+        for path in xvg_dir.glob("rama_*.dit")
+        if re.fullmatch(r"rama_\d{14}\.dit", path.name)
+    ]
+    assert len(manifests) == 1
+    manifest = manifests[0]
+    base = manifest.name[: -len(".dit")]
+    payload, _ = _load(manifest)
+    assert {os.path.basename(o["path"]) for o in payload["outputs"]} == {
+        f"{base}_General.html",
+        f"{base}_GLY.html",
+    }
+    assert all(os.path.isfile(o["path"]) for o in payload["outputs"])
+    assert any(
+        f"rama_General.html is already in current directory, "
+        f"save derived plots with base {base} for instead." in warning
+        for warning in payload["result"]["warnings"]
+    )
+
+
+def test_plotly_collision_protects_existing_dit(xvg_dir, monkeypatch):
+    (xvg_dir / "out.html.dit").write_text("old plotly dit", encoding="utf-8")
+    _run_cli(
+        monkeypatch,
+        "xvg_show",
+        "-f",
+        "gyrate.xvg",
+        "-ns",
+        "-eg",
+        "plotly",
+        "-o",
+        "out.html",
+    )
+    assert (xvg_dir / "out.html.dit").read_text(encoding="utf-8") == (
+        "old plotly dit"
+    )
+    new_htmls = [
+        path
+        for path in xvg_dir.glob("out_*.html")
+        if re.fullmatch(r"out_\d{14}\.html", path.name)
+    ]
+    assert len(new_htmls) == 1
+    new_html = new_htmls[0]
+    payload, _ = _load(xvg_dir / f"{new_html.name}.dit")
+    assert [o["path"] for o in payload["outputs"]] == [str(new_html)]
+    assert any(
+        f"out.html is already in current directory, save to {new_html.name} for instead."
+        in warning
+        for warning in payload["result"]["warnings"]
+    )
+
+
+def test_output_hash_failure_warns_and_writes_no_manifest(
+    xvg_dir, monkeypatch, capsys
+):
+    real_hash = Trace._hash_file
+
+    def fake_hash(path):
+        if path.endswith("ok.png"):
+            raise OSError("simulated unreadable output")
+        return real_hash(path)
+
+    monkeypatch.setattr(Trace, "_hash_file", fake_hash)
+    _run_cli(
+        monkeypatch,
+        "xvg_show",
+        "-f",
+        "gyrate.xvg",
+        "-ns",
+        "-eg",
+        "matplotlib",
+        "-o",
+        "ok.png",
+    )
+    err = capsys.readouterr().err
+    assert (xvg_dir / "ok.png").is_file()
+    assert not (xvg_dir / "ok.png.dit").exists()
+    assert (
+        f"Warning -> unable to read output file {xvg_dir / 'ok.png'}: "
+        "simulated unreadable output" in err
+    )
+    assert Trace.current() is None
+
+
+def test_input_hash_failure_keeps_success_manifest_and_warns(
+    xvg_dir, monkeypatch, capsys
+):
+    real_hash = Trace._hash_file
+
+    def fake_hash(path):
+        if path.endswith("gyrate.xvg"):
+            raise OSError("simulated unreadable input")
+        return real_hash(path)
+
+    monkeypatch.setattr(Trace, "_hash_file", fake_hash)
+    _run_cli(
+        monkeypatch,
+        "xvg_show",
+        "-f",
+        "gyrate.xvg",
+        "-ns",
+        "-eg",
+        "matplotlib",
+        "-o",
+        "ok.png",
+    )
+    err = capsys.readouterr().err
+    payload, _ = _load(xvg_dir / "ok.png.dit")
+    assert payload["inputs"] == []
+    assert [o["path"] for o in payload["outputs"]] == [str(xvg_dir / "ok.png")]
+    assert payload["result"]["status"] == "success"
+    assert payload["result"]["exit_code"] == 0
+    assert payload["result"]["errors"] == []
+    assert (
+        f"Warning -> unable to read input file {xvg_dir / 'gyrate.xvg'}: "
+        "simulated unreadable input" in err
+    )
+
+
+def test_real_atomic_write_failure_cleans_temp_and_warns(
+    xvg_dir, monkeypatch, capsys
+):
+    def fail_replace(src, dst):
+        raise OSError("replace failed simulated")
+
+    monkeypatch.setattr(os, "replace", fail_replace)
+    _run_cli(monkeypatch, "xvg_ave", "-f", "gyrate.xvg", "-o", "ave.txt")
+    out = capsys.readouterr()
+    assert (xvg_dir / "ave.txt").is_file()
+    assert not (xvg_dir / "ave.txt.dit").exists()
+    assert not list(xvg_dir.glob(".*.tmp"))
+    assert (
+        "Warning -> unable to write .dit trace manifest: "
+        "OSError: replace failed simulated" in out.err
+    )
+    assert Trace.current() is None
+
+
+def test_xvg_ave_extensionless_output_collision_uses_clean_timestamp_name(
+    xvg_dir, monkeypatch
+):
+    _run_cli(monkeypatch, "xvg_ave", "-f", "gyrate.xvg", "-o", "out")
+    assert (xvg_dir / "out").is_file()
+    assert (xvg_dir / "out.dit").is_file()
+    _run_cli(monkeypatch, "xvg_ave", "-f", "gyrate.xvg", "-o", "out")
+    manifests = [
+        path
+        for path in xvg_dir.glob("out_*.dit")
+        if re.fullmatch(r"out_\d{14}\.dit", path.name)
+    ]
+    assert len(manifests) == 1
+    manifest = manifests[0]
+    new_output = xvg_dir / manifest.name[: -len(".dit")]
+    assert new_output.is_file()
+    assert re.fullmatch(r"out_\d{14}", new_output.name)
+    payload, _ = _load(manifest)
+    assert [o["path"] for o in payload["outputs"]] == [str(new_output)]
+    assert any(
+        f"out is already in current directory, save to {new_output.name} for instead."
+        in warning
+        for warning in payload["result"]["warnings"]
+    )
+
+
+def test_paired_output_exists_and_unique_timestamped_output(tmp_path):
+    assert Trace.paired_output_exists(None) is False
+    assert Trace.paired_output_exists("") is False
+    target = tmp_path / "fig.png"
+    assert Trace.paired_output_exists(str(target)) is False
+    target.write_text("x", encoding="utf-8")
+    assert Trace.paired_output_exists(str(target)) is True
+    only_dit = tmp_path / "only.png.dit"
+    only_dit.write_text("{}", encoding="utf-8")
+    assert Trace.paired_output_exists(str(tmp_path / "only.png")) is True
+
+    ts = "20260101120000"
+    free = tmp_path / "free.png"
+    assert Trace.unique_timestamped_output(str(free), ts) == str(
+        tmp_path / "free_20260101120000.png"
+    )
+    assert Trace.unique_timestamped_output(str(target), ts) == str(
+        tmp_path / "fig_20260101120000.png"
+    )
+    collided = tmp_path / "fig_20260101120000.png.dit"
+    collided.write_text("{}", encoding="utf-8")
+    assert Trace.unique_timestamped_output(str(target), ts) == str(
+        tmp_path / "fig_20260101120000_2.png"
+    )
+    noext = tmp_path / "ave"
+    assert Trace.unique_timestamped_output(str(noext), ts) == str(
+        tmp_path / "ave_20260101120000"
+    )
+    dotted_dir = tmp_path / "sub.dir"
+    dotted_dir.mkdir()
+    assert Trace.unique_timestamped_output(str(dotted_dir / "run.png"), ts) == str(
+        dotted_dir / "run_20260101120000.png"
+    )
+    script = tmp_path / "DIT_gnuplot_script_20260101120000.gnu"
+    assert Trace.unique_counted_output(str(script)) == str(
+        tmp_path / "DIT_gnuplot_script_20260101120000_2.gnu"
+    )
+    script.write_text("x", encoding="utf-8")
+    assert Trace.unique_counted_output(str(script)) == str(
+        tmp_path / "DIT_gnuplot_script_20260101120000_2.gnu"
+    )
+
+
+@pytest.mark.parametrize(
+    "message, expected",
+    [
+        ("2026-12-23 10:11:12\nWarning -> hello", "hello"),
+        ("\x1b[33m2026-12-23 10:11:12\nError -> boom\x1b[0m", "boom"),
+        ("Info -> first line\nsecond line", "first line\nsecond line"),
+        ("Debug -> a\nCRITICAL -> b", "a\nb"),
+        ("plain message", "plain message"),
+    ],
+)
+def test_clean_message_strips_timestamps_and_prefixes(message, expected):
+    assert Trace._clean_message(message) == expected
+
+
+def test_gnuplot_script_collision_uses_counter_not_double_timestamp(
+    xvg_dir, monkeypatch
+):
+    from Visualizer import Visualizer_gnuplot
+
+    monkeypatch.setattr(
+        Visualizer_gnuplot,
+        "time",
+        SimpleNamespace(
+            strftime=lambda fmt, localtime: "20260101120000",
+            localtime=lambda: None,
+        ),
+    )
+    first = "DIT_gnuplot_script_20260101120000.gnu"
+    second = "DIT_gnuplot_script_20260101120000_2.gnu"
+    _run_cli(
+        monkeypatch,
+        "xvg_show",
+        "-f",
+        "gyrate.xvg",
+        "-ns",
+        "-eg",
+        "gnuplot",
+        "-o",
+        "gp.png",
+    )
+    assert (xvg_dir / first).is_file()
+    assert (xvg_dir / f"{first}.dit").is_file()
+    _run_cli(
+        monkeypatch,
+        "xvg_show",
+        "-f",
+        "gyrate.xvg",
+        "-ns",
+        "-eg",
+        "gnuplot",
+        "-o",
+        "gp.png",
+    )
+    assert (xvg_dir / second).is_file()
+    assert not (xvg_dir / "DIT_gnuplot_script_20260101120000_20260101120000.gnu").exists()
+    payload, _ = _load(xvg_dir / f"{second}.dit")
+    assert [o["path"] for o in payload["outputs"]] == [str(xvg_dir / second)]
+    assert any(
+        f"{first} is already in current directory, save to {second} for instead."
+        in warning
+        for warning in payload["result"]["warnings"]
+    )
+
+
+def test_output_with_dit_suffix_gets_dit_dit_manifest(xvg_dir, monkeypatch):
+    _run_cli(monkeypatch, "xvg_ave", "-f", "gyrate.xvg", "-o", "foo.dit")
+    assert (xvg_dir / "foo.dit").is_file()
+    payload, _ = _load(xvg_dir / "foo.dit.dit")
+    assert [o["path"] for o in payload["outputs"]] == [str(xvg_dir / "foo.dit")]
+
+
+def test_package_qualified_utils_and_trace_import_from_repo_root():
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import DuIvyTools.DuIvyTools.utils, DuIvyTools.DuIvyTools.Trace",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr

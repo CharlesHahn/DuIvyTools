@@ -103,10 +103,12 @@ class ParentPlotly(log):
         if len(templates_files) == 1:
             name = templates_files[0][:-5]
             self.set_templates(name, templates_files[0])
+            Trace.register_input(templates_files[0])
             self.info(f"using plotly style template from {templates_files[0]}")
         elif len(templates_files) > 1:
             name = templates_files[0][:-5]
             self.set_templates(name, templates_files[0])
+            Trace.register_input(templates_files[0])
             self.info(
                 f"more than one plotly style templates detected, using the {templates_files[0]}"
             )
@@ -135,14 +137,9 @@ class ParentPlotly(log):
             self.error(
                 "plotly engine only writes .html files; please use a .html suffix"
             )
-        if Trace.output_exists(outfig):
-            root, suffix = os.path.splitext(outfig)
+        if Trace.paired_output_exists(outfig):
             time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
-            new_outfig = f"{root}_{time_info}{suffix}"
-            count = 2
-            while Trace.output_exists(new_outfig):
-                new_outfig = f"{root}_{time_info}_{count}{suffix}"
-                count += 1
+            new_outfig = Trace.unique_timestamped_output(outfig, time_info)
             self.warn(
                 f"{outfig} is already in current directory, save to {new_outfig} for instead."
             )
@@ -160,7 +157,8 @@ class ParentPlotly(log):
             noshow (bool): True for no display the figure
         """
         if outfig is not None and outfig != "":
-            self.save_html(outfig)
+            actual_outfig = self.save_html(outfig)
+            Trace.register_output(actual_outfig, primary=True)
         if noshow == False:
             self.figure.show()
 
@@ -606,9 +604,16 @@ class RamachandranPlotly(ParentPlotly):
                 stem = os.path.splitext(base)[0]
                 return [f"{stem}_{key}.html" for key in keys]
 
-            if Trace.output_exists(outfig) or any(
-                Trace.output_exists(path) for path in planned_outputs(outfig)
-            ):
+            requested_conflict = Trace.paired_output_exists(outfig)
+            derived_conflict = next(
+                (
+                    path
+                    for path in planned_outputs(outfig)
+                    if Trace.paired_output_exists(path)
+                ),
+                None,
+            )
+            if requested_conflict or derived_conflict is not None:
                 root, suffix = os.path.splitext(outfig)
                 time_info = time.strftime("%Y%m%d%H%M%S", time.localtime())
                 count = 1
@@ -616,18 +621,24 @@ class RamachandranPlotly(ParentPlotly):
                     tag = f"_{time_info}" if count == 1 else f"_{time_info}_{count}"
                     candidate = f"{root}{tag}{suffix}"
                     if not (
-                        Trace.output_exists(candidate)
+                        Trace.paired_output_exists(candidate)
                         or any(
-                            Trace.output_exists(path)
+                            Trace.paired_output_exists(path)
                             for path in planned_outputs(candidate)
                         )
                     ):
                         break
                     count += 1
-                self.warn(
-                    f"{outfig} is already in current directory, "
-                    f"save to {candidate} for instead."
-                )
+                if requested_conflict:
+                    self.warn(
+                        f"{outfig} is already in current directory, "
+                        f"save to {candidate} for instead."
+                    )
+                else:
+                    self.warn(
+                        f"{derived_conflict} is already in current directory, "
+                        f"save derived plots with base {candidate} for instead."
+                    )
                 effective_outfig = candidate
             self.effective_outfig = effective_outfig
         for key in ["General", "GLY", "Pre-PRO", "PRO"]:

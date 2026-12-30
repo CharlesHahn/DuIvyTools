@@ -1531,6 +1531,24 @@ def test_a_tiff_figure_is_a_document(mounted):
     assert download.headers["content-type"] == "image/tiff"
 
 
+def test_a_dit_sidecar_is_listed_as_text_and_served_as_json(mounted):
+    """The trace sidecar appears in Files and downloads with a JSON type."""
+    response = mounted.render(_xvg_render())
+    assert response.status_code == 200, response.text
+    job = mounted.settle(response.json()["job_id"])
+    (job.run_dir / "xvg_show.png.dit").write_text(
+        '{"schema_version": 1, "kind": "dit.trace"}\n', encoding="utf-8"
+    )
+
+    payload = mounted.client.get(f"/api/job/{job.id}").json()
+    kinds = {item["name"]: item["kind"] for item in payload["artifacts"]}
+    assert kinds["xvg_show.png.dit"] == "text"
+
+    download = mounted.client.get(f"/download/{job.id}/xvg_show.png.dit")
+    assert download.status_code == 200
+    assert download.headers["content-type"] == "application/json"
+
+
 def test_render_runs_plotly_with_an_html_output(mounted):
     """``engine=plotly`` reaches the CLI and writes ``<command>.html``."""
     response = mounted.render(_xvg_render(engine="plotly"))
